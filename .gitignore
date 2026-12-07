@@ -1,0 +1,35 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Local Lakehouse & Analytical Warehouse
+data/
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp
+web/public/data/
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+
+# Frontend / Node / Cloudflare
+web/node_modules/
+web/dist/
+web/.wrangler/
+.wrangler/
+*.tsbuildinfo
+
+# Shared Agent Notes & OS Files
+REVIEW_NOTES.md
+.DS_Store
+Thumbs.db
