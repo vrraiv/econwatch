@@ -1,0 +1,845 @@
+"""Official G10 sovereign zero-coupon, TIPS/real, and benchmark yield curve connectors."""
+
+from __future__ import annotations
+
+import csv
+import io
+import zipfile
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+
+import httpx
+import openpyxl
+
+from econwatch.config import Settings
+from econwatch.connectors.base import parse_clean_float
+from econwatch.markets.nss import NSSParams
+
+_HEADERS = {"User-Agent": "Mozilla/5.0 (EconWatch/0.1; Research)"}
+
+
+@dataclass(slots=True)
+class YieldCurvePoint:
+    country_iso: str
+    curve_type: str  # 'NOMINAL_ZERO' | 'REAL_ZERO' | 'BENCHMARK_PAR'
+    obs_date: date
+    tenor_years: float
+    yield_pct: float
+    source_method: str  # 'OFFICIAL_ZERO_COUPON' | 'OFFICIAL_BENCHMARK' | 'NSS_FITTED'
+    provider: str
+
+
+@dataclass(slots=True)
+class OfficialSvenssonRow:
+    country_iso: str
+    curve_type: str
+    obs_date: date
+    provider: str
+    params: NSSParams
+
+
+@dataclass
+class CurveFetchResult:
+    country_iso: str
+    provider: str
+    points: list[YieldCurvePoint] = field(default_factory=list)
+    official_params: list[OfficialSvenssonRow] = field(default_factory=list)
+    http_requests: int = 0
+    error: str | None = None
+
+
+def _parse_iso_or_slash_date(raw: str) -> date | None:
+    s = raw.strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d %b %Y"):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+# =============================================================================
+# 1. UNITED STATES — FRB Gurkaynak-Sack-Wright (Nominal & TIPS Real Zero-Coupon + Svensson)
+# =============================================================================
+def fetch_us_frb_gsw(start_date: date) -> CurveFetchResult:
+    """Fetch official FRB GSW Nominal (feds200628.csv) and TIPS Real (feds200805.csv) curves."""
+    res = CurveFetchResult(country_iso="USA", provider="FRB_GSW")
+    configs = [
+        (
+            "https://www.federalreserve.gov/data/yield-curve-tables/feds200628.csv",
+            "NOMINAL_ZERO",
+            {
+                1.0: "SVENY01",
+                2.0: "SVENY02",
+                3.0: "SVENY03",
+                5.0: "SVENY05",
+                7.0: "SVENY07",
+                10.0: "SVENY10",
+                15.0: "SVENY15",
+                20.0: "SVENY20",
+                30.0: "SVENY30",
+            },
+        ),
+        (
+            "https://www.federalreserve.gov/data/yield-curve-tables/feds200805.csv",
+            "REAL_ZERO",
+            {
+                2.0: "TIPSY02",
+                3.0: "TIPSY03",
+                5.0: "TIPSY05",
+                7.0: "TIPSY07",
+                10.0: "TIPSY10",
+                15.0: "TIPSY15",
+                20.0: "TIPSY20",
+            },
+        ),
+    ]
+
+    with httpx.Client(timeout=45.0, follow_redirects=True, headers=_HEADERS) as client:
+        for url, curve_type, col_map in configs:
+            try:
+                resp = client.get(url)
+                res.http_requests += 1
+                resp.raise_for_status()
+                lines = resp.text.splitlines()
+                hdr_idx = next(
+                    (i for i, ln in enumerate(lines) if ln.startswith("Date,")),
+                    None,
+                )
+                if hdr_idx is None:
+                    continue
+
+                reader = csv.DictReader(lines[hdr_idx:])
+                for row in reader:
+                    obs_dt = _parse_iso_or_slash_date(row.get("Date", ""))
+                    if obs_dt is None or obs_dt < start_date:
+                        continue
+
+                    for tenor, col in col_map.items():
+                        val = parse_clean_float(row.get(col))
+                        if val is not None:
+                            res.points.append(
+                                YieldCurvePoint(
+                                    country_iso="USA",
+                                    curve_type=curve_type,
+                                    obs_date=obs_dt,
+                                    tenor_years=tenor,
+                                    yield_pct=round(val, 5),
+                                    source_method="OFFICIAL_ZERO_COUPON",
+                                    provider="FRB_GSW",
+                                )
+                            )
+
+                    b0 = parse_clean_float(row.get("BETA0"))
+                    b1 = parse_clean_float(row.get("BETA1"))
+                    b2 = parse_clean_float(row.get("BETA2"))
+                    b3 = parse_clean_float(row.get("BETA3"))
+                    t1 = parse_clean_float(row.get("TAU1"))
+                    t2 = parse_clean_float(row.get("TAU2"))
+                    if None not in (b0, b1, b2, b3, t1, t2):
+                        res.official_params.append(
+                            OfficialSvenssonRow(
+                                country_iso="USA",
+                                curve_type=curve_type,
+                                obs_date=obs_dt,
+                                provider="FRB_GSW",
+                                params=NSSParams(
+                                    beta0=b0,
+                                    beta1=b1,
+                                    beta2=b2,
+                                    beta3=b3,
+                                    tau1=t1,
+                                    tau2=t2,
+                                    fit_rmse_bps=0.0,
+                                    param_source="OFFICIAL_CENTRAL_BANK",
+                                ),
+                            )
+                        )
+            except Exception as exc:
+                res.error = str(exc)
+
+    return res
+
+
+# =============================================================================
+# 2. EURO AREA — ECB Official AAA Zero-Coupon Curve & Svensson Parameters (YC)
+# =============================================================================
+def fetch_ecb_yc(start_date: date) -> CurveFetchResult:
+    """Fetch official ECB Euro Area AAA Zero-Coupon spot curve (3M-30Y) & Svensson weights."""
+    res = CurveFetchResult(country_iso="EA20", provider="ECB_YC")
+    tenor_tokens = {
+        "SR_3M": 0.25,
+        "SR_6M": 0.5,
+        "SR_1Y": 1.0,
+        "SR_2Y": 2.0,
+        "SR_3Y": 3.0,
+        "SR_5Y": 5.0,
+        "SR_7Y": 7.0,
+        "SR_10Y": 10.0,
+        "SR_15Y": 15.0,
+        "SR_20Y": 20.0,
+        "SR_30Y": 30.0,
+    }
+    param_tokens = ("BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2")
+    all_keys = "+".join([*tenor_tokens.keys(), *param_tokens])
+    url = f"https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.{all_keys}"
+
+    with httpx.Client(timeout=45.0, follow_redirects=True, headers=_HEADERS) as client:
+        try:
+            resp = client.get(
+                url,
+                params={"startPeriod": start_date.isoformat(), "format": "csvdata"},
+            )
+            res.http_requests += 1
+            resp.raise_for_status()
+
+            params_by_dt: dict[date, dict[str, float]] = {}
+            reader = csv.DictReader(io.StringIO(resp.text))
+            for row in reader:
+                dt_str = row.get("TIME_PERIOD", "")
+                obs_dt = _parse_iso_or_slash_date(dt_str)
+                val = parse_clean_float(row.get("OBS_VALUE"))
+                token = row.get("DATA_TYPE_FM", "")
+                if obs_dt is None or val is None or obs_dt < start_date:
+                    continue
+
+                if token in tenor_tokens:
+                    res.points.append(
+                        YieldCurvePoint(
+                            country_iso="EA20",
+                            curve_type="NOMINAL_ZERO",
+                            obs_date=obs_dt,
+                            tenor_years=tenor_tokens[token],
+                            yield_pct=round(val, 5),
+                            source_method="OFFICIAL_ZERO_COUPON",
+                            provider="ECB_YC",
+                        )
+                    )
+                elif token in param_tokens:
+                    params_by_dt.setdefault(obs_dt, {})[token] = val
+
+            for obs_dt, p in sorted(params_by_dt.items()):
+                if all(k in p for k in param_tokens):
+                    res.official_params.append(
+                        OfficialSvenssonRow(
+                            country_iso="EA20",
+                            curve_type="NOMINAL_ZERO",
+                            obs_date=obs_dt,
+                            provider="ECB_YC",
+                            params=NSSParams(
+                                beta0=p["BETA0"],
+                                beta1=p["BETA1"],
+                                beta2=p["BETA2"],
+                                beta3=p["BETA3"],
+                                tau1=p["TAU1"],
+                                tau2=p["TAU2"],
+                                fit_rmse_bps=0.0,
+                                param_source="OFFICIAL_CENTRAL_BANK",
+                            ),
+                        )
+                    )
+        except Exception as exc:
+            res.error = str(exc)
+
+    return res
+
+
+# =============================================================================
+# 3. GERMANY — Deutsche Bundesbank Official Bund Zero-Coupon & Svensson Weights (BBSIS)
+# =============================================================================
+def fetch_bundesbank_bbsis(start_date: date) -> CurveFetchResult:
+    """Fetch official Bundesbank daily German Bund zero-coupon curve (1Y-30Y) & Svensson weights."""
+    res = CurveFetchResult(country_iso="DEU", provider="BUNDESBANK_BBSIS")
+    tenor_map = {
+        "R01XX": 1.0,
+        "R02XX": 2.0,
+        "R03XX": 3.0,
+        "R05XX": 5.0,
+        "R07XX": 7.0,
+        "R10XX": 10.0,
+        "R15XX": 15.0,
+        "R20XX": 20.0,
+        "R30XX": 30.0,
+    }
+    yields_key = "+".join(tenor_map.keys())
+    url_yields = (
+        f"https://api.statistiken.bundesbank.de/rest/data/BBSIS/"
+        f"D.I.ZST.ZI.EUR.S1311.B.A604.{yields_key}.R.A.A._Z._Z.A"
+    )
+    url_params = (
+        "https://api.statistiken.bundesbank.de/rest/data/BBSIS/"
+        "D.I.ZST.B0+B1+B2+B3+T1+T2.EUR.S1311.B.A604._Z.R.A.A._Z._Z.A"
+    )
+
+    with httpx.Client(timeout=45.0, follow_redirects=True, headers=_HEADERS) as client:
+        try:
+            ry = client.get(
+                url_yields,
+                params={"startPeriod": start_date.isoformat(), "format": "sdmx_csv"},
+            )
+            res.http_requests += 1
+            ry.raise_for_status()
+            for row in csv.DictReader(io.StringIO(ry.text.lstrip("\ufeff")), delimiter=";"):
+                obs_dt = _parse_iso_or_slash_date(row.get("TIME_PERIOD", ""))
+                val = parse_clean_float(row.get("OBS_VALUE"))
+                mat = (row.get("BBK_SEIS_MATURITY") or "").strip()
+                if obs_dt is None or val is None or mat not in tenor_map:
+                    continue
+                res.points.append(
+                    YieldCurvePoint(
+                        country_iso="DEU",
+                        curve_type="NOMINAL_ZERO",
+                        obs_date=obs_dt,
+                        tenor_years=tenor_map[mat],
+                        yield_pct=round(val, 5),
+                        source_method="OFFICIAL_ZERO_COUPON",
+                        provider="BUNDESBANK_BBSIS",
+                    )
+                )
+
+            rp = client.get(
+                url_params,
+                params={"startPeriod": start_date.isoformat(), "format": "sdmx_csv"},
+            )
+            res.http_requests += 1
+            rp.raise_for_status()
+            params_by_dt: dict[date, dict[str, float]] = {}
+            for row in csv.DictReader(io.StringIO(rp.text.lstrip("\ufeff")), delimiter=";"):
+                obs_dt = _parse_iso_or_slash_date(row.get("TIME_PERIOD", ""))
+                val = parse_clean_float(row.get("OBS_VALUE"))
+                token = (row.get("BBK_SEIS_VALUATION") or "").strip()
+                if obs_dt is None or val is None or token not in {"B0", "B1", "B2", "B3", "T1", "T2"}:
+                    continue
+                params_by_dt.setdefault(obs_dt, {})[token] = val
+
+            for obs_dt, p in sorted(params_by_dt.items()):
+                if all(k in p for k in ("B0", "B1", "B2", "B3", "T1", "T2")):
+                    res.official_params.append(
+                        OfficialSvenssonRow(
+                            country_iso="DEU",
+                            curve_type="NOMINAL_ZERO",
+                            obs_date=obs_dt,
+                            provider="BUNDESBANK_BBSIS",
+                            params=NSSParams(
+                                beta0=p["B0"],
+                                beta1=p["B1"],
+                                beta2=p["B2"],
+                                beta3=p["B3"],
+                                tau1=p["T1"],
+                                tau2=p["T2"],
+                                fit_rmse_bps=0.0,
+                                param_source="OFFICIAL_CENTRAL_BANK",
+                            ),
+                        )
+                    )
+        except Exception as exc:
+            res.error = str(exc)
+
+    return res
+
+
+# =============================================================================
+# 4. UNITED KINGDOM — Bank of England Official GLC Nominal & Real Zero-Coupon Curves
+# =============================================================================
+def _parse_boe_spot_workbook(
+    xlsx_bytes: bytes,
+    *,
+    curve_type: str,
+    start_date: date,
+    target_tenors: set[float],
+) -> list[YieldCurvePoint]:
+    out: list[YieldCurvePoint] = []
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes), read_only=True, data_only=True)
+    try:
+        spot_sheet = next((s for s in wb.sheetnames if "4. spot curve" in s.lower()), None)
+        if spot_sheet is None:
+            return out
+        ws = wb[spot_sheet]
+        col_tenors: dict[int, float] = {}
+        for row in ws.iter_rows(values_only=True):
+            if not row:
+                continue
+            first = row[0]
+            if isinstance(first, str) and first.strip().lower().startswith("years"):
+                for col_i, cell in enumerate(row[1:], start=1):
+                    t = parse_clean_float(cell)
+                    if t is not None:
+                        rounded_t = round(t, 2)
+                        if rounded_t in target_tenors:
+                            col_tenors[col_i] = rounded_t
+                continue
+
+            if not col_tenors:
+                continue
+
+            obs_dt: date | None = None
+            if isinstance(first, datetime):
+                obs_dt = first.date()
+            elif isinstance(first, date):
+                obs_dt = first
+            elif isinstance(first, str):
+                obs_dt = _parse_iso_or_slash_date(first)
+
+            if obs_dt is None or obs_dt < start_date:
+                continue
+
+            for col_i, tenor in col_tenors.items():
+                if col_i < len(row):
+                    val = parse_clean_float(row[col_i])
+                    if val is not None:
+                        out.append(
+                            YieldCurvePoint(
+                                country_iso="GBR",
+                                curve_type=curve_type,
+                                obs_date=obs_dt,
+                                tenor_years=tenor,
+                                yield_pct=round(val, 5),
+                                source_method="OFFICIAL_ZERO_COUPON",
+                                provider="BOE_GLC",
+                            )
+                        )
+    finally:
+        wb.close()
+    return out
+
+
+def fetch_boe_glc(settings: Settings, start_date: date) -> CurveFetchResult:
+    """Fetch official Bank of England GLC Nominal & Real Zero-Coupon Gilt curves (0.5Y-30Y)."""
+    res = CurveFetchResult(country_iso="GBR", provider="BOE_GLC")
+    cache_dir = settings.bronze_dir / "provider=BOE_GLC"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    nom_tenors = {0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0}
+    real_tenors = {3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0}
+    dedup: dict[tuple[str, date, float], YieldCurvePoint] = {}
+
+    with httpx.Client(timeout=60.0, follow_redirects=True, headers=_HEADERS) as client:
+        # 1. Historical ZIPs (cached locally in data/bronze/provider=BOE_GLC for fast incremental runs)
+        hist_sources = [
+            ("glcnominalddata.zip", "NOMINAL_ZERO", nom_tenors, "2016"),
+            ("glcrealddata.zip", "REAL_ZERO", real_tenors, "2016"),
+        ]
+        for fname, ctype, tenors, year_hint in hist_sources:
+            local_zip = cache_dir / fname
+            try:
+                if not local_zip.exists() or (datetime.now().timestamp() - local_zip.stat().st_mtime) > 86400 * 7:
+                    r = client.get(
+                        f"https://www.bankofengland.co.uk/-/media/boe/files/statistics/yield-curves/{fname}"
+                    )
+                    res.http_requests += 1
+                    r.raise_for_status()
+                    local_zip.write_bytes(r.content)
+
+                with zipfile.ZipFile(local_zip, "r") as zf:
+                    # Pick the 2016-present workbook(s) to avoid loading 1970s legacy sheets
+                    target_files = [
+                        n
+                        for n in zf.namelist()
+                        if n.lower().endswith(".xlsx")
+                        and (year_hint in n or "present" in n.lower() or "202" in n)
+                    ]
+                    if not target_files:
+                        target_files = [n for n in zf.namelist() if n.lower().endswith(".xlsx")][-1:]
+                    for xlsx_name in target_files:
+                        for pt in _parse_boe_spot_workbook(
+                            zf.read(xlsx_name),
+                            curve_type=ctype,
+                            start_date=start_date,
+                            target_tenors=tenors,
+                        ):
+                            dedup[(pt.curve_type, pt.obs_date, pt.tenor_years)] = pt
+            except Exception as exc:
+                res.error = str(exc)
+
+        # 2. Always fetch tiny 232KB current-month ZIP for freshest live trading days
+        try:
+            rl = client.get(
+                "https://www.bankofengland.co.uk/-/media/boe/files/statistics/yield-curves/latest-yield-curve-data.zip"
+            )
+            res.http_requests += 1
+            rl.raise_for_status()
+            with zipfile.ZipFile(io.BytesIO(rl.content), "r") as zf:
+                for xlsx_name in zf.namelist():
+                    if "GLC Nominal" in xlsx_name:
+                        for pt in _parse_boe_spot_workbook(
+                            zf.read(xlsx_name),
+                            curve_type="NOMINAL_ZERO",
+                            start_date=start_date,
+                            target_tenors=nom_tenors,
+                        ):
+                            dedup[(pt.curve_type, pt.obs_date, pt.tenor_years)] = pt
+                    elif "GLC Real" in xlsx_name:
+                        for pt in _parse_boe_spot_workbook(
+                            zf.read(xlsx_name),
+                            curve_type="REAL_ZERO",
+                            start_date=start_date,
+                            target_tenors=real_tenors,
+                        ):
+                            dedup[(pt.curve_type, pt.obs_date, pt.tenor_years)] = pt
+        except Exception as exc:
+            res.error = str(exc)
+
+    res.points = list(dedup.values())
+    return res
+
+
+# =============================================================================
+# 5. AUSTRALIA — RBA Official Zero-Coupon Curve (F17-1 via DBnomics)
+# =============================================================================
+def fetch_rba_f17(start_date: date) -> CurveFetchResult:
+    """Fetch official Reserve Bank of Australia Zero-Coupon Government Bond Curve (0.25Y-10Y)."""
+    res = CurveFetchResult(country_iso="AUS", provider="RBA_F17")
+    series_map = {
+        "RBA/F17-1/FZCY25D": 0.25,
+        "RBA/F17-1/FZCY50D": 0.5,
+        "RBA/F17-1/FZCY100D": 1.0,
+        "RBA/F17-1/FZCY200D": 2.0,
+        "RBA/F17-1/FZCY300D": 3.0,
+        "RBA/F17-1/FZCY500D": 5.0,
+        "RBA/F17-1/FZCY700D": 7.0,
+        "RBA/F17-1/FZCY1000D": 10.0,
+    }
+    with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
+        try:
+            resp = client.get(
+                "https://api.db.nomics.world/v22/series",
+                params={"series_ids": ",".join(series_map.keys()), "observations": "1", "limit": "50"},
+            )
+            res.http_requests += 1
+            resp.raise_for_status()
+            for doc in resp.json().get("series", {}).get("docs", []):
+                full_id = f"{doc['provider_code']}/{doc['dataset_code']}/{doc['series_code']}"
+                tenor = series_map.get(full_id)
+                if tenor is None:
+                    continue
+                for p, v in zip(doc.get("period", []), doc.get("value", [])):
+                    obs_dt = _parse_iso_or_slash_date(str(p))
+                    val = parse_clean_float(v)
+                    if obs_dt is None or val is None or obs_dt < start_date:
+                        continue
+                    res.points.append(
+                        YieldCurvePoint(
+                            country_iso="AUS",
+                            curve_type="NOMINAL_ZERO",
+                            obs_date=obs_dt,
+                            tenor_years=tenor,
+                            yield_pct=round(val, 5),
+                            source_method="OFFICIAL_ZERO_COUPON",
+                            provider="RBA_F17",
+                        )
+                    )
+        except Exception as exc:
+            res.error = str(exc)
+    return res
+
+
+# =============================================================================
+# 6. FRANCE — Banque de France Constant-Maturity OAT Curve (FRMOYTEC 1Y-30Y via DBnomics)
+# =============================================================================
+def fetch_france_oat(start_date: date) -> CurveFetchResult:
+    """Fetch official Banque de France daily Constant-Maturity OAT yields (1Y-30Y)."""
+    res = CurveFetchResult(country_iso="FRA", provider="BDF_FM")
+    series_map = {
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC1.HSTA": 1.0,
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC2.HSTA": 2.0,
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC3.HSTA": 3.0,
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC5.HSTA": 5.0,
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC7.HSTA": 7.0,
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC10.HSTA": 10.0,
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC15.HSTA": 15.0,
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC20.HSTA": 20.0,
+        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC30.HSTA": 30.0,
+    }
+    with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
+        try:
+            resp = client.get(
+                "https://api.db.nomics.world/v22/series",
+                params={"series_ids": ",".join(series_map.keys()), "observations": "1", "limit": "50"},
+            )
+            res.http_requests += 1
+            resp.raise_for_status()
+            for doc in resp.json().get("series", {}).get("docs", []):
+                full_id = f"{doc['provider_code']}/{doc['dataset_code']}/{doc['series_code']}"
+                tenor = series_map.get(full_id)
+                if tenor is None:
+                    continue
+                for p, v in zip(doc.get("period", []), doc.get("value", [])):
+                    obs_dt = _parse_iso_or_slash_date(str(p))
+                    val = parse_clean_float(v)
+                    if obs_dt is None or val is None or obs_dt < start_date:
+                        continue
+                    res.points.append(
+                        YieldCurvePoint(
+                            country_iso="FRA",
+                            curve_type="BENCHMARK_PAR",
+                            obs_date=obs_dt,
+                            tenor_years=tenor,
+                            yield_pct=round(val, 5),
+                            source_method="OFFICIAL_BENCHMARK",
+                            provider="BDF_FM",
+                        )
+                    )
+        except Exception as exc:
+            res.error = str(exc)
+    return res
+
+
+# =============================================================================
+# 7. JAPAN — Ministry of Finance Daily JGB Curve (1Y-40Y)
+# =============================================================================
+def fetch_japan_mof(start_date: date) -> CurveFetchResult:
+    """Fetch official Japan MOF historical + current month JGB yields (1Y-30Y)."""
+    res = CurveFetchResult(country_iso="JPN", provider="JAPAN_MOF")
+    urls = [
+        "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/historical/jgbcme_all.csv",
+        "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/jgbcme.csv",
+    ]
+    tenor_cols = {
+        "1Y": 1.0,
+        "2Y": 2.0,
+        "3Y": 3.0,
+        "5Y": 5.0,
+        "7Y": 7.0,
+        "10Y": 10.0,
+        "15Y": 15.0,
+        "20Y": 20.0,
+        "30Y": 30.0,
+    }
+    dedup: dict[tuple[date, float], YieldCurvePoint] = {}
+
+    with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
+        for url in urls:
+            try:
+                resp = client.get(url)
+                res.http_requests += 1
+                resp.raise_for_status()
+                lines = resp.text.splitlines()
+                hdr_idx = next((i for i, ln in enumerate(lines) if ln.startswith("Date,")), None)
+                if hdr_idx is None:
+                    continue
+                for row in csv.DictReader(lines[hdr_idx:]):
+                    obs_dt = _parse_iso_or_slash_date(row.get("Date", ""))
+                    if obs_dt is None or obs_dt < start_date:
+                        continue
+                    for col, tenor in tenor_cols.items():
+                        val = parse_clean_float(row.get(col))
+                        if val is not None:
+                            dedup[(obs_dt, tenor)] = YieldCurvePoint(
+                                country_iso="JPN",
+                                curve_type="BENCHMARK_PAR",
+                                obs_date=obs_dt,
+                                tenor_years=tenor,
+                                yield_pct=round(val, 5),
+                                source_method="OFFICIAL_BENCHMARK",
+                                provider="JAPAN_MOF",
+                            )
+            except Exception as exc:
+                res.error = str(exc)
+
+    res.points = list(dedup.values())
+    return res
+
+
+# =============================================================================
+# 8. CANADA — Bank of Canada Valet Benchmark Yields (3M-30Y) + Optional Zero-Coupon CSV
+# =============================================================================
+def fetch_canada_boc(settings: Settings, start_date: date) -> CurveFetchResult:
+    """Fetch official BoC Valet benchmark curve (3M-30Y) plus optional manual BoC zero-coupon CSV."""
+    res = CurveFetchResult(country_iso="CAN", provider="BOC_VALET")
+    series_map = {
+        "V80691303": 0.25,
+        "V80691304": 0.5,
+        "V80691305": 1.0,
+        "BD.CDN.2YR.DQ.YLD": 2.0,
+        "BD.CDN.3YR.DQ.YLD": 3.0,
+        "BD.CDN.5YR.DQ.YLD": 5.0,
+        "BD.CDN.7YR.DQ.YLD": 7.0,
+        "BD.CDN.10YR.DQ.YLD": 10.0,
+        "BD.CDN.LONG.DQ.YLD": 30.0,
+    }
+    joined = ",".join(series_map.keys())
+    with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
+        try:
+            resp = client.get(
+                f"https://www.bankofcanada.ca/valet/observations/{joined}/json",
+                params={"start_date": start_date.isoformat()},
+            )
+            res.http_requests += 1
+            resp.raise_for_status()
+            for obs in resp.json().get("observations", []):
+                obs_dt = _parse_iso_or_slash_date(obs.get("d", ""))
+                if obs_dt is None or obs_dt < start_date:
+                    continue
+                for sid, tenor in series_map.items():
+                    cell = obs.get(sid)
+                    if isinstance(cell, dict):
+                        val = parse_clean_float(cell.get("v"))
+                        if val is not None:
+                            res.points.append(
+                                YieldCurvePoint(
+                                    country_iso="CAN",
+                                    curve_type="BENCHMARK_PAR",
+                                    obs_date=obs_dt,
+                                    tenor_years=tenor,
+                                    yield_pct=round(val, 5),
+                                    source_method="OFFICIAL_BENCHMARK",
+                                    provider="BOC_VALET",
+                                )
+                            )
+        except Exception as exc:
+            res.error = str(exc)
+
+    # Optional: ingest official BoC Zero-Coupon CSV if placed locally in data/bronze/manual/
+    manual_csv = settings.bronze_dir / "manual" / "boc_yield_curves.csv"
+    if manual_csv.exists():
+        zc_cols = {
+            "ZC025YR": 0.25,
+            "ZC050YR": 0.5,
+            "ZC100YR": 1.0,
+            "ZC200YR": 2.0,
+            "ZC300YR": 3.0,
+            "ZC500YR": 5.0,
+            "ZC700YR": 7.0,
+            "ZC1000YR": 10.0,
+            "ZC1500YR": 15.0,
+            "ZC2000YR": 20.0,
+            "ZC3000YR": 30.0,
+        }
+        try:
+            lines = manual_csv.read_text(encoding="utf-8", errors="ignore").splitlines()
+            hdr_i = next((i for i, ln in enumerate(lines) if ln.startswith("Date,")), None)
+            if hdr_i is not None:
+                for row in csv.DictReader(lines[hdr_i:], skipinitialspace=True):
+                    obs_dt = _parse_iso_or_slash_date((row.get("Date") or "").strip())
+                    if obs_dt is None or obs_dt < start_date:
+                        continue
+                    for col, tenor in zc_cols.items():
+                        raw_cell = row.get(col)
+                        if raw_cell is None or raw_cell.strip().lower() == "na":
+                            continue
+                        val = parse_clean_float(raw_cell)
+                        if val is not None:
+                            # BoC zero-coupon CSV expresses yields in decimals (e.g. 0.035 -> 3.5%)
+                            pct_val = val * 100.0 if abs(val) < 0.5 else val
+                            res.points.append(
+                                YieldCurvePoint(
+                                    country_iso="CAN",
+                                    curve_type="NOMINAL_ZERO",
+                                    obs_date=obs_dt,
+                                    tenor_years=tenor,
+                                    yield_pct=round(pct_val, 5),
+                                    source_method="OFFICIAL_ZERO_COUPON",
+                                    provider="BOC_ZERO_COUPON",
+                                )
+                            )
+        except Exception:
+            pass
+    return res
+
+
+# =============================================================================
+# 9. NORWAY — Norges Bank Daily Sovereign Bond Yields (3Y, 5Y, 10Y)
+# =============================================================================
+def fetch_norway_norges(start_date: date) -> CurveFetchResult:
+    """Fetch official Norges Bank daily Government Bond yields (3Y, 5Y, 10Y)."""
+    res = CurveFetchResult(country_iso="NOR", provider="NORGES_BANK")
+    tenor_map = {"3Y": 3.0, "5Y": 5.0, "10Y": 10.0}
+    with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
+        try:
+            resp = client.get(
+                "https://data.norges-bank.no/api/data/GOVT_GENERIC_RATES/B..GBON.",
+                params={"startPeriod": start_date.isoformat(), "format": "csv-ts"},
+            )
+            res.http_requests += 1
+            resp.raise_for_status()
+            lines = resp.text.splitlines()
+            if not lines:
+                return res
+            reader = csv.reader(lines, delimiter=";")
+            headers = next(reader)
+            date_cols: list[tuple[int, date]] = []
+            for idx, col in enumerate(headers):
+                dt = _parse_iso_or_slash_date(col)
+                if dt is not None and dt >= start_date:
+                    date_cols.append((idx, dt))
+            tenor_col_idx = headers.index("TENOR") if "TENOR" in headers else 2
+            for row in reader:
+                if len(row) <= tenor_col_idx:
+                    continue
+                t_code = row[tenor_col_idx].strip()
+                tenor = tenor_map.get(t_code)
+                if tenor is None:
+                    continue
+                for idx, obs_dt in date_cols:
+                    if idx < len(row):
+                        val = parse_clean_float(row[idx])
+                        if val is not None:
+                            res.points.append(
+                                YieldCurvePoint(
+                                    country_iso="NOR",
+                                    curve_type="BENCHMARK_PAR",
+                                    obs_date=obs_dt,
+                                    tenor_years=tenor,
+                                    yield_pct=round(val, 5),
+                                    source_method="OFFICIAL_BENCHMARK",
+                                    provider="NORGES_BANK",
+                                )
+                            )
+        except Exception as exc:
+            res.error = str(exc)
+    return res
+
+
+# =============================================================================
+# 10. SWITZERLAND — Swiss National Bank Confederation Spot Rates (rendoblid 1Y-30Y)
+# =============================================================================
+def fetch_swiss_snb(start_date: date) -> CurveFetchResult:
+    """Fetch official SNB Swiss Confederation spot yields (1Y-30Y)."""
+    res = CurveFetchResult(country_iso="CHE", provider="SNB")
+    tenor_map = {
+        "1J": 1.0,
+        "2J": 2.0,
+        "3J": 3.0,
+        "5J": 5.0,
+        "7J": 7.0,
+        "10J": 10.0,
+        "15J": 15.0,
+        "20J": 20.0,
+        "30J": 30.0,
+    }
+    with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
+        try:
+            resp = client.get(
+                "https://data.snb.ch/api/cube/rendoblid/data/csv/en",
+                params={"fromDate": start_date.isoformat()},
+            )
+            res.http_requests += 1
+            resp.raise_for_status()
+            text = resp.text.lstrip("\ufeff")
+            lines = text.splitlines()
+            hdr_idx = next((i for i, ln in enumerate(lines) if ln.startswith('"Date";')), None)
+            if hdr_idx is None:
+                return res
+            for row in csv.DictReader(lines[hdr_idx:], delimiter=";"):
+                obs_dt = _parse_iso_or_slash_date(row.get("Date", ""))
+                tenor = tenor_map.get(row.get("D0", "").strip())
+                val = parse_clean_float(row.get("Value"))
+                if obs_dt is None or tenor is None or val is None or obs_dt < start_date:
+                    continue
+                res.points.append(
+                    YieldCurvePoint(
+                        country_iso="CHE",
+                        curve_type="NOMINAL_ZERO",
+                        obs_date=obs_dt,
+                        tenor_years=tenor,
+                        yield_pct=round(val, 5),
+                        source_method="OFFICIAL_ZERO_COUPON",
+                        provider="SNB",
+                    )
+                )
+        except Exception as exc:
+            res.error = str(exc)
+    return res

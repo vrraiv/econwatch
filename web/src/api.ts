@@ -7,6 +7,7 @@ import type {
   QualityHealthShard,
   ReleaseEvent,
   ThemeShard,
+  YieldCurvesShard,
 } from "./types";
 
 const shardCache = new Map<string, Promise<unknown>>();
@@ -38,4 +39,5 @@ export const api = {
   getForecasts: () =>
     fetchShard<{ builtAt: string; forecasts: ForecastRecord[] }>("forecasts/matrix_latest.json"),
   getHealth: () => fetchShard<QualityHealthShard>("quality/health.json"),
+  getYieldCurves: () => fetchShard<YieldCurvesShard>("markets/yield_curves_g10.json"),
 };

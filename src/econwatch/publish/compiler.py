@@ -11,6 +11,7 @@ import numpy as np
 
 from econwatch.config import Settings, get_settings
 from econwatch.db.connection import connect_warehouse
+from econwatch.markets.curve_pipeline import compile_yield_curves_shard
 from econwatch.quality.transforms import compute_transformed_series, summarize_series
 
 THEME_LABELS: dict[str, str] = {
@@ -500,7 +501,12 @@ def compile_static_shards(
     bytes_written += _write_json(target_dir / "quality" / "health.json", quality_payload)
     files_written += 1
 
-    # 7. Write top-level manifest
+    # 7. Write Yield Curves shard (`markets/yield_curves_g10.json`)
+    _, yc_bytes = compile_yield_curves_shard(cfg, out_dir=target_dir)
+    bytes_written += yc_bytes
+    files_written += 1
+
+    # 8. Write top-level manifest
     manifest = {
         "schemaVersion": "1.0.0",
         "builtAt": built_at,

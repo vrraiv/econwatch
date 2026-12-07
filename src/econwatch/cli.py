@@ -11,6 +11,7 @@ from rich.table import Table
 
 from econwatch.config import get_settings
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
+from econwatch.markets.curve_pipeline import run_yield_curve_ingestion
 from econwatch.pipeline import run_ingestion_pipeline
 from econwatch.publish.compiler import compile_static_shards
 from econwatch.quality.checks import run_staleness_audit
@@ -24,9 +25,11 @@ app = typer.Typer(
 )
 registry_app = typer.Typer(help="Compile, sync, and audit the Canonical Series Registry.")
 quality_app = typer.Typer(help="Run automated staleness and anomaly hygiene checks.")
+curves_app = typer.Typer(help="Ingest official G10 zero-coupon & benchmark sovereign yield curves.")
 
 app.add_typer(registry_app, name="registry")
 app.add_typer(quality_app, name="quality")
+app.add_typer(curves_app, name="curves")
 
 console = Console()
 
@@ -199,6 +202,42 @@ def quality_check_cmd(
             odt.isoformat() if odt else "-",
             f"{score:.2f}" if score is not None else "-",
             (det or "")[:85],
+        )
+    console.print(table)
+
+
+@curves_app.command("ingest")
+def curves_ingest_cmd(
+    start_date: str = typer.Option("2016-01-01", "--start-date", help="ISO start date for curves"),
+    country: str | None = typer.Option(None, "--country", help="Optional single ISO3 filter"),
+) -> None:
+    """Ingest official G10 zero-coupon & benchmark curves and fit NSS parameters."""
+    cfg = get_settings()
+    min_dt = date.fromisoformat(start_date)
+    c_filter = {country.upper()} if country else None
+    summaries = run_yield_curve_ingestion(cfg, start_date=min_dt, countries_filter=c_filter)
+
+    table = Table(title="EconWatch Sovereign Yield Curve Ingestion Summary")
+    table.add_column("ISO", style="bold cyan")
+    table.add_column("Provider")
+    table.add_column("Status")
+    table.add_column("Points", justify="right")
+    table.add_column("Param Dates", justify="right")
+    table.add_column("Latest Date")
+    table.add_column("Svensson Source")
+    table.add_column("Time (s)", justify="right")
+
+    for s in summaries:
+        st_color = "green" if s.status == "SUCCESS" else "red"
+        table.add_row(
+            s.country_iso,
+            s.provider,
+            f"[{st_color}]{s.status}[/{st_color}]",
+            f"{s.points_upserted:,}",
+            f"{s.params_upserted:,}",
+            s.latest_date or "-",
+            s.param_source,
+            f"{s.duration_ms / 1000.0:.1f}",
         )
     console.print(table)
 

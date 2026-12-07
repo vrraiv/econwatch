@@ -183,3 +183,54 @@ export interface QualityHealthShard {
     startedAt: string | null;
   }[];
 }
+
+export interface YieldCurveSnapshot {
+  label: string;
+  date: string;
+  sourceMethod: string;
+  tenors: number[];
+  yields: number[];
+}
+
+export interface YieldCurveMetrics {
+  date: string;
+  paramSource: string;
+  beta0: number | null;
+  beta1: number | null;
+  beta2: number | null;
+  beta3: number | null;
+  tau1: number | null;
+  tau2: number | null;
+  fitRmseBps: number | null;
+  y02: number | null;
+  y05: number | null;
+  y10: number | null;
+  y30: number | null;
+  slope2s10sBps: number | null;
+  slope5s30sBps: number | null;
+  fly2s5s10sBps: number | null;
+  carryRoll3m10yBps: number | null;
+}
+
+export interface YieldCurveEntry {
+  countryIso: string;
+  countryName: string;
+  curveType: "NOMINAL_ZERO" | "REAL_ZERO";
+  provider: string;
+  latestDate: string;
+  snapshots: YieldCurveSnapshot[];
+  forwardCurve: { tenors: number[]; yields: number[] } | null;
+  latestMetrics: YieldCurveMetrics | null;
+  history: {
+    dates: string[];
+    y02: (number | null)[];
+    y10: (number | null)[];
+    slope2s10sBps: (number | null)[];
+  };
+}
+
+export interface YieldCurvesShard {
+  builtAt: string;
+  curvesCount: number;
+  curves: YieldCurveEntry[];
+}

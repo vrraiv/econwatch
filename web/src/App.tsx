@@ -15,11 +15,13 @@ import {
   Download,
   Globe,
   Layers,
+  LineChart,
   ShieldCheck,
   TrendingUp,
 } from "lucide-react";
 import { api } from "./api";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
+import { YieldCurveChart, type CurveLineSpec } from "./components/YieldCurveChart";
 import type {
   Catalog,
   EconomyShard,
@@ -30,9 +32,16 @@ import type {
   ReleaseEvent,
   SeriesDetail,
   ThemeShard,
+  YieldCurveEntry,
 } from "./types";
 
-type WorkspaceTab = "heatmap" | "economy" | "theme" | "releases" | "forecasts_health";
+type WorkspaceTab =
+  | "heatmap"
+  | "economy"
+  | "theme"
+  | "yield_curves"
+  | "releases"
+  | "forecasts_health";
 type ChartTransformMode = "default" | "yoy" | "seq" | "level";
 type RangeWindow = "3Y" | "5Y" | "10Y" | "MAX";
 
@@ -188,6 +197,22 @@ export default function App() {
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("ALL");
   const [countrySearch, setCountrySearch] = useState<string>("");
 
+  // Yield Curves Studio state
+  const [yieldCurves, setYieldCurves] = useState<YieldCurveEntry[]>([]);
+  const [ycMode, setYcMode] = useState<"cross_country" | "replay">("cross_country");
+  const [ycType, setYcType] = useState<"NOMINAL_ZERO" | "REAL_ZERO">("NOMINAL_ZERO");
+  const [ycSelectedIsos, setYcSelectedIsos] = useState<string[]>([
+    "USA",
+    "DEU",
+    "GBR",
+    "FRA",
+    "JPN",
+    "CAN",
+    "AUS",
+  ]);
+  const [ycReplayIso, setYcReplayIso] = useState<string>("USA");
+  const [ycShowForward, setYcShowForward] = useState<boolean>(true);
+
   useEffect(() => {
     Promise.all([api.getManifest(), api.getCatalog(), api.getHeatmap()])
       .then(([mf, cat, hm]) => {
@@ -236,6 +261,12 @@ export default function App() {
   }, [tab, activeThemeCat, themeIndicator]);
 
   useEffect(() => {
+    if (tab === "yield_curves" && yieldCurves.length === 0) {
+      api
+        .getYieldCurves()
+        .then((yc) => setYieldCurves(yc.curves))
+        .catch(() => setYieldCurves([]));
+    }
     if (tab === "releases" && releases.length === 0) {
       api
         .getReleases()
@@ -358,6 +389,69 @@ export default function App() {
       });
     return { codes, lines, unit, rows: matching };
   }, [themeShard, themeIndicator, comparedIsos, transformMode, rangeWindow]);
+
+  // Yield curves computed chart lines
+  const filteredCurves = useMemo(
+    () => yieldCurves.filter((c) => c.curveType === ycType),
+    [yieldCurves, ycType],
+  );
+
+  const ycCrossLines = useMemo<CurveLineSpec[]>(() => {
+    return filteredCurves
+      .filter((c) => ycSelectedIsos.includes(c.countryIso) && c.snapshots.length > 0)
+      .map((c) => ({
+        name: `${c.countryIso} (${c.provider}, ${c.latestDate})`,
+        tenors: c.snapshots[0].tenors,
+        yields: c.snapshots[0].yields,
+      }));
+  }, [filteredCurves, ycSelectedIsos]);
+
+  const ycReplayEntry = useMemo(
+    () =>
+      filteredCurves.find((c) => c.countryIso === ycReplayIso) ??
+      filteredCurves[0] ??
+      null,
+    [filteredCurves, ycReplayIso],
+  );
+
+  const ycReplayLines = useMemo<CurveLineSpec[]>(() => {
+    if (!ycReplayEntry) return [];
+    const lines: CurveLineSpec[] = [];
+    const snapColors = ["#22d3ee", "#818cf8", "#34d399", "#fbbf24", "#f472b6", "#94a3b8", "#64748b"];
+    ycReplayEntry.snapshots.forEach((snap, idx) => {
+      lines.push({
+        name: `${snap.label} (${snap.date})`,
+        tenors: snap.tenors,
+        yields: snap.yields,
+        dashed: idx > 0,
+        width: idx === 0 ? 2.8 : 1.5,
+        color: snapColors[idx % snapColors.length],
+      });
+    });
+    if (ycShowForward && ycReplayEntry.forwardCurve) {
+      lines.push({
+        name: `Inst. Forward (${ycReplayEntry.latestDate})`,
+        tenors: ycReplayEntry.forwardCurve.tenors,
+        yields: ycReplayEntry.forwardCurve.yields,
+        dashed: true,
+        width: 2.0,
+        color: "#fb923c",
+      });
+    }
+    return lines;
+  }, [ycReplayEntry, ycShowForward]);
+
+  const ycHistorySlopeLines = useMemo<PlotLine[]>(() => {
+    if (!ycReplayEntry) return [];
+    return [
+      {
+        name: `${ycReplayEntry.countryIso} 2s10s Slope`,
+        dates: ycReplayEntry.history.dates,
+        values: ycReplayEntry.history.slope2s10sBps,
+        color: "#22d3ee",
+      },
+    ];
+  }, [ycReplayEntry]);
 
   // Releases filtered list & TanStack Table
   const filteredReleases = useMemo(() => {
@@ -504,6 +598,7 @@ export default function App() {
                 ["heatmap", "Regime Matrix", Globe],
                 ["economy", "By Economy", TrendingUp],
                 ["theme", "By Theme", Layers],
+                ["yield_curves", "Yield Curves", LineChart],
                 ["releases", "By Release Date", Calendar],
                 ["forecasts_health", "Forecasts & Hygiene", ShieldCheck],
               ] as const
@@ -1106,6 +1201,251 @@ export default function App() {
                 lines={themeOverlay.lines}
                 height={430}
               />
+            </div>
+          </section>
+        )}
+
+        {/* 3B. SOVEREIGN YIELD CURVE STUDIO */}
+        {tab === "yield_curves" && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  onClick={() => setYcMode("cross_country")}
+                  className={`rounded-md px-3 py-1 text-xs font-medium ${
+                    ycMode === "cross_country"
+                      ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
+                      : "text-slate-400 hover:bg-slate-800"
+                  }`}
+                >
+                  Cross-Country Curve Overlay
+                </button>
+                <button
+                  onClick={() => setYcMode("replay")}
+                  className={`rounded-md px-3 py-1 text-xs font-medium ${
+                    ycMode === "replay"
+                      ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
+                      : "text-slate-400 hover:bg-slate-800"
+                  }`}
+                >
+                  Historical Replay & Forward Curve
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  onClick={() => setYcType("NOMINAL_ZERO")}
+                  className={`rounded px-2.5 py-1 text-xs font-medium ${
+                    ycType === "NOMINAL_ZERO"
+                      ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-500/50"
+                      : "bg-slate-900 text-slate-400"
+                  }`}
+                >
+                  Nominal Zero-Coupon ({yieldCurves.filter((c) => c.curveType === "NOMINAL_ZERO").length})
+                </button>
+                <button
+                  onClick={() => setYcType("REAL_ZERO")}
+                  className={`rounded px-2.5 py-1 text-xs font-medium ${
+                    ycType === "REAL_ZERO"
+                      ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-500/50"
+                      : "bg-slate-900 text-slate-400"
+                  }`}
+                >
+                  Real / TIPS Zero-Coupon ({yieldCurves.filter((c) => c.curveType === "REAL_ZERO").length})
+                </button>
+              </div>
+            </div>
+
+            {ycMode === "cross_country" ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
+                  <span className="mr-1 text-xs font-semibold text-slate-400">Curves:</span>
+                  {filteredCurves.map((c) => {
+                    const on = ycSelectedIsos.includes(c.countryIso);
+                    return (
+                      <button
+                        key={`${c.countryIso}-${c.curveType}`}
+                        onClick={() =>
+                          setYcSelectedIsos((prev) =>
+                            prev.includes(c.countryIso)
+                              ? prev.filter((x) => x !== c.countryIso)
+                              : [...prev, c.countryIso],
+                          )
+                        }
+                        className={`rounded px-2.5 py-1 font-mono text-xs ${
+                          on
+                            ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50"
+                            : "bg-slate-900 text-slate-500 hover:text-slate-300"
+                        }`}
+                      >
+                        {c.countryIso} · {c.countryName}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+                  <YieldCurveChart
+                    title={
+                      ycType === "NOMINAL_ZERO"
+                        ? "G10 Sovereign Zero-Coupon Yield Curves (Nominal, Proportional 0–30Y Axis)"
+                        : "Official Real / TIPS Zero-Coupon Yield Curves (US FRB & UK BoE)"
+                    }
+                    subtitle="Official Central Bank Zero-Coupon curves (FRB GSW, ECB YC, Bundesbank BBSIS, BoE GLC, RBA F17, SNB) + EconWatch NSS fits (France OAT, Japan JGB, Canada, Norway)"
+                    lines={ycCrossLines}
+                    height={430}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {filteredCurves.map((c) => (
+                      <button
+                        key={c.countryIso}
+                        onClick={() => setYcReplayIso(c.countryIso)}
+                        className={`rounded px-2.5 py-1 font-mono text-xs ${
+                          ycReplayEntry?.countryIso === c.countryIso
+                            ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50"
+                            : "bg-slate-900 text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        {c.countryIso} · {c.countryName}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={ycShowForward}
+                      onChange={(e) => setYcShowForward(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-950"
+                    />
+                    Show Instantaneous Forward Curve
+                  </label>
+                </div>
+
+                {ycReplayEntry && (
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 lg:col-span-7">
+                      <YieldCurveChart
+                        title={`${ycReplayEntry.countryName} — Historical Curve Replay`}
+                        subtitle={`Provider: ${ycReplayEntry.provider} · Svensson Source: ${ycReplayEntry.latestMetrics?.paramSource ?? "—"} · Latest: ${ycReplayEntry.latestDate}`}
+                        lines={ycReplayLines}
+                        height={390}
+                      />
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 lg:col-span-5">
+                      <TimeSeriesChart
+                        title={`${ycReplayEntry.countryIso} 2s10s Curve Slope History`}
+                        subtitle="10Y minus 2Y Sovereign Yield Spread (basis points)"
+                        unitLabel="bps"
+                        lines={ycHistorySlopeLines}
+                        height={390}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Sovereign Curve Metrics & Svensson Parameters Matrix */}
+            <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-800 bg-slate-900/90 text-[11px] text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2.5">Economy</th>
+                    <th className="px-3 py-2.5">Source & Svensson Weights</th>
+                    <th className="px-3 py-2.5">As-Of</th>
+                    <th className="px-2.5 py-2.5 text-right">2Y</th>
+                    <th className="px-2.5 py-2.5 text-right">5Y</th>
+                    <th className="px-2.5 py-2.5 text-right">10Y</th>
+                    <th className="px-2.5 py-2.5 text-right">30Y</th>
+                    <th className="px-2.5 py-2.5 text-right">2s10s</th>
+                    <th className="px-2.5 py-2.5 text-right">5s30s</th>
+                    <th className="px-2.5 py-2.5 text-right">2s5s10s</th>
+                    <th className="px-2.5 py-2.5 text-right">3M C+R (10Y)</th>
+                    <th className="px-3 py-2.5 text-right">Svensson β0 / β1 (RMSE)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 font-mono">
+                  {filteredCurves.map((c) => {
+                    const m = c.latestMetrics;
+                    const isOfficialSvensson = m?.paramSource === "OFFICIAL_CENTRAL_BANK";
+                    const isOfficialZero =
+                      c.snapshots[0]?.sourceMethod === "OFFICIAL_ZERO_COUPON";
+                    return (
+                      <tr
+                        key={`${c.countryIso}-${c.curveType}`}
+                        onClick={() => {
+                          setYcReplayIso(c.countryIso);
+                          setYcMode("replay");
+                        }}
+                        className="cursor-pointer hover:bg-slate-800/50"
+                      >
+                        <td className="px-3 py-2 font-sans font-semibold text-cyan-300 whitespace-nowrap">
+                          {c.countryIso}{" "}
+                          <span className="font-normal text-slate-300">{c.countryName}</span>
+                        </td>
+                        <td className="px-3 py-2 font-sans whitespace-nowrap">
+                          <span className="text-slate-200">{c.provider}</span>{" "}
+                          <span
+                            className={`ml-1 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                              isOfficialSvensson
+                                ? "bg-emerald-950 text-emerald-300"
+                                : isOfficialZero
+                                  ? "bg-cyan-950 text-cyan-300"
+                                  : "bg-indigo-950 text-indigo-300"
+                            }`}
+                          >
+                            {isOfficialSvensson
+                              ? "OFFICIAL CB SVENSSON"
+                              : isOfficialZero
+                                ? "OFFICIAL ZERO-COUPON"
+                                : "NSS FITTED"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-slate-400">{c.latestDate}</td>
+                        <td className="px-2.5 py-2 text-right">{formatVal(m?.y02)}</td>
+                        <td className="px-2.5 py-2 text-right">{formatVal(m?.y05)}</td>
+                        <td className="px-2.5 py-2 text-right font-semibold text-white">
+                          {formatVal(m?.y10)}
+                        </td>
+                        <td className="px-2.5 py-2 text-right">{formatVal(m?.y30)}</td>
+                        <td
+                          className={`px-2.5 py-2 text-right ${
+                            (m?.slope2s10sBps ?? 0) < 0 ? "text-rose-400" : "text-emerald-400"
+                          }`}
+                        >
+                          {m?.slope2s10sBps !== null && m?.slope2s10sBps !== undefined
+                            ? `${m.slope2s10sBps > 0 ? "+" : ""}${m.slope2s10sBps.toFixed(0)}bp`
+                            : "—"}
+                        </td>
+                        <td className="px-2.5 py-2 text-right text-slate-300">
+                          {m?.slope5s30sBps !== null && m?.slope5s30sBps !== undefined
+                            ? `${m.slope5s30sBps > 0 ? "+" : ""}${m.slope5s30sBps.toFixed(0)}bp`
+                            : "—"}
+                        </td>
+                        <td className="px-2.5 py-2 text-right text-slate-400">
+                          {m?.fly2s5s10sBps !== null && m?.fly2s5s10sBps !== undefined
+                            ? `${m.fly2s5s10sBps.toFixed(0)}bp`
+                            : "—"}
+                        </td>
+                        <td className="px-2.5 py-2 text-right text-cyan-300">
+                          {m?.carryRoll3m10yBps !== null && m?.carryRoll3m10yBps !== undefined
+                            ? `${m.carryRoll3m10yBps > 0 ? "+" : ""}${m.carryRoll3m10yBps.toFixed(1)}bp`
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[11px] text-slate-400">
+                          {m?.beta0 !== null && m?.beta0 !== undefined
+                            ? `${m.beta0.toFixed(2)} / ${m.beta1?.toFixed(2)} (${m.fitRmseBps?.toFixed(1) ?? "0.0"}bp)`
+                            : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </section>
         )}

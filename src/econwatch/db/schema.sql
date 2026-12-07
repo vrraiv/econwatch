@@ -184,6 +184,48 @@ CREATE TABLE IF NOT EXISTS release_events (
 CREATE INDEX IF NOT EXISTS idx_releases_date
     ON release_events (release_date DESC, canonical_id);
 
+-- 7. SOVEREIGN YIELD CURVES (OFFICIAL ZERO-COUPON, REAL/TIPS, & BENCHMARK CURVES)
+CREATE TABLE IF NOT EXISTS yield_curves (
+    country_iso                 VARCHAR NOT NULL,
+    curve_type                  VARCHAR NOT NULL,           -- 'NOMINAL_ZERO' | 'REAL_ZERO' | 'BENCHMARK_PAR'
+    obs_date                    DATE NOT NULL,
+    tenor_years                 DOUBLE NOT NULL,            -- e.g. 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0
+    yield_pct                   DOUBLE NOT NULL,
+    source_method               VARCHAR NOT NULL,           -- 'OFFICIAL_ZERO_COUPON' | 'OFFICIAL_BENCHMARK' | 'NSS_FITTED'
+    provider                    VARCHAR NOT NULL,           -- 'FRB_GSW' | 'ECB_YC' | 'BUNDESBANK_BBSIS' | 'BOE_GLC' | 'RBA_F17' | 'BDF_WEBSTAT' | 'JAPAN_MOF' | 'BOC_VALET' | 'NORGES_BANK' | 'SNB'
+    ingested_at                 TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (country_iso, curve_type, obs_date, tenor_years)
+);
+
+CREATE INDEX IF NOT EXISTS idx_yc_country_date
+    ON yield_curves (country_iso, curve_type, obs_date DESC);
+
+-- 8. SVENSSON / NSS CURVE PARAMETERS & DAILY CURVE ANALYTICS
+CREATE TABLE IF NOT EXISTS yield_curve_params (
+    country_iso                 VARCHAR NOT NULL,
+    curve_type                  VARCHAR NOT NULL,           -- 'NOMINAL_ZERO' | 'REAL_ZERO'
+    obs_date                    DATE NOT NULL,
+    param_source                VARCHAR NOT NULL,           -- 'OFFICIAL_CENTRAL_BANK' | 'ECONWATCH_NSS_FIT'
+    provider                    VARCHAR NOT NULL,
+    beta0                       DOUBLE,
+    beta1                       DOUBLE,
+    beta2                       DOUBLE,
+    beta3                       DOUBLE,
+    tau1                        DOUBLE,
+    tau2                        DOUBLE,
+    fit_rmse_bps                DOUBLE,
+    y02                         DOUBLE,
+    y05                         DOUBLE,
+    y10                         DOUBLE,
+    y30                         DOUBLE,
+    slope_2s10s_bps             DOUBLE,
+    slope_5s30s_bps             DOUBLE,
+    fly_2s5s10s_bps             DOUBLE,
+    carry_roll_3m_10y_bps       DOUBLE,
+    ingested_at                 TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (country_iso, curve_type, obs_date)
+);
+
 -- ============================================================================
 -- CANONICAL GOLD SERIES SELECTION VIEW
 -- Resolves active non-quarantined series per canonical_id by lowest priority_rank

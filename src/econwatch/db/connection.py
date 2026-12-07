@@ -68,6 +68,14 @@ def export_gold_parquet(settings: Settings | None = None) -> dict[str, Path]:
             "SELECT * FROM forecasts WHERE is_backtest = FALSE ORDER BY canonical_id, target_date",
             out_dir / "forecasts_latest.parquet",
         ),
+        "yield_curves": (
+            "SELECT * FROM yield_curves ORDER BY country_iso, curve_type, obs_date, tenor_years",
+            out_dir / "yield_curves.parquet",
+        ),
+        "yield_curve_params": (
+            "SELECT * FROM yield_curve_params ORDER BY country_iso, curve_type, obs_date",
+            out_dir / "yield_curve_params.parquet",
+        ),
     }
 
     written: dict[str, Path] = {}
