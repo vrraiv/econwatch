@@ -1,0 +1,232 @@
+# EconWatch Canonical Economy Roster (48 Sovereign Economies + EA20 Eurozone Aggregate)
+countries:
+  # --- G10+ Advanced Core (Phase 1 Pilot Universe) ---
+  - iso3: USA
+    iso2: US
+    name: United States
+    region: Americas
+    tier: G10
+    currency: USD
+    central_bank: Federal Reserve
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    oecd_code: USA
+    bis_code: US
+    imf_code: US
+
+  - iso3: EA20
+    iso2: XM
+    name: Euro Area
+    region: Europe
+    tier: G10
+    currency: EUR
+    central_bank: European Central Bank
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    oecd_code: EA20
+    eurostat_code: EA20
+    bis_code: XM
+    imf_code: U2
+
+  - iso3: DEU
+    iso2: DE
+    name: Germany
+    region: Europe
+    tier: G10
+    currency: EUR
+    central_bank: Deutsche Bundesbank / ECB
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    is_eurozone_member: true
+    oecd_code: DEU
+    eurostat_code: DE
+    bis_code: DE
+    imf_code: DE
+
+  - iso3: FRA
+    iso2: FR
+    name: France
+    region: Europe
+    tier: G10
+    currency: EUR
+    central_bank: Banque de France / ECB
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    is_eurozone_member: true
+    oecd_code: FRA
+    eurostat_code: FR
+    bis_code: FR
+    imf_code: FR
+
+  - iso3: ITA
+    iso2: IT
+    name: Italy
+    region: Europe
+    tier: G10
+    currency: EUR
+    central_bank: Banca d'Italia / ECB
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    is_eurozone_member: true
+    oecd_code: ITA
+    eurostat_code: IT
+    bis_code: IT
+    imf_code: IT
+
+  - iso3: GBR
+    iso2: GB
+    name: United Kingdom
+    region: Europe
+    tier: G10
+    currency: GBP
+    central_bank: Bank of England
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    oecd_code: GBR
+    bis_code: GB
+    imf_code: GB
+
+  - iso3: JPN
+    iso2: JP
+    name: Japan
+    region: Asia-Pacific
+    tier: G10
+    currency: JPY
+    central_bank: Bank of Japan
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    oecd_code: JPN
+    bis_code: JP
+    imf_code: JP
+
+  - iso3: CAN
+    iso2: CA
+    name: Canada
+    region: Americas
+    tier: G10
+    currency: CAD
+    central_bank: Bank of Canada
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    oecd_code: CAN
+    bis_code: CA
+    imf_code: CA
+
+  - iso3: AUS
+    iso2: AU
+    name: Australia
+    region: Asia-Pacific
+    tier: G10
+    currency: AUD
+    central_bank: Reserve Bank of Australia
+    is_g10: true
+    is_g20: true
+    is_oecd: true
+    oecd_code: AUS
+    bis_code: AU
+    imf_code: AU
+
+  - iso3: CHE
+    iso2: CH
+    name: Switzerland
+    region: Europe
+    tier: G10
+    currency: CHF
+    central_bank: Swiss National Bank
+    is_g10: true
+    is_oecd: true
+    oecd_code: CHE
+    eurostat_code: CH
+    bis_code: CH
+    imf_code: CH
+
+  - iso3: SWE
+    iso2: SE
+    name: Sweden
+    region: Europe
+    tier: G10
+    currency: SEK
+    central_bank: Sveriges Riksbank
+    is_g10: true
+    is_oecd: true
+    oecd_code: SWE
+    eurostat_code: SE
+    bis_code: SE
+    imf_code: SE
+
+  - iso3: NOR
+    iso2: "NO"
+    name: Norway
+    region: Europe
+    tier: G10
+    currency: NOK
+    central_bank: Norges Bank
+    is_g10: true
+    is_oecd: true
+    oecd_code: NOR
+    eurostat_code: "NO"
+    bis_code: "NO"
+    imf_code: "NO"
+
+  - iso3: NZL
+    iso2: NZ
+    name: New Zealand
+    region: Asia-Pacific
+    tier: G10
+    currency: NZD
+    central_bank: Reserve Bank of New Zealand
+    is_g10: true
+    is_oecd: true
+    oecd_code: NZL
+    bis_code: NZ
+    imf_code: NZ
+
+  # --- G20 Non-G10 Economies (Phase 2 Expansion) ---
+  - { iso3: CHN, iso2: CN, name: China, region: Asia-Pacific, tier: G20_NON_G10, currency: CNY, central_bank: People's Bank of China, is_g20: true, oecd_code: CHN, bis_code: CN, imf_code: CN }
+  - { iso3: IND, iso2: IN, name: India, region: Asia-Pacific, tier: G20_NON_G10, currency: INR, central_bank: Reserve Bank of India, is_g20: true, oecd_code: IND, bis_code: IN, imf_code: IN }
+  - { iso3: BRA, iso2: BR, name: Brazil, region: Americas, tier: G20_NON_G10, currency: BRL, central_bank: Banco Central do Brasil, is_g20: true, oecd_code: BRA, bis_code: BR, imf_code: BR }
+  - { iso3: KOR, iso2: KR, name: South Korea, region: Asia-Pacific, tier: G20_NON_G10, currency: KRW, central_bank: Bank of Korea, is_g20: true, is_oecd: true, oecd_code: KOR, bis_code: KR, imf_code: KR }
+  - { iso3: MEX, iso2: MX, name: Mexico, region: Americas, tier: G20_NON_G10, currency: MXN, central_bank: Banco de Mexico, is_g20: true, is_oecd: true, oecd_code: MEX, bis_code: MX, imf_code: MX }
+  - { iso3: IDN, iso2: ID, name: Indonesia, region: Asia-Pacific, tier: G20_NON_G10, currency: IDR, central_bank: Bank Indonesia, is_g20: true, oecd_code: IDN, bis_code: ID, imf_code: ID }
+  - { iso3: SAU, iso2: SA, name: Saudi Arabia, region: EMEA, tier: G20_NON_G10, currency: SAR, central_bank: Saudi Central Bank, is_g20: true, bis_code: SA, imf_code: SA }
+  - { iso3: TUR, iso2: TR, name: Turkey, region: EMEA, tier: G20_NON_G10, currency: TRY, central_bank: Central Bank of Turkey, is_g20: true, is_oecd: true, oecd_code: TUR, eurostat_code: TR, bis_code: TR, imf_code: TR }
+  - { iso3: ARG, iso2: AR, name: Argentina, region: Americas, tier: G20_NON_G10, currency: ARS, central_bank: Central Bank of Argentina, is_g20: true, oecd_code: ARG, bis_code: AR, imf_code: AR }
+  - { iso3: ZAF, iso2: ZA, name: South Africa, region: EMEA, tier: G20_NON_G10, currency: ZAR, central_bank: South African Reserve Bank, is_g20: true, oecd_code: ZAF, bis_code: ZA, imf_code: ZA }
+
+  # --- Other OECD Economies (Phase 2 Expansion) ---
+  - { iso3: ESP, iso2: ES, name: Spain, region: Europe, tier: OECD_OTHER, currency: EUR, central_bank: Banco de Espana / ECB, is_oecd: true, is_eurozone_member: true, oecd_code: ESP, eurostat_code: ES, bis_code: ES, imf_code: ES }
+  - { iso3: NLD, iso2: NL, name: Netherlands, region: Europe, tier: OECD_OTHER, currency: EUR, central_bank: De Nederlandsche Bank / ECB, is_oecd: true, is_eurozone_member: true, oecd_code: NLD, eurostat_code: NL, bis_code: NL, imf_code: NL }
+  - { iso3: BEL, iso2: BE, name: Belgium, region: Europe, tier: OECD_OTHER, currency: EUR, central_bank: National Bank of Belgium / ECB, is_oecd: true, is_eurozone_member: true, oecd_code: BEL, eurostat_code: BE, bis_code: BE, imf_code: BE }
+  - { iso3: AUT, iso2: AT, name: Austria, region: Europe, tier: OECD_OTHER, currency: EUR, central_bank: Oesterreichische Nationalbank / ECB, is_oecd: true, is_eurozone_member: true, oecd_code: AUT, eurostat_code: AT, bis_code: AT, imf_code: AT }
+  - { iso3: IRL, iso2: IE, name: Ireland, region: Europe, tier: OECD_OTHER, currency: EUR, central_bank: Central Bank of Ireland / ECB, is_oecd: true, is_eurozone_member: true, oecd_code: IRL, eurostat_code: IE, bis_code: IE, imf_code: IE }
+  - { iso3: FIN, iso2: FI, name: Finland, region: Europe, tier: OECD_OTHER, currency: EUR, central_bank: Bank of Finland / ECB, is_oecd: true, is_eurozone_member: true, oecd_code: FIN, eurostat_code: FI, bis_code: FI, imf_code: FI }
+  - { iso3: PRT, iso2: PT, name: Portugal, region: Europe, tier: OECD_OTHER, currency: EUR, central_bank: Banco de Portugal / ECB, is_oecd: true, is_eurozone_member: true, oecd_code: PRT, eurostat_code: PT, bis_code: PT, imf_code: PT }
+  - { iso3: DNK, iso2: DK, name: Denmark, region: Europe, tier: OECD_OTHER, currency: DKK, central_bank: Danmarks Nationalbank, is_oecd: true, oecd_code: DNK, eurostat_code: DK, bis_code: DK, imf_code: DK }
+  - { iso3: POL, iso2: PL, name: Poland, region: Europe, tier: OECD_OTHER, currency: PLN, central_bank: Narodowy Bank Polski, is_oecd: true, oecd_code: POL, eurostat_code: PL, bis_code: PL, imf_code: PL }
+  - { iso3: CZE, iso2: CZ, name: Czechia, region: Europe, tier: OECD_OTHER, currency: CZK, central_bank: Czech National Bank, is_oecd: true, oecd_code: CZE, eurostat_code: CZ, bis_code: CZ, imf_code: CZ }
+  - { iso3: HUN, iso2: HU, name: Hungary, region: Europe, tier: OECD_OTHER, currency: HUF, central_bank: Magyar Nemzeti Bank, is_oecd: true, oecd_code: HUN, eurostat_code: HU, bis_code: HU, imf_code: HU }
+  - { iso3: ISR, iso2: IL, name: Israel, region: EMEA, tier: OECD_OTHER, currency: ILS, central_bank: Bank of Israel, is_oecd: true, oecd_code: ISR, bis_code: IL, imf_code: IL }
+  - { iso3: CHL, iso2: CL, name: Chile, region: Americas, tier: OECD_OTHER, currency: CLP, central_bank: Central Bank of Chile, is_oecd: true, oecd_code: CHL, bis_code: CL, imf_code: CL }
+  - { iso3: COL, iso2: CO, name: Colombia, region: Americas, tier: OECD_OTHER, currency: COP, central_bank: Banco de la Republica, is_oecd: true, oecd_code: COL, bis_code: CO, imf_code: CO }
+
+  # --- Core Non-OECD APAC, EMEA & LatAm Hubs (Phase 2 Expansion) ---
+  - { iso3: TWN, iso2: TW, name: Taiwan, region: Asia-Pacific, tier: EM_CORE, currency: TWD, central_bank: Central Bank of the Republic of China, bis_code: TW, imf_code: TW }
+  - { iso3: SGP, iso2: SG, name: Singapore, region: Asia-Pacific, tier: EM_CORE, currency: SGD, central_bank: Monetary Authority of Singapore, bis_code: SG, imf_code: SG }
+  - { iso3: HKG, iso2: HK, name: Hong Kong, region: Asia-Pacific, tier: EM_CORE, currency: HKD, central_bank: Hong Kong Monetary Authority, bis_code: HK, imf_code: HK }
+  - { iso3: UAE, iso2: AE, name: United Arab Emirates, region: EMEA, tier: EM_CORE, currency: AED, central_bank: Central Bank of the UAE, bis_code: AE, imf_code: AE }
+  - { iso3: THA, iso2: TH, name: Thailand, region: Asia-Pacific, tier: EM_CORE, currency: THB, central_bank: Bank of Thailand, bis_code: TH, imf_code: TH }
+  - { iso3: MYS, iso2: MY, name: Malaysia, region: Asia-Pacific, tier: EM_CORE, currency: MYR, central_bank: Bank Negara Malaysia, bis_code: MY, imf_code: MY }
+  - { iso3: PHL, iso2: PH, name: Philippines, region: Asia-Pacific, tier: EM_CORE, currency: PHP, central_bank: Bangko Sentral ng Pilipinas, bis_code: PH, imf_code: PH }
+  - { iso3: VNM, iso2: VN, name: Vietnam, region: Asia-Pacific, tier: EM_CORE, currency: VND, central_bank: State Bank of Vietnam, imf_code: VN }
+  - { iso3: ROU, iso2: RO, name: Romania, region: Europe, tier: EM_CORE, currency: RON, central_bank: National Bank of Romania, eurostat_code: RO, bis_code: RO, imf_code: RO }
+  - { iso3: PER, iso2: PE, name: Peru, region: Americas, tier: EM_CORE, currency: PEN, central_bank: Central Reserve Bank of Peru, bis_code: PE, imf_code: PE }
+  - { iso3: EGY, iso2: EG, name: Egypt, region: EMEA, tier: EM_CORE, currency: EGP, central_bank: Central Bank of Egypt, imf_code: EG }
+  - { iso3: NGA, iso2: NG, name: Nigeria, region: EMEA, tier: EM_CORE, currency: NGN, central_bank: Central Bank of Nigeria, imf_code: NG }

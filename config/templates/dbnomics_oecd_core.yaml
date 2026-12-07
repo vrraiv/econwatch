@@ -1,0 +1,381 @@
+# Cross-Country DBnomics v22 (OECD SDMX 3.0) + BIS Direct SDMX Templates
+# Expands automatically across all economies in `countries.yaml` possessing the required code.
+templates:
+  # --- 1. NATIONAL_ACCOUNTS ---
+  - indicator_code: GDP_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.B1GQ._Z._Z._Z.IX.LR.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: GDP_NOMINAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.B1GQ._Z._Z._Z.XDC.V.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_MN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: IND_PROD
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.PRVM.IX.BTE.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: IND_PROD
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.Q.PRVM.IX.BTE.Y._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  # --- 2. CONSUMER_DEMAND ---
+  - indicator_code: HH_CONSUMPTION
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1M.S1.P3._Z._Z._T.XDC.L.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: RETAIL_SALES
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.TOVM.IX.G47.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: RETAIL_SALES
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.Q.TOVM.IX.G47.Y._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  # --- 3. HOUSING_CONSTRUCTION ---
+  - indicator_code: HOUSING_STARTS_PERMITS
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.NODW.IX.F41.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: HOUSING_STARTS_PERMITS
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.Q.NODW.IX.F41.Y._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: CONSTRUCTION_OUTPUT
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.PRVM.IX.F.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: CONSTRUCTION_OUTPUT
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.Q.PRVM.IX.F.Y._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: PROPERTY_PRICES
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_SPP
+    series_id_pattern: "Q.{bis_code}.N.628"
+    require_field: bis_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+
+  # --- 4. EXTERNAL_SECTOR ---
+  - indicator_code: EXPORTS_GOODS
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.EX.USD._T.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    fixed_currency: USD
+    transform: YOY_PCT
+
+  - indicator_code: IMPORTS_GOODS
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.IM.USD._T.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    fixed_currency: USD
+    transform: YOY_PCT
+
+  - indicator_code: CURRENT_ACCOUNT_GDP
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.Q.CA_GDP.PT_B1GQ._T.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+
+  # --- 5. INFLATION_LABOR ---
+  - indicator_code: CPI_HEADLINE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_PRICES@DF_PRICES_ALL
+    series_id_pattern: "{oecd_code}.M.N.CPI.IX._T.N._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: CPI_HEADLINE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.CP.IX._Z._Z._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: CPI_CORE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_PRICES@DF_PRICES_ALL
+    series_id_pattern: "{oecd_code}.M.N.CPI.IX._TXCP01_NRG.N._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: CPI_HEADLINE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_PRICES@DF_PRICES_ALL
+    series_id_pattern: "{oecd_code}.Q.N.CPI.IX._T.N._Z"
+    require_field: oecd_code
+    priority_rank: 3
+    frequency: Q
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: CPI_CORE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_PRICES@DF_PRICES_ALL
+    series_id_pattern: "{oecd_code}.Q.N.CPI.IX._TXCP01_NRG.N._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: WAGES_HOURLY
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.H_EARN.IX.C.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: WAGES_HOURLY
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.Q.H_EARN.IX.C.Y._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: UNEMPLOYMENT_RATE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.UNEMP.PT_LF._T.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+
+  - indicator_code: UNEMPLOYMENT_RATE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.Q.UNEMP.PT_LF._T.Y._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+
+  - indicator_code: EMPLOYMENT_PAYROLLS
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.Q.EMP.PS._T.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: THOUSANDS
+    transform: YOY_PCT
+
+  # --- 6. SURVEYS_LEADING ---
+  - indicator_code: OECD_CLI
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_STES@DF_CLI
+    series_id_pattern: "{oecd_code}.M.LI.IX._Z.AA.IX._Z.H"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+
+  - indicator_code: BUSINESS_CONFIDENCE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_STES@DF_CLI
+    series_id_pattern: "{oecd_code}.M.BCICP.IX._Z.AA.IX._Z.H"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+
+  - indicator_code: CONSUMER_CONFIDENCE
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_STES@DF_CLI
+    series_id_pattern: "{oecd_code}.M.CCICP.IX._Z.AA.IX._Z.H"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+
+  # --- 7. MONETARY_MARKETS ---
+  - indicator_code: POLICY_RATE
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_CBPOL
+    series_id_pattern: "M.{bis_code}"
+    require_field: bis_code
+    exclude_countries: [DEU, FRA, ITA, ESP, NLD, BEL, AUT, IRL, FIN, PRT]
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  # Eurozone members inherit ECB policy rate from BIS XM
+  - indicator_code: POLICY_RATE
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_CBPOL
+    series_id_pattern: "M.XM"
+    eligible_countries: [DEU, FRA, ITA, ESP, NLD, BEL, AUT, IRL, FIN, PRT]
+    require_field: iso3
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  - indicator_code: MONEY_SUPPLY_BROAD
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.MABM.IX._Z.Y._Z"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: YIELD_02Y
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.IR3TIB.PA._Z._Z._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  - indicator_code: YIELD_10Y
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id_pattern: "{oecd_code}.M.IRLT.PA._Z._Z._Z"
+    require_field: oecd_code
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL

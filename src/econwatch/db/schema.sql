@@ -1,0 +1,263 @@
+-- ============================================================================
+-- EconWatch Analytical Warehouse Schema (DuckDB 1.1+)
+-- Note: Referential links are enforced at the repository layer rather than
+-- DuckDB FOREIGN KEY clauses so `INSERT OR REPLACE` / `ON CONFLICT DO UPDATE`
+-- operations never collide with DuckDB's internal DELETE+INSERT update rule.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS dim_countries (
+    country_iso                 VARCHAR PRIMARY KEY,
+    iso2                        VARCHAR NOT NULL,
+    name                        VARCHAR NOT NULL,
+    region                      VARCHAR NOT NULL,
+    tier                        VARCHAR NOT NULL,
+    currency                    VARCHAR NOT NULL,
+    central_bank                VARCHAR NOT NULL,
+    is_g10                      BOOLEAN NOT NULL DEFAULT FALSE,
+    is_g20                      BOOLEAN NOT NULL DEFAULT FALSE,
+    is_oecd                     BOOLEAN NOT NULL DEFAULT FALSE,
+    is_eurozone_member          BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS dim_indicators (
+    indicator_code              VARCHAR PRIMARY KEY,
+    name                        VARCHAR NOT NULL,
+    short_name                  VARCHAR NOT NULL,
+    category                    VARCHAR NOT NULL,
+    default_frequency           VARCHAR NOT NULL,
+    default_units               VARCHAR NOT NULL,
+    default_transform           VARCHAR NOT NULL,
+    expected_release_lag_days   INTEGER NOT NULL,
+    staleness_buffer_days       INTEGER NOT NULL,
+    anomaly_mad_threshold       DOUBLE NOT NULL DEFAULT 6.0,
+    higher_is_expansionary      BOOLEAN,
+    description                 TEXT,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 1. CANONICAL SERIES REGISTRY
+CREATE TABLE IF NOT EXISTS series_registry (
+    series_uid                  VARCHAR PRIMARY KEY,
+    canonical_id                VARCHAR NOT NULL,
+    country_iso                 VARCHAR NOT NULL,
+    country_tier                VARCHAR NOT NULL,
+    indicator_code              VARCHAR NOT NULL,
+    category                    VARCHAR NOT NULL,
+    provider                    VARCHAR NOT NULL,
+    provider_dataset            VARCHAR,
+    series_id                   VARCHAR NOT NULL,
+    priority_rank               SMALLINT NOT NULL DEFAULT 1,
+    splice_with_series_uid      VARCHAR,
+    frequency                   VARCHAR NOT NULL,
+    period_alignment            VARCHAR NOT NULL DEFAULT 'END',
+    seasonal_adj                VARCHAR NOT NULL,
+    needs_pipeline_sa           BOOLEAN NOT NULL DEFAULT FALSE,
+    units                       VARCHAR NOT NULL,
+    currency                    VARCHAR,
+    scale_multiplier            DOUBLE NOT NULL DEFAULT 1.0,
+    transform                   VARCHAR NOT NULL,
+    expected_release_lag_days   INTEGER NOT NULL,
+    staleness_buffer_days       INTEGER NOT NULL,
+    anomaly_mad_threshold       DOUBLE NOT NULL DEFAULT 6.0,
+    publication_status          VARCHAR NOT NULL DEFAULT 'ACTIVE',
+    is_active                   BOOLEAN NOT NULL DEFAULT TRUE,
+    metadata_json               JSON,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_registry_canonical_rank
+    ON series_registry (canonical_id, priority_rank);
+
+-- 2. INGESTION RUNS
+CREATE TABLE IF NOT EXISTS ingestion_runs (
+    run_id                      VARCHAR PRIMARY KEY,
+    parent_run_id               VARCHAR,
+    trigger_type                VARCHAR NOT NULL,
+    provider                    VARCHAR NOT NULL,
+    scope_filter                VARCHAR,
+    started_at                  TIMESTAMPTZ NOT NULL,
+    finished_at                 TIMESTAMPTZ,
+    status                      VARCHAR NOT NULL,
+    series_attempted            INTEGER NOT NULL DEFAULT 0,
+    series_succeeded            INTEGER NOT NULL DEFAULT 0,
+    series_failed               INTEGER NOT NULL DEFAULT 0,
+    rows_inserted               INTEGER NOT NULL DEFAULT 0,
+    rows_revised                INTEGER NOT NULL DEFAULT 0,
+    flags_raised                INTEGER NOT NULL DEFAULT 0,
+    http_requests_count         INTEGER NOT NULL DEFAULT 0,
+    duration_ms                 BIGINT,
+    bronze_snapshot_path        VARCHAR,
+    error_summary               TEXT,
+    diagnostics_json            JSON
+);
+
+-- 3. OBSERVATIONS (TIDY / LONG, VINTAGE-AWARE)
+CREATE TABLE IF NOT EXISTS observations (
+    series_uid                  VARCHAR NOT NULL,
+    canonical_id                VARCHAR NOT NULL,
+    obs_date                    DATE NOT NULL,
+    period_label                VARCHAR NOT NULL,
+    vintage_date                DATE NOT NULL,
+    value_raw                   DOUBLE NOT NULL,
+    value_canonical             DOUBLE NOT NULL,
+    is_latest_vintage           BOOLEAN NOT NULL DEFAULT TRUE,
+    is_provisional              BOOLEAN NOT NULL DEFAULT FALSE,
+    quality_status              VARCHAR NOT NULL DEFAULT 'OK',
+    run_id                      VARCHAR NOT NULL,
+    ingested_at                 TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (series_uid, obs_date, vintage_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_obs_canonical_date
+    ON observations (canonical_id, obs_date);
+
+CREATE INDEX IF NOT EXISTS idx_obs_series_date
+    ON observations (series_uid, obs_date);
+
+-- 4. DATA QUALITY FLAGS
+CREATE TABLE IF NOT EXISTS data_quality_flags (
+    flag_id                     VARCHAR PRIMARY KEY,
+    run_id                      VARCHAR NOT NULL,
+    series_uid                  VARCHAR NOT NULL,
+    canonical_id                VARCHAR NOT NULL,
+    obs_date                    DATE,
+    check_type                  VARCHAR NOT NULL,
+    severity                    VARCHAR NOT NULL,
+    observed_value              DOUBLE,
+    reference_value             DOUBLE,
+    metric_score                DOUBLE,
+    threshold_value             DOUBLE,
+    resolution_status           VARCHAR NOT NULL DEFAULT 'OPEN',
+    details                     TEXT,
+    created_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 5. FORECASTS (MULTI-MODEL CLASS, MULTI-HORIZON, BACKTEST-READY)
+CREATE TABLE IF NOT EXISTS forecasts (
+    forecast_id                 VARCHAR PRIMARY KEY,
+    model_run_id                VARCHAR NOT NULL,
+    canonical_id                VARCHAR NOT NULL,
+    model_family                VARCHAR NOT NULL,
+    model_id                    VARCHAR NOT NULL,
+    model_version               VARCHAR NOT NULL,
+    origin_date                 DATE NOT NULL,
+    is_backtest                 BOOLEAN NOT NULL DEFAULT FALSE,
+    target_date                 DATE NOT NULL,
+    target_period_label         VARCHAR NOT NULL,
+    horizon_steps               SMALLINT NOT NULL,
+    horizon_unit                VARCHAR NOT NULL,
+    horizon_bucket              VARCHAR NOT NULL,
+    target_transform            VARCHAR NOT NULL,
+    point_forecast              DOUBLE NOT NULL,
+    q10                         DOUBLE,
+    q25                         DOUBLE,
+    q50                         DOUBLE,
+    q75                         DOUBLE,
+    q90                         DOUBLE,
+    std_error                   DOUBLE,
+    backtest_rmse_ratio_vs_ar   DOUBLE,
+    drivers_json                JSON,
+    created_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_forecasts_canonical_target
+    ON forecasts (canonical_id, target_date);
+
+-- 6. RELEASE EVENTS (POWERS "GROUPED BY RELEASE DATE" & SURPRISE TRACKING)
+CREATE TABLE IF NOT EXISTS release_events (
+    event_id                    VARCHAR PRIMARY KEY,
+    canonical_id                VARCHAR NOT NULL,
+    obs_date                    DATE NOT NULL,
+    period_label                VARCHAR NOT NULL,
+    release_date                DATE NOT NULL,
+    release_source              VARCHAR NOT NULL,
+    actual_transform_value      DOUBLE,
+    prior_period_value          DOUBLE,
+    prior_vintage_revision      DOUBLE,
+    model_expected_value        DOUBLE,
+    surprise_zscore             DOUBLE,
+    next_expected_release_date  DATE,
+    created_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_releases_date
+    ON release_events (release_date DESC, canonical_id);
+
+-- ============================================================================
+-- CANONICAL GOLD SERIES SELECTION VIEW
+-- Resolves active non-quarantined series per canonical_id by lowest priority_rank
+-- that actually has ingested observations.
+-- ============================================================================
+CREATE OR REPLACE VIEW v_selected_series AS
+WITH series_stats AS (
+    SELECT
+        r.series_uid,
+        r.canonical_id,
+        r.priority_rank,
+        COUNT(o.obs_date) AS obs_count,
+        MAX(o.obs_date) AS latest_obs_date,
+        EXISTS (
+            SELECT 1
+            FROM data_quality_flags f
+            WHERE f.series_uid = r.series_uid
+              AND f.severity = 'CRITICAL_QUARANTINE'
+              AND f.resolution_status = 'OPEN'
+        ) AS has_open_quarantine
+    FROM series_registry r
+    LEFT JOIN observations o
+        ON r.series_uid = o.series_uid
+       AND o.is_latest_vintage = TRUE
+       AND o.quality_status != 'QUARANTINED'
+    WHERE r.is_active = TRUE
+      AND r.publication_status != 'NOT_PUBLISHED_IN_ECONOMY'
+    GROUP BY r.series_uid, r.canonical_id, r.priority_rank
+),
+ranked AS (
+    SELECT
+        series_uid,
+        canonical_id,
+        priority_rank,
+        obs_count,
+        latest_obs_date,
+        has_open_quarantine,
+        ROW_NUMBER() OVER (
+            PARTITION BY canonical_id
+            ORDER BY
+                CASE WHEN obs_count > 0 THEN 0 ELSE 1 END ASC,
+                CASE WHEN has_open_quarantine THEN 1 ELSE 0 END ASC,
+                priority_rank ASC
+        ) AS rn
+    FROM series_stats
+)
+SELECT series_uid, canonical_id, priority_rank, obs_count, latest_obs_date
+FROM ranked
+WHERE rn = 1;
+
+CREATE OR REPLACE VIEW v_gold_observations AS
+SELECT
+    r.canonical_id,
+    r.series_uid,
+    r.country_iso,
+    r.country_tier,
+    r.indicator_code,
+    r.category,
+    r.provider,
+    r.frequency,
+    r.seasonal_adj,
+    r.units,
+    r.currency,
+    r.transform,
+    o.obs_date,
+    o.period_label,
+    o.vintage_date,
+    o.value_raw,
+    o.value_canonical,
+    o.is_provisional,
+    o.quality_status
+FROM v_selected_series s
+JOIN series_registry r ON s.series_uid = r.series_uid
+JOIN observations o
+    ON s.series_uid = o.series_uid
+   AND o.is_latest_vintage = TRUE
+   AND o.quality_status != 'QUARANTINED';

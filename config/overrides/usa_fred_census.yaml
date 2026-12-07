@@ -1,0 +1,401 @@
+# USA Deep-Dive Overrides (FRED / ALFRED + US Census Bureau APIs)
+# All 35 canonical headline indicators mapped for USA at priority_rank=1 (with Rank 2 fallbacks)
+series:
+  # --- 1. NATIONAL_ACCOUNTS ---
+  - country_iso: USA
+    indicator_code: GDP_REAL
+    provider: FRED
+    series_id: GDPC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_NOMINAL
+    provider: FRED
+    series_id: GDP
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: YOY_PCT
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: IND_PROD
+    provider: FRED
+    series_id: INDPRO
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: CAP_UTIL
+    provider: FRED
+    series_id: TCU
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+
+  # --- 2. CONSUMER_DEMAND ---
+  - country_iso: USA
+    indicator_code: HH_CONSUMPTION
+    provider: FRED
+    series_id: PCEC96
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: YOY_PCT
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: RETAIL_SALES
+    provider: US_CENSUS
+    provider_dataset: eits/marts
+    series_id: SM.44X72.yes
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata: { data_type_code: SM, category_code: 44X72, seasonally_adj: "yes" }
+
+  - country_iso: USA
+    indicator_code: RETAIL_SALES
+    provider: FRED
+    series_id: RSAFS
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - country_iso: USA
+    indicator_code: WHOLESALE_TRADE
+    provider: US_CENSUS
+    provider_dataset: eits/mwts
+    series_id: SM.42.yes
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata: { data_type_code: SM, category_code: "42", seasonally_adj: "yes" }
+
+  - country_iso: USA
+    indicator_code: SAVINGS_RATE
+    provider: FRED
+    series_id: PSAVERT
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SAAR
+    units: PCT
+    transform: LEVEL
+
+  # --- 3. HOUSING_CONSTRUCTION ---
+  - country_iso: USA
+    indicator_code: HOUSING_STARTS_PERMITS
+    provider: FRED
+    series_id: HOUST
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SAAR
+    units: THOUSANDS
+    transform: YOY_PCT
+
+  - country_iso: USA
+    indicator_code: CONSTRUCTION_OUTPUT
+    provider: FRED
+    series_id: TTLCONS
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - country_iso: USA
+    indicator_code: PROPERTY_PRICES
+    provider: FRED
+    series_id: CSUSHPISA
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    expected_release_lag_days: 65
+
+  # --- 4. EXTERNAL_SECTOR ---
+  - country_iso: USA
+    indicator_code: TRADE_BALANCE
+    provider: US_CENSUS
+    provider_dataset: eits/ftd
+    series_id: BAL.BOPGS.yes
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: LEVEL
+    metadata: { data_type_code: BAL, category_code: BOPGS, seasonally_adj: "yes" }
+
+  - country_iso: USA
+    indicator_code: TRADE_BALANCE
+    provider: FRED
+    series_id: BOPGSTB
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: LEVEL
+
+  - country_iso: USA
+    indicator_code: EXPORTS_GOODS
+    provider: FRED
+    series_id: BOPGEXP
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - country_iso: USA
+    indicator_code: IMPORTS_GOODS
+    provider: FRED
+    series_id: BOPGIMP
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - country_iso: USA
+    indicator_code: CURRENT_ACCOUNT_GDP
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_KEI@DF_KEI
+    series_id: USA.Q.CA_GDP.PT_B1GQ._T.Y._Z
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+
+  # --- 5. INFLATION_LABOR ---
+  - country_iso: USA
+    indicator_code: CPI_HEADLINE
+    provider: FRED
+    series_id: CPIAUCSL
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: CPI_CORE
+    provider: FRED
+    series_id: CPILFESL
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: PCE_HEADLINE
+    provider: FRED
+    series_id: PCEPI
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: PCE_CORE
+    provider: FRED
+    series_id: PCEPILFE
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: PPI_HEADLINE
+    provider: FRED
+    series_id: PPIFIS
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - country_iso: USA
+    indicator_code: WAGES_HOURLY
+    provider: FRED
+    series_id: CES0500000003
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_HR
+    currency: USD
+    transform: YOY_PCT
+
+  - country_iso: USA
+    indicator_code: UNEMPLOYMENT_RATE
+    provider: FRED
+    series_id: UNRATE
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: EMPLOYMENT_PAYROLLS
+    provider: FRED
+    series_id: PAYEMS
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: THOUSANDS
+    transform: YOY_PCT
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: JOB_VACANCIES
+    provider: FRED
+    series_id: JTSJOL
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: THOUSANDS
+    transform: YOY_PCT
+
+  # --- 6. SURVEYS_LEADING ---
+  - country_iso: USA
+    indicator_code: BUSINESS_CONFIDENCE
+    provider: FRED
+    series_id: GACDFSA066MSFRBPHI
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata: { note: "Philadelphia Fed Manufacturing Business Outlook General Activity Index" }
+
+  - country_iso: USA
+    indicator_code: CONSUMER_CONFIDENCE
+    provider: FRED
+    series_id: UMCSENT
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: LEVEL
+    metadata: { note: "University of Michigan Consumer Sentiment" }
+
+  # --- 7. MONETARY_MARKETS ---
+  - country_iso: USA
+    indicator_code: POLICY_RATE
+    provider: FRED
+    series_id: DFF
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  - country_iso: USA
+    indicator_code: MONEY_SUPPLY_BROAD
+    provider: FRED
+    series_id: M2SL
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: USD_BN
+    currency: USD
+    transform: YOY_PCT
+
+  - country_iso: USA
+    indicator_code: YIELD_02Y
+    provider: FRED
+    series_id: DGS2
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  - country_iso: USA
+    indicator_code: YIELD_10Y
+    provider: FRED
+    series_id: DGS10
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  - country_iso: USA
+    indicator_code: CREDIT_SPREAD_HY
+    provider: FRED
+    series_id: BAMLH0A0HYM2
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  - country_iso: USA
+    indicator_code: INFLATION_BREAKEVEN_10Y
+    provider: FRED
+    series_id: T10YIE
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  - country_iso: USA
+    indicator_code: FX_SPOT_USD
+    provider: FRED
+    series_id: DTWEXBGS
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: INDEX
+    transform: YOY_PCT
+    metadata: { note: "Nominal Broad U.S. Dollar Index" }

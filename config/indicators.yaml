@@ -1,0 +1,442 @@
+# EconWatch Canonical Indicator Taxonomy (35 Headline Macro & Financial Indicators across 7 Themes)
+indicators:
+  # ==========================================================================
+  # 1. NATIONAL_ACCOUNTS
+  # ==========================================================================
+  - code: GDP_REAL
+    name: Real Gross Domestic Product
+    short_name: Real GDP
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Chain-linked or constant-price real GDP volume.
+
+  - code: GDP_NOMINAL
+    name: Nominal Gross Domestic Product
+    short_name: Nominal GDP
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Current-price nominal GDP.
+
+  - code: IND_PROD
+    name: Industrial Production Index
+    short_name: Industrial Prod.
+    category: NATIONAL_ACCOUNTS
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 45
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Total industry (excluding construction) production volume index.
+
+  - code: CAP_UTIL
+    name: Capacity Utilization Rate
+    short_name: Capacity Util.
+    category: NATIONAL_ACCOUNTS
+    default_frequency: M
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 45
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Manufacturing or total industry capacity utilization rate (%).
+
+  # ==========================================================================
+  # 2. CONSUMER_DEMAND
+  # ==========================================================================
+  - code: HH_CONSUMPTION
+    name: Real Household Final Consumption
+    short_name: HH Consumption
+    category: CONSUMER_DEMAND
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Private household final consumption expenditure (real volume).
+
+  - code: RETAIL_SALES
+    name: Retail Sales Volume / Value
+    short_name: Retail Sales
+    category: CONSUMER_DEMAND
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 40
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Monthly retail trade turnover or volume.
+
+  - code: WHOLESALE_TRADE
+    name: Wholesale Trade Sales
+    short_name: Wholesale Trade
+    category: CONSUMER_DEMAND
+    default_frequency: M
+    default_units: USD_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 45
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Merchant wholesalers sales or wholesale trade turnover index.
+
+  - code: SAVINGS_RATE
+    name: Household Personal Savings Rate
+    short_name: Savings Rate
+    category: CONSUMER_DEMAND
+    default_frequency: Q
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 70
+    staleness_buffer_days: 35
+    higher_is_expansionary: null
+    description: Household net or gross saving as % of disposable income.
+
+  # ==========================================================================
+  # 3. HOUSING_CONSTRUCTION
+  # ==========================================================================
+  - code: HOUSING_STARTS_PERMITS
+    name: Housing Starts / Dwelling Permits
+    short_name: Housing Permits
+    category: HOUSING_CONSTRUCTION
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 45
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: New residential housing starts or building permits issued.
+
+  - code: CONSTRUCTION_OUTPUT
+    name: Construction Output / Spending
+    short_name: Construction
+    category: HOUSING_CONSTRUCTION
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 50
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Construction sector output volume or total construction spending.
+
+  - code: PROPERTY_PRICES
+    name: Residential Property Prices
+    short_name: Property Prices
+    category: HOUSING_CONSTRUCTION
+    default_frequency: Q
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 95
+    staleness_buffer_days: 45
+    higher_is_expansionary: true
+    description: Nominal or real residential property price index (BIS / Case-Shiller).
+
+  # ==========================================================================
+  # 4. EXTERNAL_SECTOR
+  # ==========================================================================
+  - code: EXPORTS_GOODS
+    name: Merchandise Exports
+    short_name: Goods Exports
+    category: EXTERNAL_SECTOR
+    default_frequency: M
+    default_units: USD_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 48
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Total merchandise exports.
+
+  - code: IMPORTS_GOODS
+    name: Merchandise Imports
+    short_name: Goods Imports
+    category: EXTERNAL_SECTOR
+    default_frequency: M
+    default_units: USD_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 48
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Total merchandise imports.
+
+  - code: TRADE_BALANCE
+    name: Trade Balance (Goods & Services)
+    short_name: Trade Balance
+    category: EXTERNAL_SECTOR
+    default_frequency: M
+    default_units: USD_BN
+    default_transform: LEVEL
+    expected_release_lag_days: 48
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: Net external trade balance.
+
+  - code: CURRENT_ACCOUNT_GDP
+    name: Current Account Balance (% of GDP)
+    short_name: Current Acct % GDP
+    category: EXTERNAL_SECTOR
+    default_frequency: Q
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 85
+    staleness_buffer_days: 35
+    higher_is_expansionary: null
+    description: Current account balance expressed as percentage of nominal GDP.
+
+  # ==========================================================================
+  # 5. INFLATION_LABOR
+  # ==========================================================================
+  - code: CPI_HEADLINE
+    name: Headline Consumer Price Index
+    short_name: Headline CPI
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 30
+    staleness_buffer_days: 20
+    higher_is_expansionary: false
+    description: All-items CPI / HICP index.
+
+  - code: CPI_CORE
+    name: Core CPI (ex-Food & Energy)
+    short_name: Core CPI
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 30
+    staleness_buffer_days: 20
+    higher_is_expansionary: false
+    description: Consumer prices excluding food and energy.
+
+  - code: PCE_HEADLINE
+    name: Headline PCE Price Index
+    short_name: Headline PCE
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 20
+    higher_is_expansionary: false
+    description: Personal Consumption Expenditures price index / deflator.
+
+  - code: PCE_CORE
+    name: Core PCE Price Index
+    short_name: Core PCE
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 20
+    higher_is_expansionary: false
+    description: Personal Consumption Expenditures price index excluding food and energy.
+
+  - code: PPI_HEADLINE
+    name: Producer Price Index
+    short_name: Headline PPI
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: false
+    description: Domestic producer / output price index.
+
+  - code: WAGES_HOURLY
+    name: Hourly Earnings / Wage Growth
+    short_name: Hourly Wages
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 55
+    staleness_buffer_days: 35
+    higher_is_expansionary: true
+    description: Average hourly earnings or negotiated wage index.
+
+  - code: UNEMPLOYMENT_RATE
+    name: Harmonized Unemployment Rate
+    short_name: Unemployment
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 38
+    staleness_buffer_days: 22
+    higher_is_expansionary: false
+    description: Unemployment rate (% of total labor force, SA).
+
+  - code: EMPLOYMENT_PAYROLLS
+    name: Total Employment / Nonfarm Payrolls
+    short_name: Employment
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: THOUSANDS
+    default_transform: YOY_PCT
+    expected_release_lag_days: 45
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Total employed persons or nonfarm payrolls.
+
+  - code: JOB_VACANCIES
+    name: Job Openings / Vacancies
+    short_name: Job Vacancies
+    category: INFLATION_LABOR
+    default_frequency: M
+    default_units: THOUSANDS
+    default_transform: YOY_PCT
+    expected_release_lag_days: 50
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Total job openings (JOLTS) or registered unfilled vacancies.
+
+  # ==========================================================================
+  # 6. SURVEYS_LEADING
+  # ==========================================================================
+  - code: OECD_CLI
+    name: OECD Composite Leading Indicator
+    short_name: OECD CLI
+    category: SURVEYS_LEADING
+    default_frequency: M
+    default_units: INDEX
+    default_transform: LEVEL
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Amplitude-adjusted OECD CLI (100 = long-term trend).
+
+  - code: BUSINESS_CONFIDENCE
+    name: Business Confidence / Manufacturing Survey
+    short_name: Business Conf.
+    category: SURVEYS_LEADING
+    default_frequency: M
+    default_units: INDEX
+    default_transform: LEVEL
+    expected_release_lag_days: 30
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Standardized business confidence index (100 = normal) or Regional Fed composite.
+
+  - code: CONSUMER_CONFIDENCE
+    name: Consumer Confidence / Sentiment
+    short_name: Consumer Conf.
+    category: SURVEYS_LEADING
+    default_frequency: M
+    default_units: INDEX
+    default_transform: LEVEL
+    expected_release_lag_days: 30
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Standardized consumer confidence index or Univ. of Michigan sentiment.
+
+  # ==========================================================================
+  # 7. MONETARY_MARKETS
+  # ==========================================================================
+  - code: POLICY_RATE
+    name: Central Bank Policy Rate
+    short_name: Policy Rate
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 5
+    staleness_buffer_days: 30
+    higher_is_expansionary: null
+    description: Official central bank target or overnight policy rate (% p.a.).
+
+  - code: MONEY_SUPPLY_BROAD
+    name: Broad Money Supply (M2 / M3)
+    short_name: Broad Money
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 40
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Broad monetary aggregate M2 or M3.
+
+  - code: YIELD_02Y
+    name: 2Y / Short-Term Sovereign Rate
+    short_name: 2Y / Short Rate
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 3
+    staleness_buffer_days: 30
+    higher_is_expansionary: null
+    description: 2-year constant-maturity sovereign yield (or 3M benchmark fallback).
+
+  - code: YIELD_10Y
+    name: 10Y Sovereign Bond Yield
+    short_name: 10Y Govt Yield
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 3
+    staleness_buffer_days: 30
+    higher_is_expansionary: null
+    description: 10-year benchmark government bond yield (% p.a.).
+
+  - code: CREDIT_SPREAD_HY
+    name: High-Yield Corporate Credit OAS Spread
+    short_name: HY Credit OAS
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 3
+    staleness_buffer_days: 7
+    higher_is_expansionary: false
+    description: ICE BofA High Yield Option-Adjusted Spread (%).
+
+  - code: INFLATION_BREAKEVEN_10Y
+    name: 10Y Inflation Breakeven Rate
+    short_name: 10Y Breakeven
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 3
+    staleness_buffer_days: 7
+    higher_is_expansionary: null
+    description: 10-year market-implied inflation breakeven rate (%).
+
+  - code: FX_SPOT_USD
+    name: FX Spot Rate (LCU per USD)
+    short_name: FX vs USD
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: RATIO
+    default_transform: YOY_PCT
+    expected_release_lag_days: 2
+    staleness_buffer_days: 6
+    higher_is_expansionary: null
+    description: Spot exchange rate in local currency units per 1 USD (DXY for USA).
+
+  - code: EQUITY_INDEX
+    name: Headline Equity Benchmark Index
+    short_name: Equity Index
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 2
+    staleness_buffer_days: 6
+    higher_is_expansionary: true
+    description: Primary domestic stock market index (or MSCI country ETF fallback).

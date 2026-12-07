@@ -1,0 +1,222 @@
+"""Typer CLI entrypoint for EconWatch (`econwatch registry`, `ingest`, `quality`, `publish`)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from econwatch.config import get_settings
+from econwatch.db.connection import connect_warehouse, export_gold_parquet
+from econwatch.pipeline import run_ingestion_pipeline
+from econwatch.publish.compiler import compile_static_shards
+from econwatch.quality.checks import run_staleness_audit
+from econwatch.quality.transforms import refresh_release_events
+from econwatch.registry import sync_registry_to_duckdb
+
+app = typer.Typer(
+    name="econwatch",
+    help="EconWatch: Local-first Global Macro & Financial Forecasting Warehouse CLI.",
+    no_args_is_help=True,
+)
+registry_app = typer.Typer(help="Compile, sync, and audit the Canonical Series Registry.")
+quality_app = typer.Typer(help="Run automated staleness and anomaly hygiene checks.")
+
+app.add_typer(registry_app, name="registry")
+app.add_typer(quality_app, name="quality")
+
+console = Console()
+
+
+@registry_app.command("sync")
+def registry_sync() -> None:
+    """Compile YAML registry configs and sync into DuckDB `series_registry`."""
+    cfg = get_settings()
+    bundle = sync_registry_to_duckdb(cfg)
+    g10_canon = {r.canonical_id for r in bundle.rows if r.country_tier == "G10"}
+    console.print(
+        f"[bold green]Registry synced[/bold green] -> {cfg.warehouse_path}\n"
+        f"  Economies: [cyan]{len(bundle.countries)}[/cyan] | "
+        f"Indicators: [cyan]{len(bundle.indicators)}[/cyan] | "
+        f"Total Mappings: [cyan]{len(bundle.rows)}[/cyan] | "
+        f"G10 Canonical Series: [cyan]{len(g10_canon)}[/cyan]"
+    )
+
+
+@registry_app.command("audit")
+def registry_audit(
+    tier: str | None = typer.Option("G10", "--tier", help="Filter by country tier (or ALL)"),
+) -> None:
+    """Print coverage matrix of ingested observations across countries and themes."""
+    cfg = get_settings()
+    tier_val = None if (tier and tier.upper() == "ALL") else tier
+
+    with connect_warehouse(cfg, read_only=True) as conn:
+        where_sql = "WHERE c.tier = ?" if tier_val else ""
+        params = [tier_val] if tier_val else []
+        rows = conn.execute(
+            f"""
+            SELECT
+                c.country_iso,
+                c.name,
+                c.tier,
+                COUNT(DISTINCT r.canonical_id) AS mapped_series,
+                COUNT(DISTINCT CASE WHEN s.obs_count > 0 THEN s.canonical_id END) AS populated_series,
+                COALESCE(SUM(s.obs_count), 0) AS total_obs,
+                MAX(s.latest_obs_date) AS freshest_date
+            FROM dim_countries c
+            LEFT JOIN series_registry r ON c.country_iso = r.country_iso AND r.is_active = TRUE
+            LEFT JOIN v_selected_series s ON r.series_uid = s.series_uid
+            {where_sql}
+            GROUP BY c.country_iso, c.name, c.tier
+            ORDER BY c.tier, c.country_iso
+            """,
+            params,
+        ).fetchall()
+
+    table = Table(title=f"EconWatch Coverage Audit (Tier={tier or 'ALL'})")
+    table.add_column("ISO", style="bold cyan")
+    table.add_column("Economy")
+    table.add_column("Tier")
+    table.add_column("Mapped", justify="right")
+    table.add_column("Populated", justify="right", style="green")
+    table.add_column("Observations", justify="right")
+    table.add_column("Freshest Date", justify="center")
+
+    for iso, name, tr, mapped, pop, obs, f_dt in rows:
+        table.add_row(
+            iso,
+            name,
+            tr,
+            str(mapped),
+            str(pop),
+            f"{int(obs):,}",
+            f_dt.isoformat() if f_dt else "-",
+        )
+    console.print(table)
+
+
+@app.command("ingest")
+def ingest_cmd(
+    tier: str | None = typer.Option("G10", "--tier", help="Country tier filter (G10 or ALL)"),
+    country: str | None = typer.Option(None, "--country", help="Single country ISO3 filter"),
+    provider: str | None = typer.Option(None, "--provider", help="Single provider filter"),
+    indicator: str | None = typer.Option(None, "--indicator", help="Single indicator code"),
+    start_date: str | None = typer.Option("1995-01-01", "--start-date", help="ISO start date"),
+    allow_rebase: bool = typer.Option(
+        False, "--allow-rebase", help="Permit full historical index rebasing without quarantine"
+    ),
+) -> None:
+    """Ingest upstream series into Bronze Parquet + Silver DuckDB + Gold Parquet."""
+    cfg = get_settings()
+    tier_val = None if (tier and tier.upper() == "ALL") else tier
+    if country:
+        tier_val = None
+    min_dt = date.fromisoformat(start_date) if start_date else None
+
+    summaries = run_ingestion_pipeline(
+        cfg,
+        tier=tier_val,
+        country_iso=country,
+        provider_filter=provider,
+        indicator_filter=indicator,
+        start_date=min_dt,
+        allow_rebase=allow_rebase,
+    )
+
+    table = Table(title="EconWatch Ingestion Summary")
+    table.add_column("Provider", style="bold cyan")
+    table.add_column("Status")
+    table.add_column("Attempted", justify="right")
+    table.add_column("Succeeded", justify="right", style="green")
+    table.add_column("Failed", justify="right", style="yellow")
+    table.add_column("Rows Upserted", justify="right")
+    table.add_column("Flags", justify="right")
+    table.add_column("HTTP Reqs", justify="right")
+    table.add_column("Time (s)", justify="right")
+
+    for s in summaries:
+        st_color = (
+            "green"
+            if s.status == "SUCCESS"
+            else ("yellow" if s.status == "PARTIAL_SUCCESS" else "red")
+        )
+        table.add_row(
+            s.provider,
+            f"[{st_color}]{s.status}[/{st_color}]",
+            str(s.series_attempted),
+            str(s.series_succeeded),
+            str(s.series_failed),
+            f"{s.rows_upserted:,}",
+            str(s.flags_raised),
+            str(s.http_requests_count),
+            f"{s.duration_ms / 1000.0:.1f}",
+        )
+    console.print(table)
+
+
+@quality_app.command("check")
+def quality_check_cmd(
+    tier: str | None = typer.Option("G10", "--tier", help="Tier filter (G10 or ALL)"),
+) -> None:
+    """Run staleness audit and display open data-quality flags."""
+    cfg = get_settings()
+    tier_val = None if (tier and tier.upper() == "ALL") else tier
+
+    with connect_warehouse(cfg, read_only=False) as conn:
+        run_staleness_audit(conn, run_id=str(uuid.uuid4()), tier_filter=tier_val)
+        refresh_release_events(conn)
+        open_flags = conn.execute(
+            """
+            SELECT severity, check_type, canonical_id, obs_date, metric_score, details
+            FROM data_quality_flags
+            WHERE resolution_status = 'OPEN'
+            ORDER BY
+                CASE severity WHEN 'CRITICAL_QUARANTINE' THEN 1 WHEN 'WARNING' THEN 2 ELSE 3 END,
+                canonical_id
+            LIMIT 60
+            """
+        ).fetchall()
+    export_gold_parquet(cfg)
+
+    table = Table(title=f"Open Data Quality Flags (Showing {len(open_flags)})")
+    table.add_column("Severity")
+    table.add_column("Check")
+    table.add_column("Canonical ID", style="cyan")
+    table.add_column("Date")
+    table.add_column("Score", justify="right")
+    table.add_column("Details")
+
+    for sev, chk, cid, odt, score, det in open_flags:
+        color = "red" if sev == "CRITICAL_QUARANTINE" else "yellow"
+        table.add_row(
+            f"[{color}]{sev}[/{color}]",
+            chk,
+            cid,
+            odt.isoformat() if odt else "-",
+            f"{score:.2f}" if score is not None else "-",
+            (det or "")[:85],
+        )
+    console.print(table)
+
+
+@app.command("publish")
+def publish_cmd() -> None:
+    """Compile static JSON shards into `web/public/data/v1/` for Cloudflare Workers Static Assets."""
+    cfg = get_settings()
+    res = compile_static_shards(cfg)
+    mf = res["manifest"]
+    mb = res["bytes_written"] / (1024 * 1024)
+    console.print(
+        f"[bold green]Published static shards[/bold green] -> {res['target_dir']}\n"
+        f"  Files Written: [cyan]{res['files_written']}[/cyan] ({mb:.2f} MB uncompressed JSON) | "
+        f"Active Economies: [cyan]{mf['activeEconomiesCount']}[/cyan] | "
+        f"Active Series: [cyan]{mf['activeCanonicalSeriesCount']}[/cyan]"
+    )
+
+
+if __name__ == "__main__":
+    app()
