@@ -21,6 +21,7 @@ from econwatch.quality.checks import (
     evaluate_series_hygiene,
     run_staleness_audit,
 )
+from econwatch.quality.derived import compute_derived_observations
 from econwatch.quality.transforms import refresh_release_events
 from econwatch.registry import sync_registry_to_duckdb
 
@@ -237,6 +238,20 @@ def run_ingestion_pipeline(
     for r in selected_rows:
         by_provider.setdefault(r.provider, []).append(r)
 
+    # Always compute matching DERIVED series last after upstream providers finish
+    derived_rows: list[CompiledRegistryRow] = by_provider.pop("DERIVED", [])
+    if not derived_rows and provider_filter is not None and provider_filter.upper() != "DERIVED":
+        # Recompute affected derived series whenever upstream components are refreshed
+        derived_rows = [
+            r
+            for r in bundle.rows
+            if r.provider == "DERIVED"
+            and r.is_active
+            and (not tier or r.country_tier.upper() == tier.upper())
+            and (not country_iso or r.country_iso.upper() == country_iso.upper())
+            and (not indicator_filter or r.indicator_code.upper() == indicator_filter.upper())
+        ]
+
     parent_run_id = str(uuid.uuid4())
     scope_desc = f"tier={tier},country={country_iso},provider={provider_filter},indicator={indicator_filter}"
     summaries: list[ProviderRunSummary] = []
@@ -350,6 +365,71 @@ def run_ingestion_pipeline(
                         failed_uids={"__provider__": str(exc)},
                     )
                 )
+
+        # Compute declarative DERIVED canonical series after upstream providers succeed
+        if derived_rows:
+            d_run_id = str(uuid.uuid4())
+            d_started = datetime.now(UTC)
+            d_t0 = time.perf_counter()
+            conn.execute(
+                """
+                INSERT INTO ingestion_runs (
+                    run_id, parent_run_id, trigger_type, provider, scope_filter,
+                    started_at, status, series_attempted
+                ) VALUES (?, ?, ?, 'DERIVED', ?, ?, 'RUNNING', ?)
+                """,
+                [d_run_id, parent_run_id, trigger_type, scope_desc, d_started, len(derived_rows)],
+            )
+            d_obs, d_succ, d_fail = compute_derived_observations(conn, derived_rows)
+            d_row_map = {r.series_uid: r for r in derived_rows}
+            d_upserted, d_flags = ingest_raw_observations(
+                conn,
+                d_row_map,
+                d_obs,
+                run_id=d_run_id,
+                allow_rebase=allow_rebase,
+            )
+            d_dur_ms = int((time.perf_counter() - d_t0) * 1000)
+            d_status = (
+                "SUCCESS"
+                if len(d_fail) == 0 and len(d_succ) > 0
+                else ("PARTIAL_SUCCESS" if len(d_succ) > 0 else "FAILED")
+            )
+            conn.execute(
+                """
+                UPDATE ingestion_runs
+                SET finished_at = ?, status = ?, series_succeeded = ?, series_failed = ?,
+                    rows_inserted = ?, flags_raised = ?, http_requests_count = 0,
+                    duration_ms = ?, diagnostics_json = ?
+                WHERE run_id = ?
+                """,
+                [
+                    datetime.now(UTC),
+                    d_status,
+                    len(d_succ),
+                    len(d_fail),
+                    d_upserted,
+                    len(d_flags),
+                    d_dur_ms,
+                    json.dumps({"failed_uids": d_fail}),
+                    d_run_id,
+                ],
+            )
+            summaries.append(
+                ProviderRunSummary(
+                    run_id=d_run_id,
+                    provider="DERIVED",
+                    status=d_status,
+                    series_attempted=len(derived_rows),
+                    series_succeeded=len(d_succ),
+                    series_failed=len(d_fail),
+                    rows_upserted=d_upserted,
+                    flags_raised=len(d_flags),
+                    http_requests_count=0,
+                    duration_ms=d_dur_ms,
+                    failed_uids=d_fail,
+                )
+            )
 
         # Post-ingestion staleness audit and release_events refresh
         run_staleness_audit(conn, run_id=parent_run_id, tier_filter=tier)

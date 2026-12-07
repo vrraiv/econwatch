@@ -47,6 +47,114 @@ series:
     units: PCT
     transform: LEVEL
 
+  - country_iso: USA
+    indicator_code: GDP_CONSUMPTION_REAL
+    provider: FRED
+    series_id: PCECC96
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_GFCF_REAL
+    provider: FRED
+    series_id: FPIC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_INV_RESIDENTIAL_REAL
+    provider: FRED
+    series_id: PRFIC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_INV_NONRES_REAL
+    provider: FRED
+    series_id: PNFIC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_GROSS_CAP_FORM_REAL
+    provider: FRED
+    series_id: GPDIC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_INVENTORIES_REAL
+    provider: FRED
+    series_id: CBIC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: LEVEL
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_GOVT_REAL
+    provider: FRED
+    series_id: GCEC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_EXPORTS_REAL
+    provider: FRED
+    series_id: EXPGSC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
+  - country_iso: USA
+    indicator_code: GDP_IMPORTS_REAL
+    provider: FRED
+    series_id: IMPGSC1
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: USD_BN
+    currency: USD
+    transform: QOQ_SAAR
+    metadata: { track_alfred_vintages: true }
+
   # --- 2. CONSUMER_DEMAND ---
   - country_iso: USA
     indicator_code: HH_CONSUMPTION

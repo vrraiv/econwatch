@@ -1,10 +1,17 @@
 # G10+ Monetary, Yield, Credit, FX & Equity Overrides
 # Combines direct central-bank APIs (BoC Valet, ECB/FRED), BIS direct SDMX, and daily yfinance/MSCI ETF fallbacks
 series:
-  # --- Euro Area National Accounts (Eurostat namq_10_gdp via DBnomics) ---
+  # --- Euro Area National Accounts (Eurostat namq_10_gdp & namq_10_an6 via DBnomics) ---
   - { country_iso: EA20, indicator_code: GDP_REAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CLV10_MEUR.SCA.B1GQ.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
   - { country_iso: EA20, indicator_code: GDP_NOMINAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CP_MEUR.SCA.B1GQ.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
   - { country_iso: EA20, indicator_code: HH_CONSUMPTION, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CLV10_MEUR.SCA.P31_S14_S15.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
+  - { country_iso: EA20, indicator_code: GDP_CONSUMPTION_REAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CLV10_MEUR.SCA.P31_S14_S15.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
+  - { country_iso: EA20, indicator_code: GDP_GFCF_REAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CLV10_MEUR.SCA.P51G.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
+  - { country_iso: EA20, indicator_code: GDP_INV_RESIDENTIAL_REAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_an6, series_id: Q.CLV10_MEUR.N111G.SCA.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
+  - { country_iso: EA20, indicator_code: GDP_GROSS_CAP_FORM_REAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CLV10_MEUR.SCA.P5G.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
+  - { country_iso: EA20, indicator_code: GDP_GOVT_REAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CLV10_MEUR.SCA.P3_S13.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
+  - { country_iso: EA20, indicator_code: GDP_EXPORTS_REAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CLV10_MEUR.SCA.P6.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
+  - { country_iso: EA20, indicator_code: GDP_IMPORTS_REAL, provider: DBNOMICS, provider_dataset: Eurostat/namq_10_gdp, series_id: Q.CLV10_MEUR.SCA.P7.EA20, priority_rank: 1, frequency: Q, seasonal_adj: SA, units: LCU_BN, currency: EUR, scale_multiplier: 0.001, transform: YOY_PCT }
 
   # --- Euro Area Policy Rate & High-Yield Credit OAS (FRED daily) ---
   - { country_iso: EA20, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }

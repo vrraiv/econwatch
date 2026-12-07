@@ -182,3 +182,33 @@ def test_overlap_rebase_quarantine_triggers_rank2_failover_and_shards(
     deu_shard = json.loads((temp_settings.web_data_dir / "economies" / "DEU.json").read_text("utf-8"))
     assert len(deu_shard["series"]) == 1
     assert deu_shard["series"][0]["priorityRank"] == 2
+
+
+def test_derived_nonresidential_investment_identity(temp_settings: Settings) -> None:
+    """Derived Non-Residential GFCF accurately computes GFCF minus Dwellings on overlapping quarters."""
+    from econwatch.quality.derived import compute_derived_observations
+
+    bundle = sync_registry_to_duckdb(temp_settings)
+    row_map = {r.series_uid: r for r in bundle.rows}
+
+    gfcf = next(r for r in bundle.rows if r.canonical_id == "DEU.GDP_GFCF_REAL" and r.priority_rank == 1)
+    res = next(
+        r for r in bundle.rows if r.canonical_id == "DEU.GDP_INV_RESIDENTIAL_REAL" and r.priority_rank == 1
+    )
+    nonres = next(r for r in bundle.rows if r.canonical_id == "DEU.GDP_INV_NONRES_REAL")
+
+    obs = [
+        RawObservation(gfcf.series_uid, gfcf.canonical_id, date(2025, 12, 31), "2025-Q4", 177320.4),
+        RawObservation(gfcf.series_uid, gfcf.canonical_id, date(2026, 3, 31), "2026-Q1", 174650.7),
+        RawObservation(res.series_uid, res.canonical_id, date(2025, 12, 31), "2025-Q4", 47588.7),
+        RawObservation(res.series_uid, res.canonical_id, date(2026, 3, 31), "2026-Q1", 46570.2),
+    ]
+
+    with connect_warehouse(temp_settings, read_only=False) as conn:
+        ingest_raw_observations(conn, row_map, obs, run_id="run-qna", ingestion_date=date(2026, 6, 1))
+        derived_obs, succ, fail = compute_derived_observations(conn, [nonres])
+        assert not fail
+        assert nonres.series_uid in succ
+        assert len(derived_obs) == 2
+        # Both inputs have scale_multiplier=0.001 (Millions -> Billions)
+        assert abs(derived_obs[-1].value_raw - (174.6507 - 46.5702)) < 1e-4

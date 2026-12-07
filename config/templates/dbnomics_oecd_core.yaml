@@ -48,6 +48,148 @@ templates:
     units: INDEX
     transform: YOY_PCT
 
+  # --- Real GDP Expenditure Components (OECD DSD_NAMAIN1@DF_QNA Chained Volumes + Derived Splits) ---
+  - indicator_code: GDP_CONSUMPTION_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1M.S1.P3._Z._Z._T.XDC.L.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_GFCF_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P51G._Z._T._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_INV_RESIDENTIAL_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P51G.N111G._T._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    exclude_countries: [CHE]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_INV_NONRES_REAL
+    provider: DERIVED
+    provider_dataset: NATIONAL_ACCOUNTS_IDENTITY
+    series_id_pattern: "{iso3}:GDP_GFCF_REAL-GDP_INV_RESIDENTIAL_REAL"
+    require_field: iso3
+    exclude_countries: [USA, CHE]
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    transform: YOY_PCT
+    metadata:
+      formula: subtract
+      lhs_indicator: GDP_GFCF_REAL
+      rhs_indicator: GDP_INV_RESIDENTIAL_REAL
+      note: "Derived Real Non-Residential Fixed Investment (Total GFCF minus Dwellings)"
+
+  - indicator_code: GDP_GROSS_CAP_FORM_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P5._Z._T._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_INVENTORIES_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P52._Z._T._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: LEVEL
+
+  - indicator_code: GDP_INVENTORIES_REAL
+    provider: DERIVED
+    provider_dataset: NATIONAL_ACCOUNTS_IDENTITY
+    series_id_pattern: "{iso3}:GDP_GROSS_CAP_FORM_REAL-GDP_GFCF_REAL"
+    require_field: iso3
+    exclude_countries: [USA]
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    transform: LEVEL
+    metadata:
+      formula: subtract
+      lhs_indicator: GDP_GROSS_CAP_FORM_REAL
+      rhs_indicator: GDP_GFCF_REAL
+      note: "Derived Real Change in Inventories & Valuables (Real P5 Gross Capital Formation minus Real P51G GFCF)"
+
+  - indicator_code: GDP_GOVT_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S13.S1.P3._Z._Z._T.XDC.L.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_EXPORTS_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P6._Z._Z._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_IMPORTS_REAL
+    provider: DBNOMICS
+    provider_dataset: OECD/DSD_NAMAIN1@DF_QNA
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P7._Z._Z._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
   # --- 2. CONSUMER_DEMAND ---
   - indicator_code: HH_CONSUMPTION
     provider: DBNOMICS

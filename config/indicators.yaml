@@ -51,6 +51,114 @@ indicators:
     higher_is_expansionary: true
     description: Manufacturing or total industry capacity utilization rate (%).
 
+  - code: GDP_CONSUMPTION_REAL
+    name: Real Private Consumption (GDP Component)
+    short_name: Real Cons. (GDP)
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Real household and NPISH final consumption expenditure (quarterly GDP expenditure component).
+
+  - code: GDP_GFCF_REAL
+    name: Real Fixed Investment (GFCF)
+    short_name: Real GFCF
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Real Gross Fixed Capital Formation (total fixed investment, excluding inventories).
+
+  - code: GDP_INV_RESIDENTIAL_REAL
+    name: Real Residential Fixed Investment (Dwellings)
+    short_name: Real Res. Inv.
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Real residential / dwellings fixed capital formation.
+
+  - code: GDP_INV_NONRES_REAL
+    name: Real Non-Residential Fixed Investment
+    short_name: Real Non-Res. Inv.
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Real non-residential fixed investment (business structures, equipment, and IPP; direct or GFCF ex-dwellings).
+
+  - code: GDP_GROSS_CAP_FORM_REAL
+    name: Real Gross Capital Formation (GFCF + Inventories)
+    short_name: Real Gross Inv.
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Real gross capital formation (total domestic investment including inventory change).
+
+  - code: GDP_INVENTORIES_REAL
+    name: Real Change in Inventories
+    short_name: Real Inventories
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: LEVEL
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: null
+    description: Real quarterly change in inventories (chained volume LCU Bn; derived from P5 - P51G where direct P52 volume is unpublished).
+
+  - code: GDP_GOVT_REAL
+    name: Real Government Spending (GDP Component)
+    short_name: Real Govt Spend
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Real general government consumption expenditure (and public gross investment for US BEA).
+
+  - code: GDP_EXPORTS_REAL
+    name: Real Exports of Goods & Services (GDP)
+    short_name: Real Exports (GDP)
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: true
+    description: Real exports of goods and services (national accounts volume basis).
+
+  - code: GDP_IMPORTS_REAL
+    name: Real Imports of Goods & Services (GDP)
+    short_name: Real Imports (GDP)
+    category: NATIONAL_ACCOUNTS
+    default_frequency: Q
+    default_units: LCU_BN
+    default_transform: YOY_PCT
+    expected_release_lag_days: 65
+    staleness_buffer_days: 30
+    higher_is_expansionary: null
+    description: Real imports of goods and services (national accounts volume basis).
+
   # ==========================================================================
   # 2. CONSUMER_DEMAND
   # ==========================================================================
