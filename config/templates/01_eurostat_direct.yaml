@@ -1,0 +1,250 @@
+# Direct Eurostat Dissemination JSON-stat 2.0 Templates (Live 2026-Q3 / 2026-11 European Data)
+# Supersedes lagging DBnomics Eurostat mirror across all 20 European economies in countries.yaml
+templates:
+  # --- 1. NATIONAL_ACCOUNTS (Live 2026-Q3 Chained Volumes EUR Mn -> Bn) ---
+  - indicator_code: GDP_REAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.B1GQ.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: B1GQ }
+
+  - indicator_code: GDP_NOMINAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.B1GQ_CP.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CP_MEUR, s_adj: SCA, na_item: B1GQ }
+
+  - indicator_code: GDP_CONSUMPTION_REAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.P31_S14_S15.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P31_S14_S15 }
+
+  - indicator_code: HH_CONSUMPTION
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.HH_P31.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P31_S14_S15 }
+
+  - indicator_code: GDP_GFCF_REAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.P51G.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P51G }
+
+  - indicator_code: GDP_INV_RESIDENTIAL_REAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_an6
+    series_id_pattern: "namq_10_an6.N111G.{eurostat_code}"
+    require_field: eurostat_code
+    exclude_countries: [CHE]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, asset10: N111G }
+
+  - indicator_code: GDP_GROSS_CAP_FORM_REAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.P5G.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P5G }
+
+  - indicator_code: GDP_GOVT_REAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.P3_S13.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P3_S13 }
+
+  - indicator_code: GDP_EXPORTS_REAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.P6.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P6 }
+
+  - indicator_code: GDP_IMPORTS_REAL
+    provider: EUROSTAT_DIRECT
+    provider_dataset: namq_10_gdp
+    series_id_pattern: "namq_10_gdp.P7.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    fixed_currency: EUR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P7 }
+
+  # --- 2. MONTHLY ACTIVITY, RETAIL, CONSTRUCTION & LABOR (Live 2026-10) ---
+  - indicator_code: IND_PROD
+    provider: EUROSTAT_DIRECT
+    provider_dataset: sts_inpr_m
+    series_id_pattern: "sts_inpr_m.BD.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { indic_bt: PRD, nace_r2: B-D, s_adj: SCA, unit: I21 }
+
+  - indicator_code: RETAIL_SALES
+    provider: EUROSTAT_DIRECT
+    provider_dataset: sts_trtu_m
+    series_id_pattern: "sts_trtu_m.G47.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { indic_bt: VOL_SLS, nace_r2: G47, s_adj: SCA, unit: I21 }
+
+  - indicator_code: CONSTRUCTION_OUTPUT
+    provider: EUROSTAT_DIRECT
+    provider_dataset: sts_copr_m
+    series_id_pattern: "sts_copr_m.F.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { indic_bt: PRD, nace_r2: F, s_adj: SCA, unit: I21 }
+
+  - indicator_code: UNEMPLOYMENT_RATE
+    provider: EUROSTAT_DIRECT
+    provider_dataset: une_rt_m
+    series_id_pattern: "une_rt_m.PC_ACT.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      eurostat_filters: { s_adj: SA, age: TOTAL, unit: PC_ACT, sex: T }
+
+  # --- 3. EUROPEAN COMMISSION SURVEYS (ESI, Industry & Consumer Confidence, Live 2026-11) ---
+  - indicator_code: OECD_CLI
+    provider: EUROSTAT_DIRECT
+    provider_dataset: ei_bssi_m_r2
+    series_id_pattern: "ei_bssi_m_r2.ESI.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      eurostat_filters: { indic: BS-ESI-I, s_adj: SA }
+      note: "European Commission Economic Sentiment Indicator (100 = long-term average)"
+
+  - indicator_code: BUSINESS_CONFIDENCE
+    provider: EUROSTAT_DIRECT
+    provider_dataset: ei_bssi_m_r2
+    series_id_pattern: "ei_bssi_m_r2.ICI.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      eurostat_filters: { indic: BS-ICI-BAL, s_adj: SA }
+      note: "European Commission Industrial Confidence Balance"
+
+  - indicator_code: CONSUMER_CONFIDENCE
+    provider: EUROSTAT_DIRECT
+    provider_dataset: ei_bssi_m_r2
+    series_id_pattern: "ei_bssi_m_r2.CSMCI.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      eurostat_filters: { indic: BS-CSMCI-BAL, s_adj: SA }
+      note: "European Commission Consumer Confidence Balance"

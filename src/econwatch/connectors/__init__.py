@@ -7,16 +7,22 @@ from econwatch.connectors.base import BaseConnector
 from econwatch.connectors.bis_sdmx import BISSDMXConnector
 from econwatch.connectors.boc_valet import BoCValetConnector
 from econwatch.connectors.dbnomics import DBnomicsConnector
+from econwatch.connectors.eurostat_direct import EurostatDirectConnector
 from econwatch.connectors.fred_alfred import FREDConnector
+from econwatch.connectors.imf_datamapper import IMFDataMapperConnector
 from econwatch.connectors.markets import YFinanceConnector
 from econwatch.connectors.us_census import USCensusConnector
+from econwatch.connectors.world_bank import WorldBankConnector
 
 CONNECTOR_CLASSES: dict[str, type[BaseConnector]] = {
     "FRED": FREDConnector,
     "US_CENSUS": USCensusConnector,
     "DBNOMICS": DBnomicsConnector,
+    "EUROSTAT_DIRECT": EurostatDirectConnector,
     "BIS_SDMX": BISSDMXConnector,
     "BOC_VALET": BoCValetConnector,
+    "WORLD_BANK": WorldBankConnector,
+    "IMF_DATAMAPPER": IMFDataMapperConnector,
     "YFINANCE": YFinanceConnector,
 }
 

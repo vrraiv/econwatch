@@ -1,0 +1,369 @@
+# Emerging-Market & Global Fallback Waterfall Templates
+# Rank 2: DBnomics IMF/IFS (Monthly/Quarterly with STL SA on NSA series)
+# Rank 3: Direct World Bank API v2 (Constant 2015 USD Real GDP Expenditure Components + CPI/Labor/CA)
+# Rank 4: Direct IMF DataMapper WEO (Universal 49-economy coverage incl. Taiwan TWN & UAE ARE)
+templates:
+  # ==========================================================================
+  # TIER 2: DBnomics IMF/IFS Monthly & Quarterly EM Coverage
+  # ==========================================================================
+  - indicator_code: CPI_HEADLINE
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "M.{imf_code}.PCPI_IX"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 3
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: GDP_REAL
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "Q.{imf_code}.NGDP_R_SA_XDC"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 2
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_REAL
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "Q.{imf_code}.NGDP_R_XDC"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 3
+    frequency: Q
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: IND_PROD
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "M.{imf_code}.AIP_SA_IX"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 3
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: IND_PROD
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "M.{imf_code}.AIP_IX"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 4
+    frequency: M
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: EXPORTS_GOODS
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "M.{imf_code}.TXG_FOB_USD"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: IMPORTS_GOODS
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "M.{imf_code}.TMG_CIF_USD"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: YIELD_10Y
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "M.{imf_code}.FIGB_PA"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 3
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  - indicator_code: POLICY_RATE
+    provider: DBNOMICS
+    provider_dataset: IMF/IFS
+    series_id_pattern: "M.{imf_code}.FPOLM_PA"
+    require_field: imf_code
+    exclude_countries: [USA, EA20]
+    priority_rank: 3
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
+  # ==========================================================================
+  # TIER 3: Direct World Bank API v2 (Annual Real GDP Components + Macro Fallback)
+  # ==========================================================================
+  - indicator_code: GDP_REAL
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "NY.GDP.MKTP.KD"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 1.0e-9
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: GDP_NOMINAL
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "NY.GDP.MKTP.CD"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 1.0e-9
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: GDP_CONSUMPTION_REAL
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "NE.CON.PRVT.KD"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 1.0e-9
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: GDP_GFCF_REAL
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "NE.GDI.FTOT.KD"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 1.0e-9
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: GDP_GROSS_CAP_FORM_REAL
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "NE.GDI.TOTL.KD"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 1.0e-9
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: GDP_GOVT_REAL
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "NE.CON.GOVT.KD"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 1.0e-9
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: GDP_EXPORTS_REAL
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "NE.EXP.GNFS.KD"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 1.0e-9
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: GDP_IMPORTS_REAL
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "NE.IMP.GNFS.KD"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    scale_multiplier: 1.0e-9
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: CPI_HEADLINE
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "FP.CPI.TOTL"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: INDEX
+    transform: YOY_PCT
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: UNEMPLOYMENT_RATE
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "SL.UEM.TOTL.ZS"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  - indicator_code: CURRENT_ACCOUNT_GDP
+    provider: WORLD_BANK
+    provider_dataset: WDI
+    series_id_pattern: "BN.CAB.XOKA.GD.ZS"
+    require_field: iso3
+    exclude_countries: [EA20, TWN]
+    priority_rank: 4
+    frequency: A
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    expected_release_lag_days: 220
+    staleness_buffer_days: 120
+
+  # ==========================================================================
+  # TIER 4: Direct IMF DataMapper WEO (Universal Coverage incl. Taiwan TWN)
+  # ==========================================================================
+  - indicator_code: GDP_REAL
+    provider: IMF_DATAMAPPER
+    provider_dataset: WEO
+    series_id_pattern: "NGDP_RPCH"
+    require_field: iso3
+    priority_rank: 5
+    frequency: A
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    expected_release_lag_days: 180
+    staleness_buffer_days: 120
+
+  - indicator_code: GDP_NOMINAL
+    provider: IMF_DATAMAPPER
+    provider_dataset: WEO
+    series_id_pattern: "NGDPD"
+    require_field: iso3
+    priority_rank: 5
+    frequency: A
+    seasonal_adj: NA
+    units: USD_BN
+    fixed_currency: USD
+    transform: YOY_PCT
+    expected_release_lag_days: 180
+    staleness_buffer_days: 120
+
+  - indicator_code: CPI_HEADLINE
+    provider: IMF_DATAMAPPER
+    provider_dataset: WEO
+    series_id_pattern: "PCPIPCH"
+    require_field: iso3
+    priority_rank: 5
+    frequency: A
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    expected_release_lag_days: 180
+    staleness_buffer_days: 120
+
+  - indicator_code: UNEMPLOYMENT_RATE
+    provider: IMF_DATAMAPPER
+    provider_dataset: WEO
+    series_id_pattern: "LUR"
+    require_field: iso3
+    priority_rank: 5
+    frequency: A
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    expected_release_lag_days: 180
+    staleness_buffer_days: 120
+
+  - indicator_code: CURRENT_ACCOUNT_GDP
+    provider: IMF_DATAMAPPER
+    provider_dataset: WEO
+    series_id_pattern: "BCA_NGDPD"
+    require_field: iso3
+    priority_rank: 5
+    frequency: A
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    expected_release_lag_days: 180
+    staleness_buffer_days: 120

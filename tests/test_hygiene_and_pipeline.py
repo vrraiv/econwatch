@@ -212,3 +212,46 @@ def test_derived_nonresidential_investment_identity(temp_settings: Settings) -> 
         assert len(derived_obs) == 2
         # Both inputs have scale_multiplier=0.001 (Millions -> Billions)
         assert abs(derived_obs[-1].value_raw - (174.6507 - 46.5702)) < 1e-4
+
+
+def test_stl_seasonal_adjustment_and_backwards_splicing() -> None:
+    """STL removes deterministic monthly seasonality and backwards splicing preserves growth rates."""
+    import math
+
+    from econwatch.quality.adjustments import (
+        apply_stl_seasonal_adjustment,
+        splice_series_backwards,
+    )
+
+    # 5 years (60 months) of strong deterministic +/-10% seasonal wave around flat trend 100
+    nsa_obs: list[RawObservation] = []
+    for i in range(60):
+        y = 2021 + i // 12
+        m = i % 12 + 1
+        dt = _month_end(y, m)
+        seasonal_factor = 1.0 + 0.10 * math.sin(2.0 * math.pi * (m - 1) / 12.0)
+        nsa_obs.append(
+            RawObservation(
+                series_uid="TEST.IND_PROD",
+                canonical_id="VNM.IND_PROD",
+                obs_date=dt,
+                period_label=f"{y:04d}-{m:02d}",
+                value_raw=round(100.0 * seasonal_factor, 4),
+            )
+        )
+
+    sa_obs = apply_stl_seasonal_adjustment(nsa_obs, frequency="M")
+    raw_spread = max(o.value_raw for o in nsa_obs) - min(o.value_raw for o in nsa_obs)
+    sa_spread = max(o.value_raw for o in sa_obs) - min(o.value_raw for o in sa_obs)
+    assert raw_spread > 18.0
+    assert sa_spread < 1.5
+
+    # Backwards splice old base-2015 series onto new base-2020 series at 2022-01-31 overlap
+    hist = [(date(2021, 11, 30), 100.0), (date(2021, 12, 31), 110.0), (date(2022, 1, 31), 121.0)]
+    prim = [(date(2022, 1, 31), 100.0), (date(2022, 2, 28), 105.0)]
+    spliced = dict(splice_series_backwards(prim, hist))
+    assert spliced[date(2022, 1, 31)] == 100.0
+    assert spliced[date(2022, 2, 28)] == 105.0
+    # Preserves 10% growth from Dec -> Jan (110 -> 121 => 90.9091 -> 100.0)
+    assert abs(spliced[date(2021, 12, 31)] / spliced[date(2021, 11, 30)] - 1.10) < 1e-4
+    assert abs(spliced[date(2022, 1, 31)] / spliced[date(2021, 12, 31)] - 1.10) < 1e-4

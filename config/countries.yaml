@@ -221,7 +221,7 @@ countries:
   - { iso3: TWN, iso2: TW, name: Taiwan, region: Asia-Pacific, tier: EM_CORE, currency: TWD, central_bank: Central Bank of the Republic of China, bis_code: TW, imf_code: TW }
   - { iso3: SGP, iso2: SG, name: Singapore, region: Asia-Pacific, tier: EM_CORE, currency: SGD, central_bank: Monetary Authority of Singapore, bis_code: SG, imf_code: SG }
   - { iso3: HKG, iso2: HK, name: Hong Kong, region: Asia-Pacific, tier: EM_CORE, currency: HKD, central_bank: Hong Kong Monetary Authority, bis_code: HK, imf_code: HK }
-  - { iso3: UAE, iso2: AE, name: United Arab Emirates, region: EMEA, tier: EM_CORE, currency: AED, central_bank: Central Bank of the UAE, bis_code: AE, imf_code: AE }
+  - { iso3: ARE, iso2: AE, name: United Arab Emirates, region: EMEA, tier: EM_CORE, currency: AED, central_bank: Central Bank of the UAE, bis_code: AE, imf_code: AE }
   - { iso3: THA, iso2: TH, name: Thailand, region: Asia-Pacific, tier: EM_CORE, currency: THB, central_bank: Bank of Thailand, bis_code: TH, imf_code: TH }
   - { iso3: MYS, iso2: MY, name: Malaysia, region: Asia-Pacific, tier: EM_CORE, currency: MYR, central_bank: Bank Negara Malaysia, bis_code: MY, imf_code: MY }
   - { iso3: PHL, iso2: PH, name: Philippines, region: Asia-Pacific, tier: EM_CORE, currency: PHP, central_bank: Bangko Sentral ng Pilipinas, bis_code: PH, imf_code: PH }

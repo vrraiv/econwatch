@@ -1,0 +1,141 @@
+# Global Non-G10 Markets (Daily FX Spot vs USD, Domestic Equity Indices + MSCI ETF Fallbacks)
+# Plus China NBS Official Non-Manufacturing PMI override
+series:
+  # --- China Official NBS Survey Override ---
+  - country_iso: CHN
+    indicator_code: BUSINESS_CONFIDENCE
+    provider: DBNOMICS
+    provider_dataset: NBS/M_A0B02
+    series_id: A0B0201
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata: { note: "China NBS Official Non-Manufacturing PMI (>50 expansion); Jan-Feb Lunar New Year window" }
+
+  # --- Daily FX Spot vs USD (All 36 Non-G10 Economies) ---
+  - { country_iso: CHN, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: CNY=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: CNY, transform: YOY_PCT }
+  - { country_iso: IND, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: INR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: INR, transform: YOY_PCT }
+  - { country_iso: BRA, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: BRL=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: BRL, transform: YOY_PCT }
+  - { country_iso: KOR, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: KRW=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: KRW, transform: YOY_PCT }
+  - { country_iso: MEX, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: MXN=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: MXN, transform: YOY_PCT }
+  - { country_iso: IDN, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: IDR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: IDR, transform: YOY_PCT }
+  - { country_iso: SAU, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: SAR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: SAR, transform: YOY_PCT }
+  - { country_iso: TUR, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: TRY=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: TRY, transform: YOY_PCT }
+  - { country_iso: ARG, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: ARS=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: ARS, transform: YOY_PCT, anomaly_mad_threshold: 12.0 }
+  - { country_iso: ZAF, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: ZAR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: ZAR, transform: YOY_PCT }
+  - { country_iso: ESP, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: EUR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: EUR, transform: YOY_PCT }
+  - { country_iso: NLD, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: EUR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: EUR, transform: YOY_PCT }
+  - { country_iso: BEL, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: EUR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: EUR, transform: YOY_PCT }
+  - { country_iso: AUT, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: EUR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: EUR, transform: YOY_PCT }
+  - { country_iso: IRL, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: EUR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: EUR, transform: YOY_PCT }
+  - { country_iso: FIN, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: EUR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: EUR, transform: YOY_PCT }
+  - { country_iso: PRT, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: EUR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: EUR, transform: YOY_PCT }
+  - { country_iso: DNK, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: DKK=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: DKK, transform: YOY_PCT }
+  - { country_iso: POL, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: PLN=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: PLN, transform: YOY_PCT }
+  - { country_iso: CZE, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: CZK=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: CZK, transform: YOY_PCT }
+  - { country_iso: HUN, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: HUF=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: HUF, transform: YOY_PCT }
+  - { country_iso: ISR, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: ILS=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: ILS, transform: YOY_PCT }
+  - { country_iso: CHL, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: CLP=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: CLP, transform: YOY_PCT }
+  - { country_iso: COL, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: COP=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: COP, transform: YOY_PCT }
+  - { country_iso: TWN, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: TWD=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: TWD, transform: YOY_PCT }
+  - { country_iso: SGP, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: SGD=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: SGD, transform: YOY_PCT }
+  - { country_iso: HKG, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: HKD=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: HKD, transform: YOY_PCT }
+  - { country_iso: ARE, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: AED=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: AED, transform: YOY_PCT }
+  - { country_iso: THA, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: THB=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: THB, transform: YOY_PCT }
+  - { country_iso: MYS, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: MYR=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: MYR, transform: YOY_PCT }
+  - { country_iso: PHL, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: PHP=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: PHP, transform: YOY_PCT }
+  - { country_iso: VNM, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: VND=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: VND, transform: YOY_PCT }
+  - { country_iso: ROU, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: RON=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: RON, transform: YOY_PCT }
+  - { country_iso: PER, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: PEN=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: PEN, transform: YOY_PCT }
+  - { country_iso: EGY, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: EGP=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: EGP, transform: YOY_PCT, anomaly_mad_threshold: 12.0 }
+  - { country_iso: NGA, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: NGN=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: NGN, transform: YOY_PCT, anomaly_mad_threshold: 12.0 }
+
+  # --- Daily Headline Equity Benchmarks (Rank 1 Domestic Index + Rank 2 MSCI Country ETF) ---
+  - { country_iso: CHN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "000300.SS", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: CNY, transform: YOY_PCT }
+  - { country_iso: CHN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: MCHI, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: IND, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^NSEI", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: INR, transform: YOY_PCT }
+  - { country_iso: IND, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: INDA, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: BRA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^BVSP", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: BRL, transform: YOY_PCT }
+  - { country_iso: BRA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWZ, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: KOR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^KS11", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: KRW, transform: YOY_PCT }
+  - { country_iso: KOR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWY, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: MEX, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^MXX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: MXN, transform: YOY_PCT }
+  - { country_iso: MEX, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWW, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: IDN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^JKSE", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: IDR, transform: YOY_PCT }
+  - { country_iso: IDN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EIDO, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: SAU, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^TASI.SR", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: SAR, transform: YOY_PCT }
+  - { country_iso: SAU, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: KSA, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: TUR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "XU100.IS", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: TRY, transform: YOY_PCT }
+  - { country_iso: TUR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: TUR, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: ARG, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^MERV", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: ARS, transform: YOY_PCT }
+  - { country_iso: ARG, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: ARGT, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: ZAF, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EZA, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: ESP, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^IBEX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: EUR, transform: YOY_PCT }
+  - { country_iso: ESP, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWP, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: NLD, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^AEX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: EUR, transform: YOY_PCT }
+  - { country_iso: NLD, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWN, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: BEL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^BFX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: EUR, transform: YOY_PCT }
+  - { country_iso: BEL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWK, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: AUT, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^ATX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: EUR, transform: YOY_PCT }
+  - { country_iso: AUT, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWO, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: IRL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^ISEQ", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: EUR, transform: YOY_PCT }
+  - { country_iso: IRL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EIRL, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: FIN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^OMXH25", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: EUR, transform: YOY_PCT }
+  - { country_iso: FIN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EFNL, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: PRT, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "PSI20.LS", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: EUR, transform: YOY_PCT }
+  - { country_iso: PRT, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: PGAL, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: DNK, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^OMXC25", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: DKK, transform: YOY_PCT }
+  - { country_iso: DNK, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EDEN, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: POL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EPOL, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: CZE, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^PX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: CZK, transform: YOY_PCT }
+  - { country_iso: HUN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^BUX.BD", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: HUF, transform: YOY_PCT }
+
+  - { country_iso: ISR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^TA125.TA", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: ILS, transform: YOY_PCT }
+  - { country_iso: ISR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EIS, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: CHL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: ECH, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: COL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: GXG, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: TWN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^TWII", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: TWD, transform: YOY_PCT }
+  - { country_iso: TWN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWT, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: SGP, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^STI", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: SGD, transform: YOY_PCT }
+  - { country_iso: SGP, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWS, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: HKG, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^HSI", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: HKD, transform: YOY_PCT }
+  - { country_iso: HKG, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWH, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: ARE, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: UAE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: THA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^SET.BK", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: THB, transform: YOY_PCT }
+  - { country_iso: THA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: THD, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: MYS, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^KLSE", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: MYR, transform: YOY_PCT }
+  - { country_iso: MYS, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWM, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+
+  - { country_iso: PHL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EPHE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: VNM, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: VNM, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: ROU, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^BETI.RO", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: RON, transform: YOY_PCT }
+  - { country_iso: PER, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EPU, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: EGY, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EGPT, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: NGA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: NGE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }

@@ -15,6 +15,7 @@ from econwatch.config import CompiledRegistryRow, Settings, get_settings
 from econwatch.connectors import get_connector
 from econwatch.connectors.base import RawObservation, write_bronze_snapshot
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
+from econwatch.quality.adjustments import apply_stl_seasonal_adjustment
 from econwatch.quality.checks import (
     EvaluatedObservation,
     QualityFlagRecord,
@@ -95,9 +96,14 @@ def ingest_raw_observations(
     for uid, inc_list in by_uid.items():
         row = row_map[uid]
         stored = stored_histories.get(uid, {})
+        processed_inc = (
+            apply_stl_seasonal_adjustment(inc_list, frequency=row.frequency)
+            if row.needs_pipeline_sa
+            else inc_list
+        )
         evaluated, flags = evaluate_series_hygiene(
             row,
-            inc_list,
+            processed_inc,
             stored,
             run_id=run_id,
             ingestion_date=ing_dt,

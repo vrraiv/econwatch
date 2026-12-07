@@ -51,6 +51,30 @@ const HEADLINE_MATRIX_CODES = [
   "EQUITY_INDEX",
 ];
 
+const GDP_BREAKDOWN_CODES = [
+  "GDP_REAL",
+  "GDP_CONSUMPTION_REAL",
+  "GDP_GFCF_REAL",
+  "GDP_INV_RESIDENTIAL_REAL",
+  "GDP_INV_NONRES_REAL",
+  "GDP_GROSS_CAP_FORM_REAL",
+  "GDP_INVENTORIES_REAL",
+  "GDP_GOVT_REAL",
+  "GDP_EXPORTS_REAL",
+  "GDP_IMPORTS_REAL",
+];
+
+type TierFilter = "ALL" | "G10" | "G20" | "OECD" | "EM";
+type RegionFilter = "ALL" | "Americas" | "Europe" | "Asia-Pacific" | "EMEA";
+
+const THEME_BASKETS: Record<string, { label: string; isos: string[] }> = {
+  g7: { label: "G7 + EA20", isos: ["USA", "EA20", "DEU", "GBR", "JPN", "CAN", "FRA", "ITA"] },
+  em_core: { label: "Major EMs", isos: ["CHN", "IND", "BRA", "MEX", "IDN", "KOR", "TUR", "ZAF"] },
+  apac: { label: "APAC", isos: ["JPN", "CHN", "IND", "KOR", "TWN", "AUS", "SGP", "IDN"] },
+  europe: { label: "Europe", isos: ["EA20", "DEU", "FRA", "ITA", "ESP", "NLD", "GBR", "POL", "SWE"] },
+  latam: { label: "LatAm", isos: ["BRA", "MEX", "CHL", "COL", "PER", "ARG"] },
+};
+
 function formatVal(v: number | null | undefined, digits = 2): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
   return v.toFixed(digits);
@@ -160,6 +184,9 @@ export default function App() {
   const [forecasts, setForecasts] = useState<ForecastRecord[]>([]);
   const [health, setHealth] = useState<QualityHealthShard | null>(null);
   const [heatmapTheme, setHeatmapTheme] = useState<string>("HEADLINE");
+  const [tierFilter, setTierFilter] = useState<TierFilter>("ALL");
+  const [regionFilter, setRegionFilter] = useState<RegionFilter>("ALL");
+  const [countrySearch, setCountrySearch] = useState<string>("");
 
   useEffect(() => {
     Promise.all([api.getManifest(), api.getCatalog(), api.getHeatmap()])
@@ -232,16 +259,37 @@ export default function App() {
     return catalog.countries.filter((c) => (c.activeSeriesCount ?? 0) > 0);
   }, [catalog]);
 
+  const filteredCountries = useMemo(() => {
+    const q = countrySearch.trim().toLowerCase();
+    return activeCountries.filter((c) => {
+      if (tierFilter === "G10" && !c.isG10) return false;
+      if (tierFilter === "G20" && !c.isG20) return false;
+      if (tierFilter === "OECD" && !c.isOecd) return false;
+      if (tierFilter === "EM" && (c.tier === "G10" || c.tier === "OECD_OTHER")) return false;
+      if (regionFilter !== "ALL" && c.region !== regionFilter) return false;
+      if (q && !c.iso3.toLowerCase().includes(q) && !c.name.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [activeCountries, tierFilter, regionFilter, countrySearch]);
+
   // Heatmap matrix data
   const heatmapMatrix = useMemo(() => {
     const byKey = new Map<string, HeatmapCell>();
     for (const cell of heatmap) {
       byKey.set(`${cell.countryIso}:${cell.indicatorCode}`, cell);
     }
-    const cols =
-      heatmapTheme === "HEADLINE"
-        ? (catalog?.indicators.filter((i) => HEADLINE_MATRIX_CODES.includes(i.code)) ?? [])
-        : (catalog?.indicators.filter((i) => i.category === heatmapTheme) ?? []);
+    let cols = catalog?.indicators.filter((i) => i.category === heatmapTheme) ?? [];
+    if (heatmapTheme === "HEADLINE") {
+      cols = HEADLINE_MATRIX_CODES.map((code) =>
+        catalog?.indicators.find((i) => i.code === code),
+      ).filter((x): x is NonNullable<typeof x> => Boolean(x));
+    } else if (heatmapTheme === "GDP_BREAKDOWN") {
+      cols = GDP_BREAKDOWN_CODES.map((code) =>
+        catalog?.indicators.find((i) => i.code === code),
+      ).filter((x): x is NonNullable<typeof x> => Boolean(x));
+    }
     return { byKey, cols };
   }, [heatmap, heatmapTheme, catalog]);
 
@@ -484,35 +532,99 @@ export default function App() {
         {/* 1. GLOBAL REGIME HEATMAP */}
         {tab === "heatmap" && (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setHeatmapTheme("HEADLINE")}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                    heatmapTheme === "HEADLINE"
-                      ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                      : "text-slate-400 hover:bg-slate-800"
-                  }`}
-                >
-                  Cross-Theme Headline Core (12)
-                </button>
-                {catalog?.themes.map((th) => (
+            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
-                    key={th.code}
-                    onClick={() => setHeatmapTheme(th.code)}
+                    onClick={() => setHeatmapTheme("HEADLINE")}
                     className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                      heatmapTheme === th.code
+                      heatmapTheme === "HEADLINE"
                         ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
                         : "text-slate-400 hover:bg-slate-800"
                     }`}
                   >
-                    {th.label}
+                    Headline Core (12)
                   </button>
-                ))}
+                  <button
+                    onClick={() => setHeatmapTheme("GDP_BREAKDOWN")}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                      heatmapTheme === "GDP_BREAKDOWN"
+                        ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-500/50"
+                        : "text-slate-400 hover:bg-slate-800"
+                    }`}
+                  >
+                    Real GDP Breakdown (10)
+                  </button>
+                  {catalog?.themes.map((th) => (
+                    <button
+                      key={th.code}
+                      onClick={() => setHeatmapTheme(th.code)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                        heatmapTheme === th.code
+                          ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
+                          : "text-slate-400 hover:bg-slate-800"
+                      }`}
+                    >
+                      {th.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <span className="text-[11px] text-slate-400">
-                Color = 5Y Z-Score Regime · Click any cell to inspect historical trajectory
-              </span>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-500">Tier:</span>
+                  {(
+                    [
+                      ["ALL", `All (${activeCountries.length})`],
+                      ["G10", "G10"],
+                      ["G20", "G20"],
+                      ["OECD", "OECD"],
+                      ["EM", "Emerging Markets"],
+                    ] as const
+                  ).map(([tKey, tLbl]) => (
+                    <button
+                      key={tKey}
+                      onClick={() => setTierFilter(tKey)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        tierFilter === tKey
+                          ? "bg-slate-700 text-white"
+                          : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {tLbl}
+                    </button>
+                  ))}
+
+                  <span className="ml-2 text-[11px] font-semibold text-slate-500">Region:</span>
+                  {(["ALL", "Americas", "Europe", "Asia-Pacific", "EMEA"] as const).map((reg) => (
+                    <button
+                      key={reg}
+                      onClick={() => setRegionFilter(reg)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        regionFilter === reg
+                          ? "bg-slate-700 text-white"
+                          : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {reg === "ALL" ? "All" : reg}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={countrySearch}
+                    onChange={(e) => setCountrySearch(e.target.value)}
+                    placeholder="Search economy (e.g. TWN, BRA)..."
+                    className="w-52 rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                  />
+                  <span className="text-[11px] text-slate-400">
+                    Showing {filteredCountries.length} economies
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
@@ -523,7 +635,7 @@ export default function App() {
                       Economy
                     </th>
                     {heatmapMatrix.cols.map((col) => (
-                      <th key={col.code} className="min-w-[112px] px-2.5 py-2.5 font-medium">
+                      <th key={col.code} className="min-w-[114px] px-2.5 py-2.5 font-medium">
                         <div className="text-slate-200">{col.shortName}</div>
                         <div className="font-mono text-[10px] text-slate-500">
                           {col.defaultFrequency} · {col.defaultTransform}
@@ -533,7 +645,7 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
-                  {activeCountries.map((c) => (
+                  {filteredCountries.map((c) => (
                     <tr key={c.iso3} className="hover:bg-slate-900/60">
                       <td className="sticky left-0 z-10 bg-slate-950/95 px-3 py-2 font-medium whitespace-nowrap">
                         <button
@@ -545,6 +657,9 @@ export default function App() {
                         >
                           <span className="font-mono font-bold text-cyan-400">{c.iso3}</span>{" "}
                           <span className="text-slate-300">{c.name}</span>
+                          <span className="ml-1.5 font-mono text-[10px] text-slate-500">
+                            ({c.activeSeriesCount})
+                          </span>
                         </button>
                       </td>
                       {heatmapMatrix.cols.map((col) => {
@@ -591,20 +706,67 @@ export default function App() {
         {/* 2. GROUPED BY ECONOMY */}
         {tab === "economy" && (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
-              {activeCountries.map((c) => (
-                <button
-                  key={c.iso3}
-                  onClick={() => setSelectedIso(c.iso3)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    selectedIso === c.iso3
-                      ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/50"
-                      : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                  }`}
-                >
-                  <span className="font-mono font-semibold">{c.iso3}</span> · {c.name}
-                </button>
-              ))}
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ["ALL", `All (${activeCountries.length})`],
+                      ["G10", "G10"],
+                      ["G20", "G20"],
+                      ["OECD", "OECD"],
+                      ["EM", "EM"],
+                    ] as const
+                  ).map(([tKey, tLbl]) => (
+                    <button
+                      key={tKey}
+                      onClick={() => setTierFilter(tKey)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        tierFilter === tKey
+                          ? "bg-slate-700 text-white"
+                          : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {tLbl}
+                    </button>
+                  ))}
+                  {(["ALL", "Americas", "Europe", "Asia-Pacific", "EMEA"] as const).map((reg) => (
+                    <button
+                      key={reg}
+                      onClick={() => setRegionFilter(reg)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        regionFilter === reg
+                          ? "bg-indigo-500/25 text-indigo-200"
+                          : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {reg === "ALL" ? "All Regions" : reg}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={countrySearch}
+                  onChange={(e) => setCountrySearch(e.target.value)}
+                  placeholder="Filter economies..."
+                  className="w-44 rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {filteredCountries.map((c) => (
+                  <button
+                    key={c.iso3}
+                    onClick={() => setSelectedIso(c.iso3)}
+                    className={`rounded-md px-2 py-1 text-xs font-medium transition ${
+                      selectedIso === c.iso3
+                        ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/50"
+                        : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                    }`}
+                  >
+                    <span className="font-mono font-semibold">{c.iso3}</span> · {c.name}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -890,30 +1052,50 @@ export default function App() {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
-              <span className="mr-1 text-xs font-semibold text-slate-400">Compare Economies:</span>
-              {activeCountries.map((c) => {
-                const on = comparedIsos.includes(c.iso3);
-                return (
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-semibold text-slate-400">Quick Baskets:</span>
+                {Object.entries(THEME_BASKETS).map(([bKey, b]) => (
                   <button
-                    key={c.iso3}
-                    onClick={() =>
-                      setComparedIsos((prev) =>
-                        prev.includes(c.iso3)
-                          ? prev.filter((x) => x !== c.iso3)
-                          : [...prev, c.iso3],
-                      )
-                    }
-                    className={`rounded px-2 py-0.5 font-mono text-xs ${
-                      on
-                        ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50"
-                        : "bg-slate-900 text-slate-500 hover:text-slate-300"
-                    }`}
+                    key={bKey}
+                    onClick={() => setComparedIsos(b.isos)}
+                    className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
                   >
-                    {c.iso3}
+                    {b.label}
                   </button>
-                );
-              })}
+                ))}
+                <button
+                  onClick={() => setComparedIsos([])}
+                  className="rounded border border-slate-800 px-2 py-0.5 text-[11px] text-slate-500 hover:text-slate-300"
+                >
+                  Clear
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-semibold text-slate-400">Compare Economies:</span>
+                {activeCountries.map((c) => {
+                  const on = comparedIsos.includes(c.iso3);
+                  return (
+                    <button
+                      key={c.iso3}
+                      onClick={() =>
+                        setComparedIsos((prev) =>
+                          prev.includes(c.iso3)
+                            ? prev.filter((x) => x !== c.iso3)
+                            : [...prev, c.iso3],
+                        )
+                      }
+                      className={`rounded px-2 py-0.5 font-mono text-xs ${
+                        on
+                          ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50"
+                          : "bg-slate-900 text-slate-500 hover:text-slate-300"
+                      }`}
+                    >
+                      {c.iso3}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
