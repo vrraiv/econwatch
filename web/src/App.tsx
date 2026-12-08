@@ -17,15 +17,17 @@ import {
   Layers,
   LineChart,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
 } from "lucide-react";
 import { api } from "./api";
+import { ForecastStudio } from "./components/ForecastStudio";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
 import { YieldCurveChart, type CurveLineSpec } from "./components/YieldCurveChart";
 import type {
   Catalog,
   EconomyShard,
-  ForecastRecord,
+  ForecastsShard,
   HeatmapCell,
   Manifest,
   QualityHealthShard,
@@ -40,8 +42,9 @@ type WorkspaceTab =
   | "economy"
   | "theme"
   | "yield_curves"
+  | "forecasts"
   | "releases"
-  | "forecasts_health";
+  | "health";
 type ChartTransformMode = "default" | "yoy" | "seq" | "level";
 type RangeWindow = "3Y" | "5Y" | "10Y" | "MAX";
 
@@ -190,7 +193,7 @@ export default function App() {
   ]);
 
   // Forecasts & Hygiene state
-  const [forecasts, setForecasts] = useState<ForecastRecord[]>([]);
+  const [forecastsShard, setForecastsShard] = useState<ForecastsShard | null>(null);
   const [health, setHealth] = useState<QualityHealthShard | null>(null);
   const [heatmapTheme, setHeatmapTheme] = useState<string>("HEADLINE");
   const [tierFilter, setTierFilter] = useState<TierFilter>("ALL");
@@ -273,17 +276,19 @@ export default function App() {
         .then((r) => setReleases(r.events))
         .catch(() => setReleases([]));
     }
-    if (tab === "forecasts_health") {
+    if (tab === "forecasts" && forecastsShard === null) {
       api
         .getForecasts()
-        .then((f) => setForecasts(f.forecasts))
-        .catch(() => setForecasts([]));
+        .then((f) => setForecastsShard(f))
+        .catch(() => setForecastsShard(null));
+    }
+    if (tab === "health" && health === null) {
       api
         .getHealth()
         .then((h) => setHealth(h))
         .catch(() => setHealth(null));
     }
-  }, [tab, releases.length]);
+  }, [tab, releases.length, yieldCurves.length, forecastsShard, health]);
 
   const activeCountries = useMemo(() => {
     if (!catalog) return [];
@@ -599,8 +604,9 @@ export default function App() {
                 ["economy", "By Economy", TrendingUp],
                 ["theme", "By Theme", Layers],
                 ["yield_curves", "Yield Curves", LineChart],
+                ["forecasts", "Forecast Studio", Sparkles],
                 ["releases", "By Release Date", Calendar],
-                ["forecasts_health", "Forecasts & Hygiene", ShieldCheck],
+                ["health", "Data Hygiene", ShieldCheck],
               ] as const
             ).map(([key, label, Icon]) => {
               const active = tab === key;
@@ -1520,74 +1526,14 @@ export default function App() {
           </section>
         )}
 
-        {/* 5. FORECAST MATRICES & DATA HYGIENE CONSOLE */}
-        {tab === "forecasts_health" && (
+        {/* 5. MULTI-MODEL FORECAST CENTER & FAN-CHART STUDIO */}
+        {tab === "forecasts" && (
+          <ForecastStudio shard={forecastsShard} countries={catalog?.countries ?? []} />
+        )}
+
+        {/* 6. DATA HYGIENE & ETL TELEMETRY CONSOLE */}
+        {tab === "health" && (
           <section className="space-y-6">
-            {/* Multi-Model Forecast Tables Panel */}
-            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold text-white">
-                    Multi-Model & Multi-Horizon Forecast Matrices
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Dedicated schema slots for Nowcasting (DFM / Bridge-MIDAS), Macro BVAR (Q1–Q8),
-                    and Sovereign Yield Curve NSS Factor VAR
-                  </p>
-                </div>
-                <span className="rounded bg-indigo-500/15 px-2.5 py-1 font-mono text-xs text-indigo-300">
-                  {forecasts.length} Active Projections
-                </span>
-              </div>
-
-              {forecasts.length === 0 ? (
-                <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/70 p-4 text-xs text-slate-400">
-                  Warehouse table <code className="text-cyan-300">forecasts</code> and static shard{" "}
-                  <code className="text-cyan-300">/data/v1/forecasts/matrix_latest.json</code> are
-                  online and wired. Phase 4 populates G10 pilot projections across{" "}
-                  <strong className="text-slate-200">DFM_NOWCAST</strong>,{" "}
-                  <strong className="text-slate-200">BRIDGE_MIDAS</strong>,{" "}
-                  <strong className="text-slate-200">BVAR_MINNESOTA</strong>, and{" "}
-                  <strong className="text-slate-200">NSS_VAR</strong>.
-                </div>
-              ) : (
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-800 text-slate-400">
-                      <tr>
-                        <th className="py-2">Series</th>
-                        <th className="py-2">Model Family</th>
-                        <th className="py-2">Model ID</th>
-                        <th className="py-2">Target Period</th>
-                        <th className="py-2">Point (q50)</th>
-                        <th className="py-2">80% Band [q10, q90]</th>
-                        <th className="py-2">RMSE vs AR</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono">
-                      {forecasts.map((f, i) => (
-                        <tr key={`${f.canonicalId}-${f.modelId}-${f.targetPeriod}-${i}`}>
-                          <td className="py-1.5 text-cyan-300">{f.canonicalId}</td>
-                          <td className="py-1.5 text-slate-300">{f.modelFamily}</td>
-                          <td className="py-1.5 text-slate-400">{f.modelId}</td>
-                          <td className="py-1.5">{f.targetPeriod}</td>
-                          <td className="py-1.5 font-semibold text-white">
-                            {formatVal(f.pointForecast)}
-                          </td>
-                          <td className="py-1.5 text-slate-400">
-                            [{formatVal(f.q10)}, {formatVal(f.q90)}]
-                          </td>
-                          <td className="py-1.5 text-emerald-400">
-                            {formatVal(f.rmseRatioVsAr, 3)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
             {/* Ingestion Runs Ledger */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">

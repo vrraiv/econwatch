@@ -176,6 +176,26 @@ def compile_static_shards(
             """
         ).fetchall()
 
+        backtest_rows = conn.execute(
+            """
+            SELECT country_iso, canonical_id, model_family, model_id, horizon_steps,
+                   n_eval_origins, rmse, mae, crps, rmse_ratio_vs_benchmark,
+                   directional_hit_rate, ensemble_weight
+            FROM model_backtest_metrics
+            ORDER BY canonical_id, horizon_steps, rmse ASC
+            """
+        ).fetchall()
+
+        yc_hist_rows = conn.execute(
+            """
+            SELECT country_iso, obs_date, y02, y05, y10, y30
+            FROM yield_curve_params
+            WHERE curve_type = 'NOMINAL_ZERO'
+              AND obs_date >= DATE '2020-01-01'
+            ORDER BY country_iso, obs_date ASC
+            """
+        ).fetchall()
+
     # Index lookup maps
     countries_list = [
         {
@@ -430,10 +450,12 @@ def compile_static_shards(
     )
     files_written += 1
 
-    # 5. Write Forecasts shard (`forecasts/matrix_latest.json` — ready for Phase 4 models)
+    # 5. Write Forecasts & Backtest Leaderboard shard (`forecasts/matrix_latest.json`)
     forecasts_payload = [
         {
             "canonicalId": f[0],
+            "countryIso": f[0].split(".")[0],
+            "indicatorCode": f[0].split(".")[1] if "." in f[0] else f[0],
             "modelFamily": f[1],
             "modelId": f[2],
             "modelVersion": f[3],
@@ -455,9 +477,98 @@ def compile_static_shards(
         }
         for f in forecast_rows
     ]
+    backtest_payload = [
+        {
+            "countryIso": b[0],
+            "canonicalId": b[1],
+            "indicatorCode": b[1].split(".")[1] if "." in b[1] else b[1],
+            "modelFamily": b[2],
+            "modelId": b[3],
+            "horizonSteps": b[4],
+            "nEvalOrigins": b[5],
+            "rmse": b[6],
+            "mae": b[7],
+            "crps": b[8],
+            "rmseRatioVsBenchmark": b[9],
+            "directionalHitRate": b[10],
+            "ensembleWeight": b[11],
+        }
+        for b in backtest_rows
+    ]
+
+    # Build quarterly actual history lookup for sovereign yield curve points (Y02, Y05, Y10, Y30, SLOPE_2S10S)
+    yc_q_hist: dict[str, dict[str, tuple[str, float]]] = {}
+    for c_iso, odt, y02, y05, y10, y30 in yc_hist_rows:
+        d_str = odt.isoformat()
+        qlbl = f"{odt.year}-Q{(odt.month - 1) // 3 + 1}"
+        for ind_c, val in [
+            ("YIELD_02Y", y02),
+            ("YIELD_05Y", y05),
+            ("YIELD_10Y", y10),
+            ("YIELD_30Y", y30),
+        ]:
+            if val is not None:
+                yc_q_hist.setdefault(f"{c_iso}.{ind_c}", {})[qlbl] = (d_str, float(val))
+        if y10 is not None and y02 is not None:
+            yc_q_hist.setdefault(f"{c_iso}.SLOPE_2S10S", {})[qlbl] = (
+                d_str,
+                round((float(y10) - float(y02)) * 100.0, 1),
+            )
+
+    # Attach compact last-20-quarter actual history per forecasted canonical_id for fan-chart anchoring
+    fcst_cids = sorted({f["canonicalId"] for f in forecasts_payload})
+    actual_history: dict[str, dict[str, list[Any]]] = {}
+    for cid in fcst_cids:
+        iso, ind_code = cid.split(".", 1)
+        matching_s = next(
+            (s for s in economy_series.get(iso, []) if s["indicatorCode"] == ind_code),
+            None,
+        )
+        if matching_s:
+            # Resample to quarterly tail (~20 quarters) cleanly
+            pts = [
+                (d, p, v)
+                for d, p, v in zip(
+                    matching_s["dates"],
+                    matching_s["periods"],
+                    matching_s["yoyValues"]
+                    if ind_code in {"GDP_REAL", "CPI_HEADLINE", "CPI_CORE"}
+                    else matching_s["displayValues"],
+                )
+                if v is not None
+            ]
+            by_q: dict[str, tuple[str, float]] = {}
+            for d, _p, v in pts:
+                yr = int(d[:4])
+                mo = int(d[5:7])
+                q = (mo - 1) // 3 + 1
+                qlbl = f"{yr}-Q{q}"
+                by_q[qlbl] = (d, float(v))
+            # Extend YIELD_02Y/YIELD_10Y with fresher yield curve actuals when available
+            if cid in yc_q_hist:
+                by_q.update(yc_q_hist[cid])
+            tail_q = sorted(by_q.items())[-20:]
+            actual_history[cid] = {
+                "periods": [k for k, _ in tail_q],
+                "dates": [v[0] for _, v in tail_q],
+                "values": [round(v[1], 3) for _, v in tail_q],
+            }
+        elif cid in yc_q_hist:
+            tail_q = sorted(yc_q_hist[cid].items())[-20:]
+            actual_history[cid] = {
+                "periods": [k for k, _ in tail_q],
+                "dates": [v[0] for _, v in tail_q],
+                "values": [round(v[1], 3) for _, v in tail_q],
+            }
+
     bytes_written += _write_json(
         target_dir / "forecasts" / "matrix_latest.json",
-        {"builtAt": built_at, "forecasts": forecasts_payload},
+        {
+            "builtAt": built_at,
+            "forecasts": forecasts_payload,
+            "backtestMetrics": backtest_payload,
+            "actualHistory": actual_history,
+        },
     )
     files_written += 1
 

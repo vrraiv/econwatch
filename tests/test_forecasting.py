@@ -1,0 +1,262 @@
+"""Unit & integration tests for Phase 4 multi-model forecasting, COVID scaling, and stacked ensemble."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import numpy as np
+import pandas as pd
+
+from econwatch.forecasting.backtest_ensemble import (
+    _solve_convex_stacking_weights,
+    run_country_backtest_and_stack,
+)
+from econwatch.forecasting.models.ar_benchmark import fit_ar_forecast
+from econwatch.forecasting.models.bottom_up_gdp import fit_bottom_up_gdp_forecast
+from econwatch.forecasting.models.bvar_glp import fit_glp_bvar_forecast
+from econwatch.forecasting.models.dra_macro_dns import fit_dra_macro_dns_forecast
+from econwatch.forecasting.models.local_projections import fit_nonlinear_lp_forecast
+from econwatch.forecasting.panel import CountryForecastPanel
+
+
+def _make_synthetic_panel(include_covid_shock: bool = True) -> CountryForecastPanel:
+    """Create a realistic synthetic 2005-2026 quarterly & monthly panel with optional 2020 COVID shock."""
+    rng = np.random.default_rng(42)
+    q_idx = pd.date_range("2005-03-31", "2026-09-30", freq="QE")
+    n_q = len(q_idx)
+
+    gdp = np.zeros(n_q)
+    cpi = np.zeros(n_q)
+    core = np.zeros(n_q)
+    unemp = np.zeros(n_q)
+    pol = np.zeros(n_q)
+    y02 = np.zeros(n_q)
+    y05 = np.zeros(n_q)
+    y10 = np.zeros(n_q)
+    y30 = np.zeros(n_q)
+    hy = np.zeros(n_q)
+
+    gdp[0], cpi[0], core[0], unemp[0], pol[0] = 2.5, 2.2, 2.0, 4.8, 3.0
+    y02[0], y05[0], y10[0], y30[0], hy[0] = 3.2, 3.6, 4.1, 4.6, 4.0
+
+    for t in range(1, n_q):
+        dt = q_idx[t]
+        shock_gdp = 0.0
+        shock_u = 0.0
+        if include_covid_shock and dt == pd.Timestamp("2020-06-30"):
+            shock_gdp = -10.5
+            shock_u = 6.0
+        elif include_covid_shock and dt == pd.Timestamp("2021-06-30"):
+            shock_gdp = 11.0
+            shock_u = -2.5
+
+        gdp[t] = 0.55 + 0.72 * gdp[t - 1] - 0.10 * (pol[t - 1] - 2.5) + shock_gdp + rng.normal(0, 0.35)
+        core[t] = 0.40 + 0.80 * core[t - 1] + 0.06 * gdp[t - 1] + rng.normal(0, 0.20)
+        cpi[t] = core[t] + rng.normal(0, 0.30)
+        unemp[t] = np.clip(0.9 + 0.82 * unemp[t - 1] - 0.08 * gdp[t - 1] + shock_u + rng.normal(0, 0.15), 2.5, 14.0)
+        pol[t] = np.clip(0.35 + 0.85 * pol[t - 1] + 0.12 * (core[t - 1] - 2.0) + rng.normal(0, 0.15), 0.1, 8.0)
+        y02[t] = 0.10 + 0.88 * y02[t - 1] + 0.10 * pol[t] + rng.normal(0, 0.18)
+        y05[t] = 0.12 + 0.90 * y05[t - 1] + 0.08 * y02[t] + rng.normal(0, 0.16)
+        y10[t] = 0.15 + 0.91 * y10[t - 1] + 0.06 * y05[t] + rng.normal(0, 0.14)
+        y30[t] = 0.20 + 0.92 * y30[t - 1] + 0.04 * y10[t] + rng.normal(0, 0.12)
+        hy[t] = np.clip(0.8 + 0.80 * hy[t - 1] - 0.15 * gdp[t - 1] + rng.normal(0, 0.35), 2.0, 12.0)
+
+    # Synthetic Svensson level/slope/curvature consistent with y02/y05/y10
+    beta0 = y30 + 0.2
+    beta1 = pol - beta0
+    beta2 = 2.0 * (y05 - 0.5 * (y02 + y10))
+    gdp_lvl = 1000.0 * np.cumprod(1.0 + np.clip(gdp, -8.0, 8.0) / 400.0)
+
+    q_core = pd.DataFrame(
+        {
+            "GDP_LEVEL": gdp_lvl,
+            "GDP_YOY": gdp,
+            "CPI_YOY": cpi,
+            "CORE_CPI_YOY": core,
+            "UNEMP": unemp,
+            "POLICY_RATE": pol,
+            "YIELD_02Y": y02,
+            "YIELD_10Y": y10,
+            "YC_Y02": y02,
+            "YC_Y05": y05,
+            "YC_Y10": y10,
+            "YC_Y30": y30,
+            "SLOPE_2S10S": y10 - y02,
+            "HY_OAS": hy,
+            "BETA0": beta0,
+            "BETA1": beta1,
+            "BETA2": beta2,
+        },
+        index=q_idx,
+    )
+
+    # Expenditure components summing smoothly to Real GDP
+    comp_lvl = pd.DataFrame(
+        {
+            "GDP_CONSUMPTION_REAL": gdp_lvl * 0.65,
+            "GDP_INV_RESIDENTIAL_REAL": gdp_lvl * 0.05,
+            "GDP_INV_NONRES_REAL": gdp_lvl * 0.15,
+            "GDP_GOVT_REAL": gdp_lvl * 0.17,
+            "GDP_EXPORTS_REAL": gdp_lvl * 0.14,
+            "GDP_IMPORTS_REAL": gdp_lvl * 0.16,
+            "GDP_INVENTORIES_REAL": gdp_lvl * 0.002 * rng.normal(0, 1, n_q),
+        },
+        index=q_idx,
+    )
+    comp_yoy = pd.DataFrame(
+        {
+            "GDP_CONSUMPTION_REAL": gdp + rng.normal(0, 0.2, n_q),
+            "GDP_INV_RESIDENTIAL_REAL": gdp * 1.4 + rng.normal(0, 0.8, n_q),
+            "GDP_INV_NONRES_REAL": gdp * 1.2 + rng.normal(0, 0.6, n_q),
+            "GDP_GOVT_REAL": 1.5 + rng.normal(0, 0.4, n_q),
+            "GDP_EXPORTS_REAL": gdp * 1.1 + rng.normal(0, 0.9, n_q),
+            "GDP_IMPORTS_REAL": gdp * 1.1 + rng.normal(0, 0.9, n_q),
+            "GDP_INVENTORIES_REAL": rng.normal(0, 0.25, n_q),
+        },
+        index=q_idx,
+    )
+
+    m_idx = pd.date_range("2005-01-31", "2026-11-30", freq="ME")
+    n_m = len(m_idx)
+    monthly = pd.DataFrame(
+        {
+            "IND_PROD_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.5, n_m),
+            "RETAIL_SALES_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.5, n_m),
+            "HOUSING_STARTS_PERMITS_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) * 1.5 + rng.normal(0, 1.0, n_m),
+            "EXPORTS_GOODS_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.8, n_m),
+            "IMPORTS_GOODS_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.8, n_m),
+            "UNEMPLOYMENT_RATE": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), unemp),
+            "OECD_CLI": 100.0 + 0.5 * np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp - 2.0),
+            "YIELD_10Y": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), y10),
+            "POLICY_RATE": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), pol),
+            "CPI_HEADLINE_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), cpi),
+            "CPI_CORE_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), core),
+        },
+        index=m_idx,
+    )
+
+    return CountryForecastPanel(
+        country_iso="SYN",
+        as_of_date=date(2026, 11, 30),
+        quarterly_core=q_core,
+        gdp_components_level=comp_lvl,
+        gdp_components_yoy=comp_yoy,
+        monthly_indicators=monthly,
+        latest_curve_meta={"beta3": 0.0, "tau1": 1.5, "tau2": 6.0, "has_30y": 1.0},
+    )
+
+
+def test_glp_bvar_covid_scaling_prevents_fan_explosion() -> None:
+    """Empirical-Bayes GLP-BVAR must detect the 2020 shock and keep 2027 fan bands tight & monotonic."""
+    panel = _make_synthetic_panel(include_covid_shock=True)
+    origin = date(2026, 12, 31)
+    fcsts, proj_df = fit_glp_bvar_forecast(
+        panel.quarterly_core,
+        country_iso="SYN",
+        origin_date=origin,
+        horizons=[0, 1, 2, 4, 8],
+        n_draws=250,
+    )
+    assert len(fcsts) > 0
+    assert not proj_df.empty
+
+    gdp_fcsts = [f for f in fcsts if f.indicator_code == "GDP_REAL"]
+    assert len(gdp_fcsts) == 5
+    # Verify COVID volatility scaling selected > 1.0
+    assert float(gdp_fcsts[0].drivers["covid_vol_scale"]) > 1.0
+    # Verify h=0 and h=1 are distinct steps and quantiles are strictly monotonic & finite
+    by_h = {f.horizon_steps: f for f in gdp_fcsts}
+    assert by_h[0].target_period_label == "2026-Q4"
+    assert by_h[1].target_period_label == "2027-Q1"
+    assert by_h[0].point_forecast != by_h[1].point_forecast
+    for f in gdp_fcsts:
+        assert np.isfinite(f.point_forecast)
+        assert f.q10 <= f.q25 <= f.q50 <= f.q75 <= f.q90
+        # Without COVID scaling, 10pp 2020 shock would blow 80% fan width past 8pp; with scaling stay tight
+        assert (f.q90 - f.q10) < 6.0
+
+
+def test_nonlinear_lp_bottom_up_and_dra_dns_outputs() -> None:
+    """Verify LP_NONLINEAR, BOTTOM_UP_GDP, and DRA_MACRO_DNS produce coherent finite forecasts."""
+    panel = _make_synthetic_panel(include_covid_shock=True)
+    origin = date(2026, 12, 31)
+
+    lp_out = fit_nonlinear_lp_forecast(
+        panel.quarterly_core,
+        country_iso="SYN",
+        origin_date=origin,
+        horizons=[0, 1, 2, 4],
+    )
+    assert any(f.indicator_code == "GDP_REAL" for f in lp_out)
+    for f in lp_out:
+        assert np.isfinite(f.point_forecast)
+        assert 0.0 <= float(f.drivers["regime_stress_state"]) <= 1.0
+
+    bu_out = fit_bottom_up_gdp_forecast(panel, origin_date=origin, horizons=[0, 1, 2])
+    assert len(bu_out) == 3
+    for f in bu_out:
+        assert np.isfinite(f.point_forecast)
+        assert -5.0 < f.point_forecast < 10.0
+        contribs = f.drivers["component_contributions_pp"]
+        assert isinstance(contribs, dict)
+        assert "Consumption" in contribs and "Residential Inv." in contribs and "Non-Res. Inv." in contribs
+
+    dns_out = fit_dra_macro_dns_forecast(panel, origin_date=origin, horizons=[1, 2, 4], n_draws=200)
+    inds = {f.indicator_code for f in dns_out}
+    assert {"YIELD_02Y", "YIELD_05Y", "YIELD_10Y", "YIELD_30Y", "SLOPE_2S10S"}.issubset(inds)
+    for f in dns_out:
+        assert f.q10 <= f.q25 <= f.q50 <= f.q75 <= f.q90
+
+
+def test_convex_stacking_weights_and_backtest_ensemble() -> None:
+    """Convex stacking weights must lie on the simplex and favor lower-error models."""
+    rng = np.random.default_rng(7)
+    # Model 0 has low error (sd=0.2), Model 1 has large error (sd=2.0)
+    err_mat = np.column_stack([rng.normal(0, 0.2, 20), rng.normal(0, 2.0, 20)])
+    w = _solve_convex_stacking_weights(err_mat)
+    assert len(w) == 2
+    assert np.isclose(w.sum(), 1.0, atol=1e-6)
+    assert np.all(w >= -1e-9)
+    assert w[0] > 0.75
+
+    # End-to-end mini backtest + stacking integration
+    panel = _make_synthetic_panel(include_covid_shock=False)
+    origin = date(2026, 12, 31)
+    live = []
+    live.extend(
+        fit_ar_forecast(
+            panel.quarterly_core["GDP_YOY"],
+            country_iso="SYN",
+            indicator_code="GDP_REAL",
+            target_transform="YOY_PCT",
+            origin_date=origin,
+            horizons=[0, 1, 4],
+        )
+    )
+    bvar_out, _ = fit_glp_bvar_forecast(
+        panel.quarterly_core, country_iso="SYN", origin_date=origin, horizons=[0, 1, 4], n_draws=100
+    )
+    live.extend(bvar_out)
+    live.extend(
+        fit_nonlinear_lp_forecast(
+            panel.quarterly_core, country_iso="SYN", origin_date=origin, horizons=[0, 1, 4]
+        )
+    )
+    live.extend(fit_bottom_up_gdp_forecast(panel, origin_date=origin, horizons=[0, 1]))
+
+    combined, metrics = run_country_backtest_and_stack(
+        panel,
+        live,
+        n_origins=6,
+        eval_horizons=(1, 4),
+        include_dfm_backtest=False,
+    )
+    ens = [f for f in combined if f.model_id == "ENSEMBLE_STACKED"]
+    assert len(ens) > 0
+    for f in ens:
+        assert f.q10 <= f.q25 <= f.q50 <= f.q75 <= f.q90
+        w_map = f.drivers["stacking_weights"]
+        assert isinstance(w_map, dict)
+        assert np.isclose(sum(w_map.values()), 1.0, atol=0.02)
+
+    assert any(m.model_id == "ENSEMBLE_STACKED" for m in metrics)

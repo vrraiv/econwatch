@@ -11,6 +11,7 @@ from rich.table import Table
 
 from econwatch.config import get_settings
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
+from econwatch.forecasting.runner import run_forecast_pipeline
 from econwatch.markets.curve_pipeline import run_yield_curve_ingestion
 from econwatch.pipeline import run_ingestion_pipeline
 from econwatch.publish.compiler import compile_static_shards
@@ -26,10 +27,12 @@ app = typer.Typer(
 registry_app = typer.Typer(help="Compile, sync, and audit the Canonical Series Registry.")
 quality_app = typer.Typer(help="Run automated staleness and anomaly hygiene checks.")
 curves_app = typer.Typer(help="Ingest official G10 zero-coupon & benchmark sovereign yield curves.")
+forecast_app = typer.Typer(help="Run multi-model quantitative macro & yield curve forecasts + backtests.")
 
 app.add_typer(registry_app, name="registry")
 app.add_typer(quality_app, name="quality")
 app.add_typer(curves_app, name="curves")
+app.add_typer(forecast_app, name="forecast")
 
 console = Console()
 
@@ -237,6 +240,53 @@ def curves_ingest_cmd(
             f"{s.params_upserted:,}",
             s.latest_date or "-",
             s.param_source,
+            f"{s.duration_ms / 1000.0:.1f}",
+        )
+    console.print(table)
+
+
+@forecast_app.command("run")
+def forecast_run_cmd(
+    tier: str = typer.Option("G10", "--tier", help="Economy tier to forecast (G10 or ALL)"),
+    country: str | None = typer.Option(None, "--country", help="Optional single ISO3 override"),
+    skip_backtest: bool = typer.Option(
+        False, "--skip-backtest", help="Skip expanding-window backtest (faster smoke runs)"
+    ),
+) -> None:
+    """Run GLP-BVAR, Nonlinear LP, Bottom-Up GDP, DFM Nowcast, DRA Macro-DNS, and Stacked Ensemble."""
+    cfg = get_settings()
+    c_list = [country.upper()] if country else None
+    summaries = run_forecast_pipeline(
+        cfg,
+        tier=tier,
+        countries_filter=c_list,
+        run_backtest=not skip_backtest,
+    )
+
+    table = Table(title=f"EconWatch Quantitative Forecast Summary (Tier={country or tier})")
+    table.add_column("ISO", style="bold cyan")
+    table.add_column("Origin")
+    table.add_column("Fcsts", justify="right")
+    table.add_column("BT Rows", justify="right")
+    table.add_column("GDP Nowcast", justify="right", style="green")
+    table.add_column("GDP +4Q", justify="right")
+    table.add_column("CPI +4Q", justify="right")
+    table.add_column("10Y +4Q", justify="right")
+    table.add_column("Time (s)", justify="right")
+
+    def _f(v: float | None) -> str:
+        return f"{v:.2f}%" if v is not None else "-"
+
+    for s in summaries:
+        table.add_row(
+            s.country_iso,
+            s.origin_date,
+            str(s.forecasts_written),
+            str(s.backtest_metrics_written),
+            _f(s.gdp_nowcast_ens),
+            _f(s.gdp_4q_ens),
+            _f(s.cpi_4q_ens),
+            _f(s.y10_4q_ens),
             f"{s.duration_ms / 1000.0:.1f}",
         )
     console.print(table)

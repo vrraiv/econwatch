@@ -133,6 +133,8 @@ export interface ReleaseEvent {
 
 export interface ForecastRecord {
   canonicalId: string;
+  countryIso: string;
+  indicatorCode: string;
   modelFamily: string;
   modelId: string;
   modelVersion: string;
@@ -150,7 +152,36 @@ export interface ForecastRecord {
   q75: number | null;
   q90: number | null;
   rmseRatioVsAr: number | null;
-  drivers: Record<string, number> | null;
+  drivers: Record<string, unknown> | null;
+}
+
+export interface BacktestMetricRecord {
+  countryIso: string;
+  canonicalId: string;
+  indicatorCode: string;
+  modelFamily: string;
+  modelId: string;
+  horizonSteps: number;
+  nEvalOrigins: number;
+  rmse: number;
+  mae: number;
+  crps: number;
+  rmseRatioVsBenchmark: number | null;
+  directionalHitRate: number | null;
+  ensembleWeight: number | null;
+}
+
+export interface ActualHistorySeries {
+  periods: string[];
+  dates: string[];
+  values: number[];
+}
+
+export interface ForecastsShard {
+  builtAt: string;
+  forecasts: ForecastRecord[];
+  backtestMetrics: BacktestMetricRecord[];
+  actualHistory: Record<string, ActualHistorySeries>;
 }
 
 export interface QualityHealthShard {

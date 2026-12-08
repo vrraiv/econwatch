@@ -1,7 +1,7 @@
 import type {
   Catalog,
   EconomyShard,
-  ForecastRecord,
+  ForecastsShard,
   HeatmapCell,
   Manifest,
   QualityHealthShard,
@@ -36,8 +36,7 @@ export const api = {
   getTheme: (category: string) => fetchShard<ThemeShard>(`themes/${category}.json`),
   getReleases: () =>
     fetchShard<{ builtAt: string; events: ReleaseEvent[] }>("releases/release_stream.json"),
-  getForecasts: () =>
-    fetchShard<{ builtAt: string; forecasts: ForecastRecord[] }>("forecasts/matrix_latest.json"),
+  getForecasts: () => fetchShard<ForecastsShard>("forecasts/matrix_latest.json"),
   getHealth: () => fetchShard<QualityHealthShard>("quality/health.json"),
   getYieldCurves: () => fetchShard<YieldCurvesShard>("markets/yield_curves_g10.json"),
 };

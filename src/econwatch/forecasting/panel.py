@@ -1,0 +1,395 @@
+"""Mixed-frequency macro & yield-curve panel assembly and stationarity transformations."""
+
+from __future__ import annotations
+
+import calendar
+from dataclasses import dataclass, field
+from datetime import date
+
+import duckdb
+import numpy as np
+import pandas as pd
+
+
+def quarter_end_date(year: int, quarter: int) -> date:
+    month = quarter * 3
+    return date(year, month, calendar.monthrange(year, month)[1])
+
+
+def date_to_quarter_end(dt: date) -> date:
+    q = (dt.month - 1) // 3 + 1
+    return quarter_end_date(dt.year, q)
+
+
+def add_quarters(q_end: date, steps: int) -> date:
+    q0 = (q_end.month - 1) // 3
+    total_q = q_end.year * 4 + q0 + steps
+    yr, q_rem = divmod(total_q, 4)
+    return quarter_end_date(yr, q_rem + 1)
+
+
+def quarter_label(q_end: date) -> str:
+    q = (q_end.month - 1) // 3 + 1
+    return f"{q_end.year}-Q{q}"
+
+
+def _to_yoy_pct(s: pd.Series, periods: int) -> pd.Series:
+    return (s / s.shift(periods) - 1.0) * 100.0
+
+
+def _to_qoq_saar(s: pd.Series) -> pd.Series:
+    ratio = s / s.shift(1)
+    return (np.power(ratio.where(ratio > 0), 4.0) - 1.0) * 100.0
+
+
+@dataclass
+class CountryForecastPanel:
+    """Clean aligned monthly, quarterly, expenditure, and Svensson-curve matrices for one economy."""
+
+    country_iso: str
+    as_of_date: date
+    # Quarterly endogenous core DataFrame indexed by pandas Timestamp (quarter-end)
+    # Columns include: GDP_YOY, CPI_YOY, CORE_CPI_YOY, UNEMP, POLICY_RATE, YIELD_10Y, YIELD_02Y,
+    # SLOPE_2S10S, EQUITY_YOY, CLI, HY_OAS, BETA0, BETA1, BETA2, BETA3, TAU1, TAU2
+    quarterly_core: pd.DataFrame
+    # Quarterly real GDP expenditure levels (chained volume) & YoY growth rates
+    gdp_components_level: pd.DataFrame
+    gdp_components_yoy: pd.DataFrame
+    # Monthly standardized indicators DataFrame indexed by month-end Timestamp (ragged edge preserved!)
+    monthly_indicators: pd.DataFrame
+    # Latest Svensson decay constants (tau1, tau2) & beta3 for DNS reconstruction
+    latest_curve_meta: dict[str, float] = field(default_factory=dict)
+
+
+def _fetch_series_map(
+    conn: duckdb.DuckDBPyConnection,
+    country_iso: str,
+    indicator_codes: list[str],
+) -> dict[str, tuple[str, str, pd.Series]]:
+    """Fetch canonical Gold observations -> {indicator_code: (frequency, units, pd.Series)}."""
+    ph = ",".join(["?"] * len(indicator_codes))
+    rows = conn.execute(
+        f"""
+        SELECT indicator_code, frequency, units, obs_date, value_canonical
+        FROM v_gold_observations
+        WHERE country_iso = ?
+          AND indicator_code IN ({ph})
+        ORDER BY indicator_code, obs_date ASC
+        """,
+        [country_iso, *indicator_codes],
+    ).fetchall()
+
+    grouped: dict[str, tuple[str, str, list[pd.Timestamp], list[float]]] = {}
+    for code, freq, units, dt, val in rows:
+        entry = grouped.get(code)
+        if entry is None:
+            entry = (freq, units, [], [])
+            grouped[code] = entry
+        entry[2].append(pd.Timestamp(dt))
+        entry[3].append(float(val))
+
+    out: dict[str, tuple[str, str, pd.Series]] = {}
+    for code, (freq, units, dts, vals) in grouped.items():
+        s = pd.Series(vals, index=pd.DatetimeIndex(dts), name=code, dtype=float)
+        s = s[~s.index.duplicated(keep="last")].sort_index()
+        out[code] = (freq, units, s)
+    return out
+
+
+def _resample_to_quarter_end(s: pd.Series, how: str = "mean") -> pd.Series:
+    if s.empty:
+        return s
+    if how == "last":
+        return s.resample("QE").last()
+    return s.resample("QE").mean()
+
+
+def _resample_to_month_end(s: pd.Series, how: str = "mean") -> pd.Series:
+    if s.empty:
+        return s
+    if how == "last":
+        return s.resample("ME").last()
+    return s.resample("ME").mean()
+
+
+def build_country_panel(
+    conn: duckdb.DuckDBPyConnection,
+    country_iso: str,
+    *,
+    min_year: int = 2000,
+) -> CountryForecastPanel:
+    """Assemble aligned quarterly core, GDP expenditure components, monthly ragged-edge, and DNS curve panels."""
+    needed_codes = [
+        "GDP_REAL",
+        "GDP_CONSUMPTION_REAL",
+        "GDP_GFCF_REAL",
+        "GDP_INV_RESIDENTIAL_REAL",
+        "GDP_INV_NONRES_REAL",
+        "GDP_GROSS_CAP_FORM_REAL",
+        "GDP_INVENTORIES_REAL",
+        "GDP_GOVT_REAL",
+        "GDP_EXPORTS_REAL",
+        "GDP_IMPORTS_REAL",
+        "IND_PROD",
+        "RETAIL_SALES",
+        "CONSTRUCTION_OUTPUT",
+        "HOUSING_STARTS_PERMITS",
+        "PROPERTY_PRICES",
+        "EXPORTS_GOODS",
+        "IMPORTS_GOODS",
+        "CPI_HEADLINE",
+        "CPI_CORE",
+        "WAGES_HOURLY",
+        "UNEMPLOYMENT_RATE",
+        "EMPLOYMENT_PAYROLLS",
+        "OECD_CLI",
+        "BUSINESS_CONFIDENCE",
+        "CONSUMER_CONFIDENCE",
+        "POLICY_RATE",
+        "MONEY_SUPPLY_BROAD",
+        "YIELD_02Y",
+        "YIELD_10Y",
+        "CREDIT_SPREAD_HY",
+        "FX_SPOT_USD",
+        "EQUITY_INDEX",
+    ]
+    smap = _fetch_series_map(conn, country_iso, needed_codes)
+    min_ts = pd.Timestamp(f"{min_year}-01-01")
+
+    # 1. Quarterly Macro Core
+    q_cols: dict[str, pd.Series] = {}
+
+    if "GDP_REAL" in smap:
+        _, _, s_gdp = smap["GDP_REAL"]
+        s_gdp_q = _resample_to_quarter_end(s_gdp, "last")
+        q_cols["GDP_LEVEL"] = s_gdp_q
+        q_cols["GDP_YOY"] = _to_yoy_pct(s_gdp_q, 4)
+        q_cols["GDP_QOQ_SAAR"] = _to_qoq_saar(s_gdp_q)
+
+    for key, out_col in [("CPI_HEADLINE", "CPI_YOY"), ("CPI_CORE", "CORE_CPI_YOY")]:
+        if key in smap:
+            freq, _, s_raw = smap[key]
+            s_q = _resample_to_quarter_end(s_raw, "mean")
+            q_cols[out_col] = _to_yoy_pct(s_q, 4)
+
+    if "CORE_CPI_YOY" not in q_cols and "CPI_YOY" in q_cols:
+        q_cols["CORE_CPI_YOY"] = q_cols["CPI_YOY"].copy()
+
+    if "UNEMPLOYMENT_RATE" in smap:
+        q_cols["UNEMP"] = _resample_to_quarter_end(smap["UNEMPLOYMENT_RATE"][2], "mean")
+
+    if "POLICY_RATE" in smap:
+        q_cols["POLICY_RATE"] = _resample_to_quarter_end(smap["POLICY_RATE"][2], "last")
+
+    if "YIELD_10Y" in smap:
+        q_cols["YIELD_10Y"] = _resample_to_quarter_end(smap["YIELD_10Y"][2], "mean")
+
+    if "YIELD_02Y" in smap:
+        q_cols["YIELD_02Y"] = _resample_to_quarter_end(smap["YIELD_02Y"][2], "mean")
+
+    if "CREDIT_SPREAD_HY" in smap:
+        q_cols["HY_OAS"] = _resample_to_quarter_end(smap["CREDIT_SPREAD_HY"][2], "mean")
+
+    if "EQUITY_INDEX" in smap:
+        eq_q = _resample_to_quarter_end(smap["EQUITY_INDEX"][2], "last")
+        q_cols["EQUITY_YOY"] = _to_yoy_pct(eq_q, 4)
+
+    if "FX_SPOT_USD" in smap:
+        fx_q = _resample_to_quarter_end(smap["FX_SPOT_USD"][2], "mean")
+        q_cols["FX_YOY"] = _to_yoy_pct(fx_q, 4)
+
+    if "OECD_CLI" in smap:
+        q_cols["CLI"] = _resample_to_quarter_end(smap["OECD_CLI"][2], "mean")
+
+    if "IND_PROD" in smap:
+        ip_q = _resample_to_quarter_end(smap["IND_PROD"][2], "mean")
+        q_cols["IND_PROD_YOY"] = _to_yoy_pct(ip_q, 4)
+
+    # 2. Integrate Official / Fitted Yield Curve Parameters (Svensson beta0, beta1, beta2, y02, y10, y30)
+    yc_rows = conn.execute(
+        """
+        SELECT obs_date, beta0, beta1, beta2, beta3, tau1, tau2, y02, y05, y10, y30
+        FROM yield_curve_params
+        WHERE country_iso = ?
+          AND curve_type = 'NOMINAL_ZERO'
+          AND beta0 IS NOT NULL
+        ORDER BY obs_date ASC
+        """,
+        [country_iso],
+    ).fetchall()
+
+    latest_curve_meta: dict[str, float] = {}
+    if yc_rows:
+        yc_df = pd.DataFrame(
+            yc_rows,
+            columns=[
+                "obs_date",
+                "BETA0",
+                "BETA1",
+                "BETA2",
+                "BETA3",
+                "TAU1",
+                "TAU2",
+                "YC_Y02",
+                "YC_Y05",
+                "YC_Y10",
+                "YC_Y30",
+            ],
+        )
+        yc_df["obs_date"] = pd.to_datetime(yc_df["obs_date"])
+        yc_df = yc_df.set_index("obs_date").sort_index()
+        yc_q = yc_df.resample("QE").mean()
+        for col in ["BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2", "YC_Y02", "YC_Y05", "YC_Y10", "YC_Y30"]:
+            if yc_q[col].notna().any():
+                q_cols[col] = yc_q[col]
+
+        # Backfill/extend YIELD_10Y and YIELD_02Y with official zero-coupon curves where fresher
+        if "YC_Y10" in q_cols:
+            q_cols["YIELD_10Y"] = (
+                q_cols["YC_Y10"].combine_first(q_cols["YIELD_10Y"])
+                if "YIELD_10Y" in q_cols
+                else q_cols["YC_Y10"]
+            )
+        if "YC_Y02" in q_cols:
+            q_cols["YIELD_02Y"] = (
+                q_cols["YC_Y02"].combine_first(q_cols["YIELD_02Y"])
+                if "YIELD_02Y" in q_cols
+                else q_cols["YC_Y02"]
+            )
+
+        last_valid = yc_df.dropna(subset=["BETA0", "BETA1", "BETA2", "TAU1"]).tail(1)
+        if not last_valid.empty:
+            r0 = last_valid.iloc[0]
+            latest_curve_meta = {
+                "beta3": float(r0["BETA3"]) if pd.notna(r0["BETA3"]) else 0.0,
+                "tau1": float(r0["TAU1"]) if pd.notna(r0["TAU1"]) else 1.5,
+                "tau2": float(r0["TAU2"]) if pd.notna(r0["TAU2"]) else 6.0,
+                "has_30y": 1.0 if yc_df["YC_Y30"].notna().any() else 0.0,
+            }
+
+    if "YIELD_10Y" in q_cols and "YIELD_02Y" in q_cols:
+        q_cols["SLOPE_2S10S"] = q_cols["YIELD_10Y"] - q_cols["YIELD_02Y"]
+
+    quarterly_core = pd.DataFrame(q_cols).sort_index()
+    quarterly_core = quarterly_core[quarterly_core.index >= min_ts]
+
+    # 3. Quarterly Real GDP Expenditure Components (Level & YoY %)
+    comp_codes = [
+        "GDP_CONSUMPTION_REAL",
+        "GDP_GFCF_REAL",
+        "GDP_INV_RESIDENTIAL_REAL",
+        "GDP_INV_NONRES_REAL",
+        "GDP_GOVT_REAL",
+        "GDP_EXPORTS_REAL",
+        "GDP_IMPORTS_REAL",
+        "GDP_INVENTORIES_REAL",
+    ]
+    comp_lvl: dict[str, pd.Series] = {}
+    comp_yoy: dict[str, pd.Series] = {}
+    for code in comp_codes:
+        if code in smap:
+            s_q = _resample_to_quarter_end(smap[code][2], "last")
+            comp_lvl[code] = s_q
+
+    # Build a unit-consistent real GDP level denominator for GDP_INVENTORIES_REAL:
+    # For OECD countries where GDP_LEVEL is a volume index (~100) while expenditure components are in LCU Bn,
+    # dividing LCU inventories by index-100 GDP explodes by 1000x! Use same-unit implied GDP (C + GFCF + G + X - M).
+    inv_denom_gdp: pd.Series | None = q_cols.get("GDP_LEVEL")
+    if "GDP_CONSUMPTION_REAL" in comp_lvl and "GDP_LEVEL" in q_cols:
+        c_ratio = (comp_lvl["GDP_CONSUMPTION_REAL"] / q_cols["GDP_LEVEL"]).dropna().tail(12)
+        if not c_ratio.empty and not (0.25 <= float(c_ratio.median()) <= 0.95):
+            # Unit mismatch detected between GDP_LEVEL index and component LCU volumes
+            parts = [
+                c
+                for c in (
+                    "GDP_CONSUMPTION_REAL",
+                    "GDP_GFCF_REAL",
+                    "GDP_GOVT_REAL",
+                    "GDP_EXPORTS_REAL",
+                    "GDP_IMPORTS_REAL",
+                )
+                if c in comp_lvl
+            ]
+            if len(parts) >= 3:
+                lvl_tmp = pd.DataFrame({c: comp_lvl[c] for c in parts}).dropna()
+                if not lvl_tmp.empty:
+                    implied = pd.Series(0.0, index=lvl_tmp.index)
+                    for c in parts:
+                        implied = implied + (-1.0 if c == "GDP_IMPORTS_REAL" else 1.0) * lvl_tmp[c]
+                    inv_denom_gdp = implied
+
+    for code, s_q in comp_lvl.items():
+        if code == "GDP_INVENTORIES_REAL":
+            # Inventories cross zero: express as % of lagged same-unit Real GDP level
+            if inv_denom_gdp is not None and not inv_denom_gdp.empty:
+                denom_aligned = inv_denom_gdp.reindex(s_q.index)
+                comp_yoy[code] = (s_q - s_q.shift(4)) / denom_aligned.shift(4) * 100.0
+            else:
+                comp_yoy[code] = s_q.diff(4)
+        else:
+            comp_yoy[code] = _to_yoy_pct(s_q, 4)
+
+    gdp_components_level = pd.DataFrame(comp_lvl).sort_index()
+    gdp_components_level = gdp_components_level[gdp_components_level.index >= min_ts]
+    gdp_components_yoy = pd.DataFrame(comp_yoy).sort_index()
+    gdp_components_yoy = gdp_components_yoy[gdp_components_yoy.index >= min_ts]
+
+    # 4. Monthly Ragged-Edge Indicators Panel (for DFM Nowcast & Bottom-Up GDP Bridge)
+    monthly_map: dict[str, pd.Series] = {}
+    monthly_growth_codes = [
+        "IND_PROD",
+        "RETAIL_SALES",
+        "CONSTRUCTION_OUTPUT",
+        "HOUSING_STARTS_PERMITS",
+        "EXPORTS_GOODS",
+        "IMPORTS_GOODS",
+        "CPI_HEADLINE",
+        "CPI_CORE",
+        "WAGES_HOURLY",
+        "EMPLOYMENT_PAYROLLS",
+        "MONEY_SUPPLY_BROAD",
+        "EQUITY_INDEX",
+        "FX_SPOT_USD",
+    ]
+    monthly_level_codes = [
+        "UNEMPLOYMENT_RATE",
+        "OECD_CLI",
+        "BUSINESS_CONFIDENCE",
+        "CONSUMER_CONFIDENCE",
+        "POLICY_RATE",
+        "YIELD_02Y",
+        "YIELD_10Y",
+        "CREDIT_SPREAD_HY",
+    ]
+
+    for code in monthly_growth_codes:
+        if code in smap and smap[code][0] in {"D", "W", "M"}:
+            s_m = _resample_to_month_end(smap[code][2], "mean" if code != "EQUITY_INDEX" else "last")
+            monthly_map[f"{code}_YOY"] = _to_yoy_pct(s_m, 12)
+            monthly_map[f"{code}_MOM"] = s_m.pct_change() * 100.0
+
+    for code in monthly_level_codes:
+        if code in smap and smap[code][0] in {"D", "W", "M"}:
+            s_m = _resample_to_month_end(smap[code][2], "mean")
+            monthly_map[code] = s_m
+
+    monthly_indicators = pd.DataFrame(monthly_map).sort_index()
+    monthly_indicators = monthly_indicators[monthly_indicators.index >= min_ts]
+
+    latest_dates = [
+        d.date()
+        for df in (quarterly_core, monthly_indicators)
+        if not df.empty
+        for d in [df.index.max()]
+    ]
+    as_of = max(latest_dates) if latest_dates else date.today()
+
+    return CountryForecastPanel(
+        country_iso=country_iso,
+        as_of_date=as_of,
+        quarterly_core=quarterly_core,
+        gdp_components_level=gdp_components_level,
+        gdp_components_yoy=gdp_components_yoy,
+        monthly_indicators=monthly_indicators,
+        latest_curve_meta=latest_curve_meta,
+    )

@@ -164,6 +164,25 @@ CREATE TABLE IF NOT EXISTS forecasts (
 CREATE INDEX IF NOT EXISTS idx_forecasts_canonical_target
     ON forecasts (canonical_id, target_date);
 
+-- 5B. OUT-OF-SAMPLE BACKTEST METRICS LEADERBOARD
+CREATE TABLE IF NOT EXISTS model_backtest_metrics (
+    metric_id                   VARCHAR PRIMARY KEY,
+    model_run_id                VARCHAR NOT NULL,
+    country_iso                 VARCHAR NOT NULL,
+    canonical_id                VARCHAR NOT NULL,
+    model_family                VARCHAR NOT NULL,
+    model_id                    VARCHAR NOT NULL,
+    horizon_steps               SMALLINT NOT NULL,
+    n_eval_origins              INTEGER NOT NULL,
+    rmse                        DOUBLE,
+    mae                         DOUBLE,
+    crps                        DOUBLE,
+    rmse_ratio_vs_benchmark     DOUBLE,
+    directional_hit_rate        DOUBLE,
+    ensemble_weight             DOUBLE,
+    created_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 6. RELEASE EVENTS (POWERS "GROUPED BY RELEASE DATE" & SURPRISE TRACKING)
 CREATE TABLE IF NOT EXISTS release_events (
     event_id                    VARCHAR PRIMARY KEY,
