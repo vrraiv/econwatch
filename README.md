@@ -1,37 +1,219 @@
 # EconWatch
 
-Local-first **$0-data-cost Global Macro & Financial Forecasting Dashboard** covering top global economies across 7 macro & financial themes.
+**Live Dashboard:** [https://econwatch.vikramrai.com](https://econwatch.vikramrai.com)
+
+Local-first, **$0-data-cost Global Macro & Financial Forecasting Warehouse** and **Cloudflare Workers Static Edge Dashboard** tracking **49 global economies** across **7 macro & financial themes**, **10 official G10 sovereign yield curves**, **5 econometric forecasting models + Conformalized Stacked Ensemble**, and **weekly macro refresh & forecast-driver tracking**.
+
+| Production Snapshot | Current Scale |
+| :--- | :--- |
+| **Live URL** | `https://econwatch.vikramrai.com` (Cloudflare Workers Static Assets) |
+| **Active Economies** | **49** (13 G10 + Euro Area, G20 non-G10, OECD, and major EMs) |
+| **Canonical Indicators** | **45** across 7 themes (`1,373` active canonical series, `3,574` provider mappings) |
+| **Sovereign Yield Curves** | **10** G10 official nominal zero-coupon/benchmark curves + **2** TIPS/Real zero curves |
+| **G10 Forecast Projections** | **3,325** active projections (`Q0` through `+8Q`, native QoQ SAAR & compounded YoY) |
+| **Published Static Shards** | **65** JSON shards (~46 MB uncompressed; Brotli-compressed at edge, `< 8 MB` max file) |
+| **Recurring Cost** | **$0/month** data feeds + **$0/month** static edge hosting |
+
+---
 
 ## Architecture ("Local Compute, Edge Static Delivery")
 
-1. **Upstream Ingestion (`$0` Public Feeds):** Modular rate-limited Python connectors pulling from **DBnomics v22** (OECD, Eurostat, BIS, IMF, World Bank), **FRED / ALFRED**, **US Census Bureau**, official central bank / ministry yield curve feeds, and daily FX/equity feeds (`BIS`, `yfinance`, `Stooq`).
-2. **Medallion Analytical Warehouse:**
-   - **Bronze (`data/bronze/`):** Immutable raw Parquet snapshots partitioned by provider and pull date.
-   - **Silver (`data/warehouse/econwatch.duckdb`):** Canonical `series_registry`, vintage-aware `observations`, `ingestion_runs`, `data_quality_flags` (staleness, rolling MAD Z-score on stationary innovations, 12-period overlap base-shift quarantine), `release_events`, and multi-model `forecasts`.
-   - **Published Shards (`web/public/data/v1/`):** Compact, Brotli-friendly columnar JSON shards grouped by **Economy**, **Theme**, and **Release Date** — zero live upstream API calls from the UI.
-3. **Interactive Edge Frontend (`web/`):** Vite + React 19 + TypeScript + Apache ECharts + TanStack Table deployed to **Cloudflare Workers Static Assets** (`$0/month`).
+```text
+  $0 Public APIs & Official National Sources (18 Macro/Market + 10 Yield Curve Feeds)
+                                      │
+                                      ▼
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │  LOCAL PYTHON WAREHOUSE (uv / Python 3.12 / Polars / DuckDB / Statsmodels) │
+  │  1. Bronze Parquet  (data/bronze/)         Immutable raw provider pulls    │
+  │  2. Silver DuckDB   (data/warehouse/)      Registry, vintages, hygiene,    │
+  │                                            NSS curves, forecasts, backtests│
+  │  3. Weekly Reports  (reports/weekly/*.json) Version-controlled briefings   │
+  │  4. Static Compiler (econwatch publish)    Shards -> web/public/data/v1/   │
+  └───────────────────────────────────┬────────────────────────────────────────┘
+                                      │
+                                      ▼
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │  CLOUDFLARE WORKERS STATIC ASSETS (https://econwatch.vikramrai.com)        │
+  │  Vite + React 19 + TypeScript + Tailwind v4 + ECharts + TanStack Table     │
+  │  Zero backend runtime, zero browser calls to upstream macro APIs           │
+  └────────────────────────────────────────────────────────────────────────────┘
+```
 
-## Quickstart
+---
+
+## Dashboard Workspaces (9 Tabs)
+
+All charts share a unified [ChartShell.tsx](web/src/components/ChartShell.tsx) template (de-duplicated 10-color high-contrast palette, HiDPI canvas rendering, `tabular-nums` self-hosted Inter Variable & JetBrains Mono Variable typography, non-overlapping titles/legends, and mobile touch-scroll safeguards).
+
+| Tab | Purpose & Key Features |
+| :--- | :--- |
+| **1. Regime Matrix** | Cross-country heatmap across 49 economies with 5-year Z-score badges, Tier/Region/Search filters, Headline Core (12), Real GDP Expenditure Breakdown (10), and all 7 macro themes. |
+| **2. Weekly Tracking** | Version-controlled weekly executive briefing ([WeeklyTracking.tsx](web/src/components/WeeklyTracking.tsx)): edition selector (`2026-W50`+), G10 forecast moves + top 45-day Banbura-Modugno drivers, filterable official release highlights, and curated Macro & PMI news scan. |
+| **3. Change Monitor** | Vintage-aware since-date theme heatmap ([ChangeHeatmap.tsx](web/src/components/ChangeHeatmap.tsx)) showing improving vs. declining indicator counts by economy & theme since any chosen date, with `Release / Vintage Date` vs. `Reference Period` basis selector and drill-down drawer. |
+| **4. By Economy** | Deep-dive single-economy terminal with Canonical / YoY / Sequential / Raw Level transforms, `3Y / 5Y / 10Y / MAX` ranges, CSV export, and ALFRED point-in-time vintage revision tables. |
+| **5. By Theme** | Cross-country overlay chart with quick regional/group baskets (`G7 + EA20`, `Major EMs`, `APAC`, `Europe`, `LatAm`) and custom multi-country selection. |
+| **6. Yield Curves** | Proportional `0–30Y` cross-country zero-coupon overlay, Nominal vs. Real/TIPS toggle, historical curve replay + instantaneous forward curve, `2s10s` slope history, and Svensson $\beta_0/\beta_1$ + `3M` carry-and-roll matrix. |
+| **7. Forecast Studio** | Interactive conformal fan chart (`50%` & `80%` bands) + model overlay toggles, **30D / 45D / 60D / 90D Banbura-Modugno forecast-driver attribution**, convex stacking weights, Bottom-Up GDP expenditure decomposition, IMF WEO-style regional GDP table (`YoY %` & `QoQ SAAR %` toggle), Nowcast Studio, Macro Horizon Matrix (`Q0–Q+8`), Yield Path Matrix, and sortable OOS Backtest Leaderboard. |
+| **8. By Release Date** | Sortable, searchable stream of latest canonical prints with actual, prior, vintage revision $\Delta$, and next expected release date. |
+| **9. Data Hygiene** | Live telemetry of recent ETL ingestion runs and open staleness/outlier/rebase quarantine flags. |
+
+---
+
+## Data Universe & Connectors ($0 Official Feeds)
+
+Series resolution uses a declarative YAML registry ([config/](config/)) with priority-ranked providers (`priority_rank = 1, 2, ...`). If a Rank-1 feed is quarantined or unavailable, the Silver selection view (`v_selected_series`) automatically fails over to Rank-2.
+
+### Macro, Survey & Market Connectors (`src/econwatch/connectors/`)
+
+| Provider Key | Module | Coverage |
+| :--- | :--- | :--- |
+| `FRED` / `ALFRED` | [fred_alfred.py](src/econwatch/connectors/fred_alfred.py) | US macro, NY Fed Empire State Mfg (`PMI_MFG_SURVEY`), rates, spreads, and point-in-time ALFRED vintage revisions |
+| `US_CENSUS` | [us_census.py](src/econwatch/connectors/us_census.py) | Official US Census Bureau retail sales, housing, and goods trade |
+| `EUROSTAT_DIRECT` | [eurostat_direct.py](src/econwatch/connectors/eurostat_direct.py) | Direct Eurostat SDMX JSON for Euro Area + European national accounts, HICP, IP, retail, labor, and construction |
+| `OECD_DIRECT` | [oecd_direct.py](src/econwatch/connectors/oecd_direct.py) | Direct OECD SDMX for quarterly GDP (incl. China, India, Indonesia, Saudi Arabia, South Africa, Korea, Chile, Brazil), monthly/quarterly Business Tendency Surveys (`PMI_MFG_SURVEY`, BoJ Tankan, BoC BOS, NAB, NZIER), and OECD Composite Leading Indicators (`OECD_CLI`) |
+| `IMF_SDMX` | [imf_sdmx.py](src/econwatch/connectors/imf_sdmx.py) | Direct IMF SDMX monthly CPI sweep across 35 global economies + EM macro series |
+| `STATCAN_WDS` | [statcan_wds.py](src/econwatch/connectors/statcan_wds.py) | Zero-lag Statistics Canada Web Data Service quarterly Real GDP |
+| `ABS_DIRECT` | [abs_direct.py](src/econwatch/connectors/abs_direct.py) | Zero-lag Australian Bureau of Statistics SDMX quarterly Real GDP |
+| `HK_CENSTATD` | [hk_censtatd.py](src/econwatch/connectors/hk_censtatd.py) | Hong Kong Census & Statistics Dept quarterly Real GDP |
+| `SINGSTAT` / `OPENDOSM` | [singstat_opendosm.py](src/econwatch/connectors/singstat_opendosm.py) | Singapore SingStat & Malaysia OpenDOSM quarterly Real GDP |
+| `DGBAS_TAIWAN` | [dgbas_taiwan.py](src/econwatch/connectors/dgbas_taiwan.py) | Taiwan DGBAS direct quarterly Real GDP & monthly CPI |
+| `BCRP_PERU` | [bcrp_peru.py](src/econwatch/connectors/bcrp_peru.py) | Banco Central de Reserva del Perú quarterly GDP & monthly CPI |
+| `BCRA_ARG` | [bcra_argentina.py](src/econwatch/connectors/bcra_argentina.py) | Banco Central de la República Argentina inflation & policy data |
+| `BOC_VALET` | [boc_valet.py](src/econwatch/connectors/boc_valet.py) | Bank of Canada Valet rates, core CPI measures, and FX |
+| `BIS_SDMX` | [bis_sdmx.py](src/econwatch/connectors/bis_sdmx.py) | BIS central bank policy rates, real property prices, credit-to-GDP, and REER |
+| `DBNOMICS` | [dbnomics.py](src/econwatch/connectors/dbnomics.py) | Broad OECD/Eurostat/IMF/BIS fallback templates |
+| `WORLD_BANK` | [world_bank.py](src/econwatch/connectors/world_bank.py) | World Bank WDI annual structural fallbacks |
+| `IMF_DATAMAPPER` | [imf_datamapper.py](src/econwatch/connectors/imf_datamapper.py) | IMF WEO fiscal/external ratio fallbacks |
+| `YFINANCE` / `STOOQ` | [markets.py](src/econwatch/connectors/markets.py) | Daily equity benchmarks and spot FX rates |
+
+### Official G10 Yield Curve Feeds (`src/econwatch/markets/curve_connectors.py`)
+
+- **Official Zero-Coupon & Svensson Weights:** US Federal Reserve GSW (Nominal + TIPS Real), ECB AAA (`YC`), Deutsche Bundesbank (`BBSIS`), Bank of England GLC (Nominal + Real), RBA (`F17-1`), and Swiss National Bank (`rendoblid`).
+- **Official Benchmark Curves + EconWatch Variable-Projection NSS Fitter ([nss.py](src/econwatch/markets/nss.py)):** Banque de France OAT (`FRMOYTEC`), Japan Ministry of Finance JGB (`1Y–40Y`), Bank of Canada Valet (`3M–30Y`), and Norges Bank (`3Y, 5Y, 10Y`).
+
+### Note on PMI Coverage
+S&P Global PMI release PDFs are copyright/ToS-restricted for automated scraping and lack multi-year historical data tables for backtesting. EconWatch instead models **free official manufacturing & business survey proxies** (`PMI_MFG_SURVEY` + `OECD_CLI`, 15–55 years of history) inside the econometric panel while capturing qualitative S&P Global / ISM / NBS PMI headlines inside the **Weekly Tracking** news scan.
+
+---
+
+## Data Hygiene, Vintages & Transforms
+
+- **Strict Period-End Alignment:** All quarterly, monthly, and annual observations normalize to calendar period-end dates (`YYYY-MM-DD`).
+- **Automated Hygiene Gates ([checks.py](src/econwatch/quality/checks.py)):**
+  - **12-Period Overlap Base-Shift Quarantine:** Detects unannounced index rebases or `100x` unit shifts (`> 20%` median ratio jump) and quarantines the pull before Gold Parquet export, triggering automatic Rank-2 failover (bypassable explicitly with `--allow-rebase`).
+  - **Rolling MAD Z-Score Outlier Flagging:** Computed on stationary innovations rather than raw levels.
+  - **Lag-Aware Staleness Audit:** Accounts for frequency + `expected_release_lag_days`.
+- **Seasonal Adjustment & Splicing ([transforms.py](src/econwatch/quality/transforms.py)):** Automatic STL seasonal adjustment for unadjusted NSA series and backwards splicing where needed.
+- **Vintage & Change-Monitor Semantics:**
+  - `Release / Vintage Date` tracks when information became known (ALFRED/stored vintages where trustworthy, `obs_date + expected_lag` fallback, and market-close date for daily prices).
+  - `Reference Period` filters strictly by economic measurement period (`obs_date`).
+
+---
+
+## Quantitative Forecasting & Driver Attribution Engine (`src/econwatch/forecasting/`)
+
+All 5 model classes operate on **native quarterly log-growth (`GDP_QOQ_LOG` / `GDP_REAL_QOQ_SAAR`)** and compound quarterly growth paths across 4 quarters to produce `GDP_REAL` YoY — eliminating 4-quarter base-effect echoes and cutting `h=0` `BVAR_GLP` YoY RMSE by ~40%.
+
+1. **`BVAR_GLP_SV_GLOBAL` ([bvar_glp.py](src/econwatch/forecasting/models/bvar_glp.py)):** Giannone–Lenza–Primiceri empirical-Bayes Minnesota BVAR with Lenza–Primiceri COVID stochastic volatility scaling and USA global spillover block for ex-US G10 economies.
+2. **`DFM_NOWCAST` ([dfm_nowcast.py](src/econwatch/forecasting/models/dfm_nowcast.py)):** Mixed-frequency `DynamicFactorMQ` with exact Mariano–Murasawa `(1, 2, 3, 2, 1)` tent weights on `GDP_QOQ_LOG`, automatic `|r| > 0.985` collinear-survey deduplication, and **fixed-parameter Banbura–Modugno 2-way Shapley Kalman attribution** over `(30, 45, 60, 90)`-day windows answering *"which variable drove the GDP forecast change the most in the last N days?"*
+3. **`BOTTOM_UP_GDP` ([bottom_up_gdp.py](src/econwatch/forecasting/models/bottom_up_gdp.py)):** Real GDP expenditure bridge across Consumption, Residential & Non-Residential GFCF, Government, Exports, Imports, and Inventories.
+4. **`LP_NONLINEAR` ([local_projections.py](src/econwatch/forecasting/models/local_projections.py)):** Smooth-transition state-dependent Jordà local projections conditioned on financial stress regimes.
+5. **`DRA_MACRO_DNS` ([dra_macro_dns.py](src/econwatch/forecasting/models/dra_macro_dns.py)):** Macro-yield Dynamic Nelson–Siegel model using fixed-$\tau$ Diebold–Li Level, Slope, and Curvature factors (`2Y, 5Y, 10Y, 30Y, 2s10s`).
+6. **`ENSEMBLE_STACKED` ([backtest_ensemble.py](src/econwatch/forecasting/backtest_ensemble.py)):** Expanding-window out-of-sample backtest solving convex simplex stacking weights against `AR_BENCHMARK` / `RW_YIELD` with finite-sample split-conformal prediction intervals (`q10, q25, q50, q75, q90`).
+
+---
+
+## Weekly Tracking & Automated PR Workflow
+
+- Weekly briefings are stored as version-controlled JSON snapshots in [reports/weekly/](reports/weekly/) (e.g. [reports/weekly/2026-W50.json](reports/weekly/2026-W50.json)) and compiled by `econwatch publish` into `/data/v1/reports/weekly_index.json`.
+- Running `uv run econwatch report weekly --days 7` refreshes quantitative release highlights and G10 45-day Banbura–Modugno forecast revisions while preserving any curated `newsScan` items already attached to that week's file.
+- An Antigravity scheduled automation (**`EconWatch Weekly Macro Refresh & PR`**, Mondays at **7:00 AM `America/New_York`**) is configured to pull `main`, branch `weekly/<YYYY-Www>`, refresh warehouse data + G10 forecasts + weekly report + macro/PMI news scan, run `publish`, `pytest`, and `npm run build`, and open a GitHub PR for human review.
+
+---
+
+## Operations Playbook & CLI Reference
+
+### 1. First-Time Setup
 
 ```powershell
-# 1. Sync Python environment (Python 3.12 via uv)
+# Install Python 3.12 dependencies
 uv sync
 
-# 2. Configure API keys (.env)
+# Configure optional free API keys (FRED & US Census)
 Copy-Item .env.example .env
 
-# 3. Compile canonical series registry into DuckDB
+# Install frontend dependencies
+npm --prefix web install
+```
+
+### 2. Routine Data Refresh, Forecast & Deploy Commands
+
+```powershell
+# Sync YAML registry changes into DuckDB
 uv run econwatch registry sync
 
-# 4. Ingest G10 headline macro & market universe + run hygiene checks
-uv run econwatch ingest --tier G10
-uv run econwatch quality check
+# Full global refresh (49 economies) or targeted refresh
+uv run econwatch ingest --tier ALL --start-date 1995-01-01
+uv run econwatch ingest --country USA --indicator PMI_MFG_SURVEY
+uv run econwatch ingest --provider OECD_DIRECT --tier ALL
 
-# 5. Publish static data shards for the web terminal
+# Refresh official G10 sovereign yield curves & NSS parameters
+uv run econwatch curves ingest
+
+# Run staleness/outlier hygiene audit & refresh release stream
+uv run econwatch quality check --tier ALL
+
+# Re-run G10 multi-model forecasts + backtest + 45D Shapley attribution (~10-15 min full G10, ~90s single country)
+uv run econwatch forecast run --tier G10
+uv run econwatch forecast run --country USA
+
+# Generate or update the current ISO week's briefing in reports/weekly/
+uv run econwatch report weekly --days 7
+
+# Compile static JSON shards -> web/public/data/v1/
 uv run econwatch publish
 
-# 6. Start local dashboard
+# Run unit & pipeline tests (isolated from live web/public/data/v1/)
+uv run pytest -v
+
+# Local preview
+npm --prefix web run dev
+
+# Production build & live deploy to https://econwatch.vikramrai.com
 cd web
-npm install
-npm run dev
+npm run build
+npx wrangler deploy
 ```
+
+### 3. Ongoing Maintenance & Extension Recipes
+
+- **Add or override a data series for an economy:** Edit the relevant file in [config/overrides/](config/overrides/) or [config/templates/](config/templates/), then run `uv run econwatch registry sync` → `uv run econwatch ingest --country <ISO3>` → `uv run econwatch publish`.
+- **Add a new canonical indicator:** Add its metadata to [config/indicators.yaml](config/indicators.yaml), map provider series in `config/overrides/` or `config/templates/`, optionally include it in [panel.py](src/econwatch/forecasting/panel.py) and [dfm_nowcast.py](src/econwatch/forecasting/models/dfm_nowcast.py) if it should feed the DFM, and run `registry sync` + `ingest`.
+- **Add a new upstream source connector:** Implement `BaseConnector` in `src/econwatch/connectors/<provider>.py`, register it in [pipeline.py](src/econwatch/pipeline.py), add mappings in `config/`, and run `uv run econwatch ingest --provider <PROVIDER>`.
+- **Add a manual rebase exemption:** If an official agency intentionally re-indexes a series (e.g. `2015=100` → `2020=100`), re-ingest that specific series with `--allow-rebase`.
+- **Edit or curate weekly commentary:** Update the `newsScan` array in `reports/weekly/<YYYY-Www>.json`, then run `uv run econwatch publish` and redeploy `web/`.
+
+---
+
+## Repository Structure
+
+```text
+econwatch/
+├── config/                    # Canonical countries (49), indicators (45), templates & overrides
+├── reports/weekly/            # Version-controlled weekly tracking briefings (YYYY-Www.json)
+├── src/econwatch/
+│   ├── cli.py                 # Typer CLI (`registry`, `ingest`, `curves`, `quality`, `forecast`, `report`, `publish`)
+│   ├── connectors/            # 18 public macro, survey & market API connectors
+│   ├── db/                    # DuckDB Silver schema, views & Gold Parquet exporter
+│   ├── forecasting/           # Panel builder, 5 models, Shapley attribution & conformal stacking
+│   ├── markets/               # Official G10 yield curve connectors & variable-projection NSS fitter
+│   ├── publish/               # Static columnar JSON shard compiler (`compiler.py`)
+│   ├── quality/               # Quarantine gates, staleness audits, transforms & STL SA
+│   └── reports/               # Weekly tracking report generator (`weekly.py`)
+├── tests/                     # Pytest regression suite (forecasting, attribution, hygiene, NSS)
+├── web/                       # React 19 + TypeScript + ECharts + Tailwind v4 SPA + wrangler.jsonc
+└── data/                      # Local-only Bronze Parquet & Silver DuckDB warehouse (gitignored)
+```
+
+### Public Repository Guardrails
+Local credentials, raw warehouse artifacts, compiled static shards, and scratch notes are excluded from Git (`.env`, `data/`, `web/public/data/`, `web/dist/`, `REVIEW_NOTES.md`). Only source code, declarative YAML configs, tests, and structured `reports/weekly/*.json` briefings are tracked in `vrraiv/econwatch`.
