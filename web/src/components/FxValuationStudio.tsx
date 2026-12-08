@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { EChartsOption } from "echarts";
-import { ArrowDownRight, ArrowUpRight, Coins, Download, Scale, Sparkles } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowUpRight, Coins, Download, Scale, Sparkles } from "lucide-react";
 import type { FxValuationEntry, FxValuationShard } from "../types";
 import {
   CHART_FONT_MONO,
@@ -19,13 +19,14 @@ interface FxValuationStudioProps {
 }
 
 type RegimeFilter = "ALL" | "G10_FLOAT" | "EM_FLOAT" | "MANAGED_OR_PEG";
-type ValuationLens = "beer" | "stfv" | "bs_ppp" | "reer_beer";
+type ValuationLens = "beer" | "static_beer" | "stfv" | "bs_ppp" | "reer_beer";
 
 const BEER_DRIVER_LABELS: Record<string, string> = {
-  realRateDiff: "Real Yield Differential",
+  realRateDiff: "Real Yield Differential (18M EWMA)",
   commodityTot: "Commodity Terms of Trade",
   externalBalance: "External Balance (CA % GDP)",
   productivity: "Balassa–Samuelson Productivity",
+  regimeDrift: "Structural Regime Drift (α)",
 };
 
 const STFV_DRIVER_LABELS: Record<string, string> = {
@@ -65,8 +66,15 @@ function signalBadgeClass(signal: string): string {
   return "border-slate-700 bg-slate-800 text-slate-200";
 }
 
+function stabilityBadgeClass(status: string | undefined): string {
+  if (status === "STRUCTURAL BREAK") return "border-amber-500/45 bg-amber-500/15 text-amber-200";
+  if (status === "MODERATE DRIFT") return "border-indigo-500/45 bg-indigo-500/15 text-indigo-200";
+  return "border-emerald-500/40 bg-emerald-500/15 text-emerald-200";
+}
+
 function getLensValue(c: FxValuationEntry, lens: ValuationLens): number | null {
   if (lens === "beer") return c.beerMisalignmentPct;
+  if (lens === "static_beer") return c.staticBeerMisalignmentPct ?? null;
   if (lens === "stfv") return c.stfvMisalignmentPct;
   if (lens === "bs_ppp") return c.bsPppMisalignmentPct;
   return c.reerBeerMisalignmentPct;
@@ -74,11 +82,11 @@ function getLensValue(c: FxValuationEntry, lens: ValuationLens): number | null {
 
 function exportFxCsv(rows: FxValuationEntry[]) {
   const header =
-    "country_iso,currency,pair,regime,spot,beer_fv,beer_misalignment_pct,stfv_fv,stfv_misalignment_pct,stfv_zscore,bs_ppp_pct,ppp_pct,reer_latest,reer_beer_pct,real_rate_diff_pct,ca_pct_gdp,commodity_tot_1y_pct,half_life_q,signal\n";
+    "country_iso,currency,pair,regime,spot,tvp_beer_fv,tvp_beer_pct,static_beer_fv,static_beer_pct,stfv_fv,stfv_misalignment_pct,stfv_zscore,bs_ppp_pct,ppp_pct,reer_latest,reer_beer_pct,real_rate_diff_pct,ca_pct_gdp,commodity_tot_1y_pct,half_life_q,break_date,regime_status,signal\n";
   const body = rows
     .map(
       (r) =>
-        `${r.countryIso},${r.currency},"${r.pair}",${r.regime},${r.spot ?? ""},${r.beerFairValue ?? ""},${r.beerMisalignmentPct},${r.stfvFairValue ?? ""},${r.stfvMisalignmentPct ?? ""},${r.stfvZscore ?? ""},${r.bsPppMisalignmentPct},${r.pppMisalignmentPct},${r.reerLatest ?? ""},${r.reerBeerMisalignmentPct ?? ""},${r.realRateDiffPct ?? ""},${r.currentAccountPctGdp ?? ""},${r.commodityTot1yPct ?? ""},${r.beerDiagnostics.halfLifeQuarters ?? ""},"${r.signal}"`,
+        `${r.countryIso},${r.currency},"${r.pair}",${r.regime},${r.spot ?? ""},${r.beerFairValue ?? ""},${r.beerMisalignmentPct},${r.staticBeerFairValue ?? ""},${r.staticBeerMisalignmentPct ?? ""},${r.stfvFairValue ?? ""},${r.stfvMisalignmentPct ?? ""},${r.stfvZscore ?? ""},${r.bsPppMisalignmentPct},${r.pppMisalignmentPct},${r.reerLatest ?? ""},${r.reerBeerMisalignmentPct ?? ""},${r.realRateDiffPct ?? ""},${r.currentAccountPctGdp ?? ""},${r.commodityTot1yPct ?? ""},${r.beerDiagnostics.halfLifeQuarters ?? ""},${r.stability?.breakDate ?? ""},"${r.stability?.regimeStatus ?? ""}","${r.signal}"`,
     )
     .join("\n");
   const blob = new Blob([header + body], { type: "text/csv;charset=utf-8;" });
@@ -98,8 +106,8 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
   const [regimeFilter, setRegimeFilter] = useState<RegimeFilter>("ALL");
   const [lens, setLens] = useState<ValuationLens>("beer");
   const [selectedIso, setSelectedIso] = useState<string>("JPN");
-  const [historyMode, setHistoryMode] = useState<"levels" | "misalignment">("levels");
-  const [sortCol, setSortCol] = useState<"order" | "beer" | "stfv" | "bs_ppp" | "reer">("order");
+  const [historyMode, setHistoryMode] = useState<"levels" | "misalignment" | "betas">("levels");
+  const [sortCol, setSortCol] = useState<"order" | "beer" | "static_beer" | "stfv" | "bs_ppp" | "reer">("order");
   const [sortAsc, setSortAsc] = useState<boolean>(true);
 
   const filteredCurrencies = useMemo(() => {
@@ -112,19 +120,23 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
       const av =
         sortCol === "beer"
           ? a.beerMisalignmentPct
-          : sortCol === "stfv"
-            ? (a.stfvMisalignmentPct ?? 0)
-            : sortCol === "bs_ppp"
-              ? a.bsPppMisalignmentPct
-              : (a.reerBeerMisalignmentPct ?? 0);
+          : sortCol === "static_beer"
+            ? (a.staticBeerMisalignmentPct ?? 0)
+            : sortCol === "stfv"
+              ? (a.stfvMisalignmentPct ?? 0)
+              : sortCol === "bs_ppp"
+                ? a.bsPppMisalignmentPct
+                : (a.reerBeerMisalignmentPct ?? 0);
       const bv =
         sortCol === "beer"
           ? b.beerMisalignmentPct
-          : sortCol === "stfv"
-            ? (b.stfvMisalignmentPct ?? 0)
-            : sortCol === "bs_ppp"
-              ? b.bsPppMisalignmentPct
-              : (b.reerBeerMisalignmentPct ?? 0);
+          : sortCol === "static_beer"
+            ? (b.staticBeerMisalignmentPct ?? 0)
+            : sortCol === "stfv"
+              ? (b.stfvMisalignmentPct ?? 0)
+              : sortCol === "bs_ppp"
+                ? b.bsPppMisalignmentPct
+                : (b.reerBeerMisalignmentPct ?? 0);
       return sortAsc ? av - bv : bv - av;
     });
   }, [currencies, regimeFilter, sortCol, sortAsc]);
@@ -173,7 +185,7 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                 ${v >= 0 ? "+" : ""}${v.toFixed(1)}% (${v < 0 ? "Undervalued / Cheap" : "Overvalued / Rich"})
               </div>
               <div style="font-family:${CHART_FONT_MONO};font-size:11px;color:#cbd5e1;margin-top:2px;">
-                Spot: ${fmtSpot(c.spot)} · BEER FV: ${fmtSpot(c.beerFairValue)}
+                Spot: ${fmtSpot(c.spot)} · TVP-BEER: ${fmtSpot(c.beerFairValue)}${c.staticBeerFairValue != null ? ` · Static: ${fmtSpot(c.staticBeerFairValue)}` : ""}
               </div>
             </div>`;
         },
@@ -230,7 +242,114 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
     const h = activeCurrency.history;
     const layout = buildBaseChartLayout({ showLegend: true, left: 16, right: 16, bottom: 32 });
 
+    if (historyMode === "betas") {
+      const betas = h.betas;
+      const breakDt = activeCurrency.stability?.breakDate;
+      const hasBreak = Boolean(breakDt && h.dates.includes(breakDt));
+      return {
+        ...buildBaseChartLayout({ showLegend: true, left: 16, right: 20, bottom: 32 }),
+        tooltip: {
+          ...SHARED_TOOLTIP_STYLE,
+          trigger: "axis",
+        },
+        legend: {
+          ...layout.legend,
+          data: [
+            "Real Yield β (% FX/+1pp)",
+            "External Bal β (% FX/+1pp)",
+            "Commodity ToT β",
+            "Productivity β",
+          ],
+        },
+        xAxis: {
+          type: "category",
+          data: h.dates,
+          axisLine: SHARED_AXIS_LINE_STYLE,
+          axisLabel: { ...SHARED_AXIS_LABEL_STYLE, hideOverlap: true },
+        },
+        yAxis: [
+          {
+            type: "value",
+            name: "% FX / +1pp",
+            nameTextStyle: SHARED_Y_AXIS_NAME_STYLE,
+            splitLine: SHARED_SPLIT_LINE_STYLE,
+            axisLabel: {
+              ...SHARED_AXIS_LABEL_STYLE,
+              formatter: (v: number) => `${v.toFixed(1)}%`,
+            },
+          },
+          {
+            type: "value",
+            name: "Elasticity",
+            nameTextStyle: SHARED_Y_AXIS_NAME_STYLE,
+            splitLine: { show: false },
+            axisLabel: {
+              ...SHARED_AXIS_LABEL_STYLE,
+              formatter: (v: number) => v.toFixed(2),
+            },
+          },
+        ],
+        series: [
+          {
+            name: "Real Yield β (% FX/+1pp)",
+            type: "line",
+            yAxisIndex: 0,
+            data: (betas?.realRateDiff ?? []).map((v) => (v !== null ? Number((v * 100).toFixed(2)) : null)),
+            smooth: 0.15,
+            showSymbol: false,
+            lineStyle: { color: "#22d3ee", width: 2.2 },
+            itemStyle: { color: "#22d3ee" },
+            markLine: hasBreak
+              ? {
+                  silent: true,
+                  symbol: "none",
+                  lineStyle: { color: "#fb7185", type: "dashed", width: 1.4 },
+                  label: {
+                    formatter: `Break ${breakDt}`,
+                    color: "#fda4af",
+                    fontSize: 10,
+                    fontFamily: CHART_FONT_MONO,
+                  },
+                  data: [{ xAxis: breakDt as string }],
+                }
+              : undefined,
+          },
+          {
+            name: "External Bal β (% FX/+1pp)",
+            type: "line",
+            yAxisIndex: 0,
+            data: (betas?.externalBalance ?? []).map((v) => (v !== null ? Number((v * 100).toFixed(2)) : null)),
+            smooth: 0.15,
+            showSymbol: false,
+            lineStyle: { color: "#fbbf24", width: 1.8 },
+            itemStyle: { color: "#fbbf24" },
+          },
+          {
+            name: "Commodity ToT β",
+            type: "line",
+            yAxisIndex: 1,
+            data: betas?.commodityTot ?? [],
+            smooth: 0.15,
+            showSymbol: false,
+            lineStyle: { color: "#34d399", width: 2.0 },
+            itemStyle: { color: "#34d399" },
+          },
+          {
+            name: "Productivity β",
+            type: "line",
+            yAxisIndex: 1,
+            data: betas?.productivity ?? [],
+            smooth: 0.15,
+            showSymbol: false,
+            lineStyle: { color: "#c084fc", width: 2.0, type: "dashed" },
+            itemStyle: { color: "#c084fc" },
+          },
+        ],
+      };
+    }
+
     if (historyMode === "misalignment") {
+      const hasStaticMis = Boolean(h.staticBeerMisalignmentPct && h.staticBeerMisalignmentPct.length > 0);
       return {
         ...layout,
         tooltip: {
@@ -239,7 +358,9 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
         },
         legend: {
           ...layout.legend,
-          data: ["BEER % Misalignment"],
+          data: hasStaticMis
+            ? ["TVP-BEER % Misalignment", "Static BEER % (Fixed)"]
+            : ["TVP-BEER % Misalignment"],
         },
         xAxis: {
           type: "category",
@@ -259,12 +380,13 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
         },
         series: [
           {
-            name: "BEER % Misalignment",
+            name: "TVP-BEER % Misalignment",
             type: "line",
             data: h.beerMisalignmentPct,
             smooth: 0.15,
             showSymbol: false,
             lineStyle: { color: "#22d3ee", width: 2.2 },
+            itemStyle: { color: "#22d3ee" },
             areaStyle: { color: "rgba(34, 211, 238, 0.14)" },
             markLine: {
               silent: true,
@@ -273,17 +395,31 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
               data: [{ yAxis: 0 }, { yAxis: 10 }, { yAxis: -10 }],
             },
           },
+          ...(hasStaticMis
+            ? [
+                {
+                  name: "Static BEER % (Fixed)",
+                  type: "line" as const,
+                  data: h.staticBeerMisalignmentPct,
+                  smooth: 0.15,
+                  showSymbol: false,
+                  lineStyle: { color: "#c084fc", width: 1.6, type: "dashed" as const },
+                  itemStyle: { color: "#c084fc" },
+                },
+              ]
+            : []),
         ],
       };
     }
 
-    // Build +/- 1 sigma stacked band around BEER Fair Value
+    // Build +/- 1 sigma stacked band around TVP-BEER Fair Value
     const bandBase = h.beerLower;
     const bandHeight = h.beerUpper.map((u, i) => {
       const l = h.beerLower[i];
       if (u === null || l === null) return null;
       return Math.max(0, Number((u - l).toFixed(5)));
     });
+    const hasStaticFv = Boolean(h.staticBeerFv && h.staticBeerFv.length > 0);
 
     return {
       ...layout,
@@ -293,7 +429,13 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
       },
       legend: {
         ...layout.legend,
-        data: ["Actual Spot", "BEER Fair Value", "Relative PPP", "±1σ BEER Band"],
+        data: [
+          "Actual Spot",
+          "TVP-BEER Fair Value",
+          ...(hasStaticFv ? ["Static BEER (Fixed)"] : []),
+          "Relative PPP",
+          "±1σ TVP Band",
+        ],
       },
       xAxis: {
         type: "category",
@@ -321,13 +463,13 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
           tooltip: { show: false },
         },
         {
-          name: "±1σ BEER Band",
+          name: "±1σ TVP Band",
           type: "line",
           stack: "beerBand",
           data: bandHeight,
           showSymbol: false,
           lineStyle: { opacity: 0 },
-          areaStyle: { color: "rgba(34, 211, 238, 0.18)" },
+          areaStyle: { color: "rgba(34, 211, 238, 0.16)" },
           silent: true,
           tooltip: { show: false },
         },
@@ -341,20 +483,33 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
           emphasis: { focus: "series" },
         },
         {
-          name: "BEER Fair Value",
+          name: "TVP-BEER Fair Value",
           type: "line",
           data: h.beerFv,
           showSymbol: false,
-          lineStyle: { color: "#22d3ee", width: 2.2 },
+          lineStyle: { color: "#22d3ee", width: 2.3 },
           itemStyle: { color: "#22d3ee" },
           emphasis: { focus: "series" },
         },
+        ...(hasStaticFv
+          ? [
+              {
+                name: "Static BEER (Fixed)",
+                type: "line" as const,
+                data: h.staticBeerFv,
+                showSymbol: false,
+                lineStyle: { color: "#c084fc", width: 1.7, type: "dashed" as const },
+                itemStyle: { color: "#c084fc" },
+                emphasis: { focus: "series" as const },
+              },
+            ]
+          : []),
         {
           name: "Relative PPP",
           type: "line",
           data: h.pppFv,
           showSymbol: false,
-          lineStyle: { color: "#fbbf24", width: 1.6, type: "dashed" },
+          lineStyle: { color: "#fbbf24", width: 1.5, type: "dotted" },
           itemStyle: { color: "#fbbf24" },
           emphasis: { focus: "series" },
         },
@@ -372,7 +527,7 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
     );
   }
 
-  const toggleSort = (col: "beer" | "stfv" | "bs_ppp" | "reer") => {
+  const toggleSort = (col: "beer" | "static_beer" | "stfv" | "bs_ppp" | "reer") => {
     if (sortCol === col) {
       setSortAsc((prev) => !prev);
     } else {
@@ -511,10 +666,11 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
           <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
             {(
               [
-                ["beer", "BEER (1–3Y)"],
+                ["beer", "TVP-BEER (Kalman)"],
+                ["static_beer", "Static BEER"],
                 ["stfv", "STFV (Tactical)"],
                 ["bs_ppp", "BS-PPP (Long-Run)"],
-                ["reer_beer", "BIS REER (BEER)"],
+                ["reer_beer", "BIS REER (TVP)"],
               ] as const
             ).map(([k, lbl]) => (
               <button
@@ -533,12 +689,14 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
         <ChartShell
           title={`Cross-Currency Valuation Spectrum — ${
             lens === "beer"
-              ? "BEER Equilibrium (Rates + Commodities + External Balance + Productivity)"
-              : lens === "stfv"
-                ? "Short-Term Financial Fair Value (3Y Rolling: 2Y Spread + Equities + Commodities + HY OAS)"
-                : lens === "bs_ppp"
-                  ? "Balassa–Samuelson Productivity-Adjusted PPP"
-                  : "BIS Broad Trade-Weighted REER vs. BEER Fair Value"
+              ? "Kalman TVP-BEER (Time-Varying Factor Elasticities + 18M Smoothed Real Yields)"
+              : lens === "static_beer"
+                ? "Fixed-Anchor Static DOLS BEER (Single 2000–Present Equilibrium Intercept)"
+                : lens === "stfv"
+                  ? "Short-Term Financial Fair Value (3Y Rolling: 2Y Spread + Equities + Commodities + HY OAS)"
+                  : lens === "bs_ppp"
+                    ? "Balassa–Samuelson Productivity-Adjusted PPP"
+                    : "BIS Broad Trade-Weighted REER vs. TVP-BEER Fair Value"
           }`}
           subtitle="Green = Undervalued (Cheap) · Red = Overvalued (Rich) · Cyan = Selected Currency below"
           option={barOption}
@@ -570,7 +728,7 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                 </span>
               </div>
 
-              <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+              <div className="flex flex-wrap rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
                 <button
                   onClick={() => setHistoryMode("levels")}
                   className={`rounded-md px-2.5 py-1 ${
@@ -587,7 +745,17 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                       : "text-slate-300"
                   }`}
                 >
-                  % Misalignment History
+                  % Misalignment
+                </button>
+                <button
+                  onClick={() => setHistoryMode("betas")}
+                  className={`rounded-md px-2.5 py-1 ${
+                    historyMode === "betas"
+                      ? "bg-cyan-500/20 text-cyan-100"
+                      : "text-slate-300"
+                  }`}
+                >
+                  TVP Betas
                 </button>
               </div>
             </div>
@@ -595,12 +763,14 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
             <ChartShell
               title={`${activeCurrency.pair} (${activeCurrency.countryName}) — ${
                 historyMode === "levels"
-                  ? "Spot vs. BEER Fair Value (±1σ Band) & Relative PPP"
-                  : "Historical BEER % Over/Undervaluation"
+                  ? "Spot vs. Kalman TVP-BEER (±1σ Band), Static BEER & Relative PPP"
+                  : historyMode === "misalignment"
+                    ? "Historical TVP-BEER vs. Fixed-Anchor Static BEER (% Over/Undervaluation)"
+                    : "Kalman Time-Varying Factor Elasticities (2010–Present)"
               }`}
-              subtitle={`As of ${activeCurrency.asOfDate} · Spot ${fmtSpot(activeCurrency.spot)} · BEER FV ${fmtSpot(activeCurrency.beerFairValue)} (${fmtPct(activeCurrency.beerMisalignmentPct)}) · STFV ${fmtSpot(activeCurrency.stfvFairValue)} (${fmtPct(activeCurrency.stfvMisalignmentPct)})`}
+              subtitle={`As of ${activeCurrency.asOfDate} · Spot ${fmtSpot(activeCurrency.spot)} · TVP-BEER ${fmtSpot(activeCurrency.beerFairValue)} (${fmtPct(activeCurrency.beerMisalignmentPct)})${activeCurrency.staticBeerFairValue != null ? ` · Static ${fmtSpot(activeCurrency.staticBeerFairValue)} (${fmtPct(activeCurrency.staticBeerMisalignmentPct)})` : ""} · STFV ${fmtSpot(activeCurrency.stfvFairValue)} (${fmtPct(activeCurrency.stfvMisalignmentPct)})`}
               option={historyOption}
-              height={365}
+              height={375}
             />
           </div>
 
@@ -616,14 +786,20 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
 
             {/* 4-Model Scorecard */}
             <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="rounded-lg border border-slate-700/80 bg-slate-800/65 p-2.5">
-                <div className="text-slate-400">BEER (1–3Y)</div>
+              <div className="rounded-lg border border-cyan-500/35 bg-slate-800/65 p-2.5">
+                <div className="text-cyan-200">TVP-BEER (Kalman)</div>
                 <div className="mt-0.5 font-mono text-sm font-bold text-white">
                   {fmtSpot(activeCurrency.beerFairValue)}{" "}
                   <span className={`text-xs ${misColorClass(activeCurrency.beerMisalignmentPct)}`}>
                     ({fmtPct(activeCurrency.beerMisalignmentPct)})
                   </span>
                 </div>
+                {activeCurrency.staticBeerFairValue != null && (
+                  <div className="mt-0.5 font-mono text-[10px] text-slate-300">
+                    Fixed Static: {fmtSpot(activeCurrency.staticBeerFairValue)} (
+                    {fmtPct(activeCurrency.staticBeerMisalignmentPct)})
+                  </div>
+                )}
               </div>
               <div className="rounded-lg border border-slate-700/80 bg-slate-800/65 p-2.5">
                 <div className="text-slate-400">STFV (Tactical)</div>
@@ -659,7 +835,7 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
               <div className="flex items-center justify-between text-[11px]">
                 <span className="flex items-center gap-1 font-semibold text-cyan-200">
                   <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-                  BEER Equilibrium Drivers (vs. Mean)
+                  TVP-BEER Equilibrium Drivers
                 </span>
                 <span className="font-mono text-slate-300">
                   R² {activeCurrency.beerDiagnostics.r2?.toFixed(2) ?? "—"}
@@ -667,17 +843,25 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
               </div>
               <div className="space-y-1.5 pt-1">
                 {Object.entries(activeCurrency.beerDriversPct)
+                  .filter((entry): entry is [string, number] => entry[1] !== undefined)
                   .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
                   .map(([k, val]) => {
                     const pos = val >= 0;
-                    const barPct = Math.min(100, Math.max(5, Math.round((Math.abs(val) / 15) * 100)));
+                    const barPct = Math.min(100, Math.max(5, Math.round((Math.abs(val) / 20) * 100)));
+                    const isDrift = k === "regimeDrift";
                     return (
                       <div key={k} className="space-y-0.5 text-[11px]">
                         <div className="flex justify-between gap-2">
-                          <span className="text-slate-200">{BEER_DRIVER_LABELS[k] ?? k}</span>
+                          <span className={isDrift ? "text-amber-200" : "text-slate-200"}>
+                            {BEER_DRIVER_LABELS[k] ?? k}
+                          </span>
                           <span
                             className={`font-mono font-semibold ${
-                              pos ? "text-emerald-300" : "text-rose-300"
+                              isDrift
+                                ? "text-amber-200"
+                                : pos
+                                  ? "text-emerald-300"
+                                  : "text-rose-300"
                             }`}
                           >
                             {fmtPct(val, 1)}
@@ -685,7 +869,9 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                         </div>
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
                           <div
-                            className={`h-full rounded-full ${pos ? "bg-emerald-400" : "bg-rose-400"}`}
+                            className={`h-full rounded-full ${
+                              isDrift ? "bg-amber-400" : pos ? "bg-emerald-400" : "bg-rose-400"
+                            }`}
                             style={{ width: `${barPct}%` }}
                           />
                         </div>
@@ -723,6 +909,49 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                 </div>
               </div>
             </div>
+
+            {/* Parameter Stability & Structural Break Diagnostics */}
+            {activeCurrency.stability && (
+              <div className="space-y-1.5 rounded-lg border border-slate-700/80 bg-slate-800/65 p-3 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 font-semibold text-slate-100">
+                    <Activity className="h-3.5 w-3.5 text-amber-400" />
+                    Parameter Stability (Sup-F)
+                  </span>
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${stabilityBadgeClass(activeCurrency.stability.regimeStatus)}`}
+                  >
+                    {activeCurrency.stability.regimeStatus}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-0.5 font-mono text-[11px] text-slate-300">
+                  <div>
+                    Break:{" "}
+                    <span className="text-white">{activeCurrency.stability.breakDate ?? "—"}</span>
+                  </div>
+                  <div>
+                    Level Shift:{" "}
+                    <span className={misColorClass(activeCurrency.stability.interceptShiftPct)}>
+                      {fmtPct(activeCurrency.stability.interceptShiftPct, 1)}
+                    </span>
+                  </div>
+                  <div>
+                    Sup-F:{" "}
+                    <span className="text-white">
+                      {activeCurrency.stability.supF !== null
+                        ? activeCurrency.stability.supF.toFixed(1)
+                        : "—"}
+                    </span>
+                  </div>
+                  <div>
+                    Static R²:{" "}
+                    <span className="text-slate-200">
+                      {activeCurrency.beerDiagnostics.staticR2?.toFixed(2) ?? "—"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* STFV 3M Tactical Drivers */}
             {activeCurrency.stfvDrivers3mPct && (
@@ -806,12 +1035,18 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                   Pair / Economy
                 </th>
                 <th className="px-2 py-2 text-right">Spot</th>
-                <th className="px-2 py-2 text-right text-cyan-200">BEER FV</th>
+                <th className="px-2 py-2 text-right text-cyan-200">TVP-BEER FV</th>
                 <th
                   onClick={() => toggleSort("beer")}
                   className="cursor-pointer px-2 py-2 text-right select-none hover:text-cyan-300"
                 >
-                  BEER % {sortCol === "beer" ? (sortAsc ? "▲" : "▼") : ""}
+                  TVP % {sortCol === "beer" ? (sortAsc ? "▲" : "▼") : ""}
+                </th>
+                <th
+                  onClick={() => toggleSort("static_beer")}
+                  className="cursor-pointer px-2 py-2 text-right select-none hover:text-cyan-300"
+                >
+                  Static % {sortCol === "static_beer" ? (sortAsc ? "▲" : "▼") : ""}
                 </th>
                 <th className="px-2 py-2 text-right">STFV FV</th>
                 <th
@@ -862,6 +1097,9 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                     </td>
                     <td className={`px-2 py-2 text-right ${misColorClass(c.beerMisalignmentPct)}`}>
                       {fmtPct(c.beerMisalignmentPct)}
+                    </td>
+                    <td className={`px-2 py-2 text-right ${misColorClass(c.staticBeerMisalignmentPct)}`}>
+                      {fmtPct(c.staticBeerMisalignmentPct)}
                     </td>
                     <td className="px-2 py-2 text-right text-slate-200">
                       {fmtSpot(c.stfvFairValue)}

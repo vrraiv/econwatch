@@ -450,9 +450,12 @@ export interface FxValuationEntry {
   signal: string;
   asOfDate: string;
   spot: number | null;
+  beerModel?: string;
   beerFairValue: number | null;
   beerMisalignmentPct: number;
   beerZscore: number;
+  staticBeerFairValue?: number | null;
+  staticBeerMisalignmentPct?: number | null;
   pppFairValue: number | null;
   pppMisalignmentPct: number;
   bsPppFairValue: number | null;
@@ -476,28 +479,51 @@ export interface FxValuationEntry {
     commodityTot: number;
     externalBalance: number;
     productivity: number;
+    regimeDrift?: number;
   };
   beerDiagnostics: {
     r2: number | null;
     ecmSpeed: number | null;
     halfLifeQuarters: number | null;
     nObs: number;
+    staticR2?: number | null;
+    staticEcmSpeed?: number | null;
     betas: {
       realRateDiff: number;
       commodityTot: number;
       externalBalance: number;
       productivity: number;
     };
+    staticBetas?: {
+      realRateDiff: number;
+      commodityTot: number;
+      externalBalance: number;
+      productivity: number;
+    };
+  };
+  stability?: {
+    supF: number | null;
+    breakDate: string | null;
+    interceptShiftPct: number | null;
+    regimeStatus: string;
   };
   commodityBasket: FxCommodityWeight[];
   history: {
     dates: string[];
     spot: (number | null)[];
     beerFv: (number | null)[];
+    staticBeerFv?: (number | null)[];
     pppFv: (number | null)[];
     beerUpper: (number | null)[];
     beerLower: (number | null)[];
     beerMisalignmentPct: (number | null)[];
+    staticBeerMisalignmentPct?: (number | null)[];
+    betas?: {
+      realRateDiff: (number | null)[];
+      commodityTot: (number | null)[];
+      externalBalance: (number | null)[];
+      productivity: (number | null)[];
+    };
   };
 }
 

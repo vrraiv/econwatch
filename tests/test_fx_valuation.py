@@ -8,8 +8,10 @@ import pandas as pd
 from econwatch.fx.valuation import (
     _fair_value_display,
     _fit_bounded_dols_beer,
+    _fit_kalman_tvp_beer,
     _fit_stfv_rolling,
     _pct_from_log,
+    _quandt_andrews_break_test,
     _spot_to_display,
 )
 
@@ -88,3 +90,55 @@ def test_stfv_rolling_regression_flags_tactical_stretch() -> None:
     assert res["misalignmentPct"] > 4.0
     assert res["zscore"] > 1.8
     assert res["r2"] > 0.5
+
+
+def test_kalman_tvp_beer_tracks_regime_shift_within_economic_bounds() -> None:
+    """Kalman OU-TVP BEER should adapt to a permanent level shift while enforcing positive bounded slopes."""
+    rng = np.random.default_rng(2026)
+    idx = pd.date_range("2000-01-31", "2026-11-30", freq="ME")
+    n = len(idx)
+
+    rr = np.cumsum(rng.normal(0, 0.25, n))
+    tot = np.cumsum(rng.normal(0, 0.03, n))
+    ca = np.cumsum(rng.normal(0, 0.25, n))
+    prod = np.linspace(0.0, 0.35, n)
+
+    # Inject a -20% permanent structural level break halfway through (like Abenomics/Brexit)
+    step = np.where(idx >= pd.Timestamp("2013-01-01"), -0.20, 0.0)
+    eps = np.zeros(n)
+    for t in range(1, n):
+        eps[t] = 0.85 * eps[t - 1] + rng.normal(0, 0.015)
+
+    y = 4.6 + step + 0.035 * (rr - rr.mean()) + 0.25 * (tot - tot.mean()) + 0.015 * (ca - ca.mean()) + 0.25 * (prod - prod.mean()) + eps
+    X = pd.DataFrame(
+        {"realRateDiff": rr, "commodityTot": tot, "externalBalance": ca, "productivity": prod},
+        index=idx,
+    )
+    priors = np.array([0.025, 0.22, 0.012, 0.25])
+    bounds = [(0.004, 0.060), (0.0, 0.65), (0.0, 0.035), (0.0, 0.65)]
+
+    fitted, betas_df, alpha_s, diag = _fit_kalman_tvp_beer(
+        pd.Series(y, index=idx),
+        X,
+        prior_beta=priors,
+        bounds=bounds,
+    )
+    assert len(fitted) == n
+    assert len(betas_df) == n
+    # Centering-invariant structural intercept drift (evaluated at full-sample mean X) should capture the -20% break
+    xm_init = X.iloc[:37].mean(axis=0).to_numpy(dtype=float)
+    xm_full = X.mean(axis=0).to_numpy(dtype=float)
+    alpha_init_at_mean = float(alpha_s.iloc[36]) + float((xm_full - xm_init) @ betas_df.iloc[36].to_numpy(dtype=float))
+    assert float(alpha_s.iloc[-1] - alpha_init_at_mean) < -0.08
+    # All time-varying slopes must respect economic bounds strictly
+    assert (betas_df["realRateDiff"] >= 0.004 - 1e-9).all() and (betas_df["realRateDiff"] <= 0.060 + 1e-9).all()
+    assert (betas_df["commodityTot"] >= -1e-9).all() and (betas_df["commodityTot"] <= 0.65 + 1e-9).all()
+    assert diag["r2"] is not None and diag["r2"] > 0.50
+
+    # Quandt-Andrews break test should detect the structural break right near 2013
+    stab = _quandt_andrews_break_test(pd.Series(y, index=idx), X, priors, bounds)
+    assert stab["supF"] is not None and stab["supF"] > 35.0
+    assert stab["breakDate"] is not None and stab["breakDate"][:4] in {"2012", "2013", "2014"}
+    assert stab["interceptShiftPct"] is not None and stab["interceptShiftPct"] < -8.0
+    assert stab["regimeStatus"] == "STRUCTURAL BREAK"
+
