@@ -461,7 +461,7 @@ export interface FxValuationEntry {
   beerModel?: string;
   beerFairValue: number | null;
   beerMisalignmentPct: number;
-  beerZscore: number;
+  beerZscore: number | null;
   staticBeerFairValue?: number | null;
   staticBeerMisalignmentPct?: number | null;
   pppFairValue: number | null;

@@ -915,6 +915,14 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                   </span>
                 </div>
                 <div>
+                  BEER Z-Score:{" "}
+                  <span className={activeCurrency.beerZscore !== null ? "text-white" : "text-slate-500"}>
+                    {activeCurrency.beerZscore !== null
+                      ? `${activeCurrency.beerZscore >= 0 ? "+" : ""}${activeCurrency.beerZscore.toFixed(2)}σ`
+                      : "— (Low Conf.)"}
+                  </span>
+                </div>
+                <div>
                   Rate Basis: <span className="text-white">{activeCurrency.rateBasis}</span>
                 </div>
                 <div>
@@ -932,6 +940,10 @@ export function FxValuationStudio({ shard }: FxValuationStudioProps) {
                       ? `${activeCurrency.beerDiagnostics.adfTstat.toFixed(2)}`
                       : "—"}
                   </span>
+                </div>
+                <div>
+                  Confidence:{" "}
+                  <span className="text-white">{activeCurrency.modelConfidence ?? "—"}</span>
                 </div>
               </div>
             </div>

@@ -285,6 +285,13 @@ def test_convex_stacking_weights_and_backtest_ensemble() -> None:
     assert np.isclose(q90 - 2.0, 1.2, atol=1e-4)
     assert np.isclose(2.0 - q10, 1.2, atol=1e-4)
 
+    # Verify one-sided boom residuals (e.g. TWN AI surge where all OOS resids > 0) fall back to symmetric
+    # split conformal so the lower wing NEVER collapses onto point_forecast!
+    resids_boom = np.array([1.2, 2.5, 3.1, 4.0, 5.2, 6.4, 7.1, 8.5, 9.2])
+    bq10, bq25, bq50, bq75, bq90, b_conf = _split_conformal_quantiles(10.0, resids_boom, se_fallback=1.0)
+    assert b_conf is True
+    assert bq10 < bq25 < bq50 < bq75 < bq90
+
     assert any(m.model_id == "ENSEMBLE_STACKED" for m in metrics)
 
 

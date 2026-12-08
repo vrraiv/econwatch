@@ -245,6 +245,28 @@ def test_kalman_and_dols_random_walk_null_reports_no_halflife() -> None:
     assert tvp_hl_hits / n_draws <= 0.10, f"TVP reported spurious half-life in {tvp_hl_hits}/{n_draws} RW draws"
     assert dols_hl_hits / n_draws <= 0.10, f"DOLS reported spurious half-life in {dols_hl_hits}/{n_draws} RW draws"
 
+    # Power check: monthly ADF(BIC) on truly cointegrated series (rho=0.95) must clear >=40% of draws (vs 0% on quarterly ADF)
+    coint_hits = 0
+    for s in range(25):
+        rg = np.random.default_rng(700 + s)
+        Xs = pd.DataFrame(
+            {
+                "realRateDiff": np.cumsum(rg.normal(0, 0.2, 312)),
+                "commodityTot": np.cumsum(rg.normal(0, 0.03, 312)),
+                "externalBalance": np.cumsum(rg.normal(0, 0.2, 312)),
+                "productivity": np.linspace(0.0, 0.25, 312) + np.cumsum(rg.normal(0, 0.008, 312)),
+            },
+            index=idx,
+        )
+        e95 = np.zeros(312)
+        for t in range(1, 312):
+            e95[t] = 0.95 * e95[t - 1] + rg.normal(0, 0.02)
+        q95 = pd.Series(4.5 + (Xs - Xs.iloc[0]).to_numpy(dtype=float) @ priors + e95, index=idx)
+        _, _, _, _, _, _, diag95 = _fit_kalman_tvp_beer(q95, Xs, priors, bounds)
+        if diag95["isCointegrated"] and diag95["halfLifeQuarters"] is not None:
+            coint_hits += 1
+    assert coint_hits / 25 >= 0.40, f"Monthly ADF power on rho=0.95 too low: {coint_hits}/25"
+
 
 def test_sieve_bootstrap_sup_f_null_size_and_break_power() -> None:
     """Bias-corrected AR(1) sieve-bootstrap sup-F must hold <=10% null size at rho=0.95 and detect a real -25% break."""
@@ -451,3 +473,5 @@ def test_payload_fixture_bad_tick_cpi_gap_dead_yield_short_regressor_and_signal_
     )
     assert rw_payload is not None
     assert rw_payload["signal"] not in {"DEEP VALUE", "STRETCHED RICH", "UNDERVALUED", "OVERVALUED"}
+    if rw_payload["modelConfidence"] == "LOW":
+        assert rw_payload["beerZscore"] is None

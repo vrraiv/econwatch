@@ -231,16 +231,21 @@ def _split_conformal_quantiles(
         lvl_25 = max(0.0, min(1.0, math.floor((n + 1) * 0.25) / n))
         lvl_75 = max(0.0, min(1.0, math.ceil((n + 1) * 0.75) / n))
         lvl_90 = max(0.0, min(1.0, math.ceil((n + 1) * 0.90) / n))
-        q10 = pt_forecast + float(np.quantile(r, lvl_10, method="lower"))
-        q25 = pt_forecast + float(np.quantile(r, lvl_25, method="lower"))
-        q75 = pt_forecast + float(np.quantile(r, lvl_75, method="higher"))
-        q90 = pt_forecast + float(np.quantile(r, lvl_90, method="higher"))
-        # Guarantee monotonic ordering around point_forecast
-        q10 = min(q10, q25, pt_forecast)
-        q25 = min(q25, pt_forecast)
-        q75 = max(q75, pt_forecast)
-        q90 = max(q90, q75, pt_forecast)
-        return (round(q10, 4), round(q25, 4), round(pt_forecast, 4), round(q75, 4), round(q90, 4), True)
+        r10 = float(np.quantile(r, lvl_10, method="lower"))
+        r25 = float(np.quantile(r, lvl_25, method="lower"))
+        r75 = float(np.quantile(r, lvl_75, method="higher"))
+        r90 = float(np.quantile(r, lvl_90, method="higher"))
+        # If OOS residuals are strictly one-sided (e.g. a boom regime where r10 >= 0 or r90 <= 0),
+        # asymmetric quantiles would collapse one wing of the fan chart onto pt_forecast; fall back
+        # to symmetric split conformal which preserves >=80%/50% finite-sample coverage coherently.
+        if r10 < 0.0 and r25 < 0.0 and r75 > 0.0 and r90 > 0.0:
+            q10 = pt_forecast + r10
+            q25 = pt_forecast + r25
+            q75 = pt_forecast + r75
+            q90 = pt_forecast + r90
+            q10 = min(q10, q25, pt_forecast)
+            q90 = max(q90, q75, pt_forecast)
+            return (round(q10, 4), round(q25, 4), round(pt_forecast, 4), round(q75, 4), round(q90, 4), True)
 
     # 5 <= n < 8: exact finite-sample symmetric split conformal (no coverage-breaking parametric blend!)
     abs_r = np.abs(r)
