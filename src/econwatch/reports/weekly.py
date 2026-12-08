@@ -68,10 +68,25 @@ PRIORITY_INDICATORS: dict[str, int] = {
 }
 
 
-def default_week_id(as_of: date | None = None) -> str:
+def is_late_week_edition(as_of: date | None = None, *, edition: str = "auto") -> bool:
+    """Return True when generating the Thursday late-week update (`<YYYY-Www>-Thu`)."""
+    ed = edition.strip().lower()
+    if ed in {"thu", "thursday", "late"}:
+        return True
+    if ed in {"mon", "monday", "weekly"}:
+        return False
+    if ed != "auto":
+        raise ValueError(f"Unsupported edition '{edition}'. Expected 'auto', 'mon', or 'thu'.")
+    d = as_of or date.today()
+    # ISO weekday: 1=Mon..3=Wed -> Monday edition; 4=Thu..6=Sat -> Thursday late-week update; 7=Sun -> weekly
+    return d.isoweekday() in {4, 5, 6}
+
+
+def default_week_id(as_of: date | None = None, *, edition: str = "auto") -> str:
     d = as_of or date.today()
     iso = d.isocalendar()
-    return f"{iso.year}-W{iso.week:02d}"
+    base = f"{iso.year}-W{iso.week:02d}"
+    return f"{base}-Thu" if is_late_week_edition(d, edition=edition) else base
 
 
 def _classify_direction(
@@ -87,18 +102,24 @@ def _classify_direction(
 def generate_weekly_report(
     settings: Settings | None = None,
     *,
-    days: int = 7,
+    days: int | None = None,
+    edition: str = "auto",
     week_id: str | None = None,
     as_of: date | None = None,
     preserve_existing_news: bool = True,
 ) -> dict[str, Any]:
-    """Build and persist `reports/weekly/<YYYY-Www>.json` from DuckDB warehouse data."""
+    """Build and persist `reports/weekly/<YYYY-Www[-Thu]>.json` from DuckDB warehouse data."""
     cfg = settings or get_settings()
     today_dt = as_of or date.today()
-    wid = week_id or default_week_id(today_dt)
-    cutoff_dt = today_dt - timedelta(days=max(days, 1))
+    wid = week_id or default_week_id(today_dt, edition=edition)
+    is_thu = wid.lower().endswith("-thu") or (
+        week_id is None and is_late_week_edition(today_dt, edition=edition)
+    )
+    req_days = days if days is not None else (4 if is_thu else 7)
+    fallback_days = max(req_days * 2, 7) if req_days <= 4 else max(req_days * 2, 14)
+    cutoff_dt = today_dt - timedelta(days=max(req_days, 1))
     # Fallback wider window for release highlights if quiet weekend/holiday stretch
-    wide_cutoff_dt = today_dt - timedelta(days=max(days * 2, 14))
+    wide_cutoff_dt = today_dt - timedelta(days=fallback_days)
 
     reports_dir = cfg.repo_root / "reports" / "weekly"
     reports_dir.mkdir(parents=True, exist_ok=True)
@@ -240,7 +261,7 @@ def generate_weekly_report(
             strict_releases.append(item)
 
     chosen_releases = strict_releases if len(strict_releases) >= 12 else wide_releases
-    effective_days = days if len(strict_releases) >= 12 else max(days * 2, 14)
+    effective_days = req_days if len(strict_releases) >= 12 else fallback_days
 
     improving_count = sum(1 for r in chosen_releases if r["direction"] == "improving")
     declining_count = sum(1 for r in chosen_releases if r["direction"] == "declining")

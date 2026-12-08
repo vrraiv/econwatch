@@ -937,11 +937,20 @@ def compile_static_shards(
     weekly_dir = cfg.repo_root / "reports" / "weekly"
     weekly_reports: list[dict[str, Any]] = []
     if weekly_dir.exists():
-        for rpath in sorted(weekly_dir.glob("*.json"), reverse=True):
+        for rpath in sorted(weekly_dir.glob("*.json")):
             try:
                 weekly_reports.append(json.loads(rpath.read_text(encoding="utf-8")))
             except Exception:
                 continue
+    # Sort newest edition first; avoids ASCII '.json' > '-Thu.json' ordering bug on same-week editions
+    weekly_reports.sort(
+        key=lambda r: (
+            str(r.get("asOfDate", "")),
+            str(r.get("generatedAt", "")),
+            str(r.get("weekId", "")),
+        ),
+        reverse=True,
+    )
     bytes_written += _write_json(
         target_dir / "reports" / "weekly_index.json",
         {

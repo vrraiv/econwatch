@@ -342,19 +342,33 @@ def fx_run_cmd() -> None:
 
 @report_app.command("weekly")
 def report_weekly_cmd(
-    days: int = typer.Option(7, "--days", help="Lookback window in days for release highlights"),
-    week_id: str | None = typer.Option(None, "--week-id", help="Optional ISO week override (e.g. 2026-W50)"),
+    days: int | None = typer.Option(
+        None,
+        "--days",
+        help="Lookback window in days for release highlights (defaults to 4 for Thu update, 7 for Mon weekly)",
+    ),
+    edition: str = typer.Option(
+        "auto",
+        "--edition",
+        help="Edition cadence: 'auto' (Thu-Sat -> YYYY-Www-Thu/4d, else YYYY-Www/7d), 'mon', or 'thu'",
+    ),
+    week_id: str | None = typer.Option(
+        None,
+        "--week-id",
+        help="Optional explicit edition ID override (e.g. 2026-W50 or 2026-W50-Thu)",
+    ),
 ) -> None:
-    """Generate version-controlled weekly refresh & forecast-move report in `reports/weekly/`."""
+    """Generate version-controlled Monday weekly or Thursday late-week report in `reports/weekly/`."""
     cfg = get_settings()
-    res = generate_weekly_report(cfg, days=days, week_id=week_id)
+    res = generate_weekly_report(cfg, days=days, edition=edition, week_id=week_id)
     rep = res["report"]
     st = rep["stats"]
     console.print(
         f"[bold green]Weekly report generated[/bold green] -> {res['path']}\n"
-        f"  Week: [cyan]{rep['weekId']}[/cyan] | Releases: [cyan]{st['releasesCaptured']}[/cyan] "
+        f"  Edition: [cyan]{rep['weekId']}[/cyan] ({rep['windowDays']}d window) | "
+        f"Releases: [cyan]{st['releasesCaptured']}[/cyan] "
         f"([green]+{st['improvingCount']}[/green] / [red]-{st['decliningCount']}[/red]) | "
-        f"G10 45D Revisions: [green]{st['g10UpgradedCount']} up[/green] / [red]{st['g10DowngradedCount']} down[/red]\n"
+        f"45D Revisions: [green]{st['g10UpgradedCount']} up[/green] / [red]{st['g10DowngradedCount']} down[/red]\n"
         f"  {rep['headlineSummary']}"
     )
 

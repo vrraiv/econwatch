@@ -258,3 +258,81 @@ def test_stl_seasonal_adjustment_and_backwards_splicing() -> None:
     # Preserves 10% growth from Dec -> Jan (110 -> 121 => 90.9091 -> 100.0)
     assert abs(spliced[date(2021, 12, 31)] / spliced[date(2021, 11, 30)] - 1.10) < 1e-4
     assert abs(spliced[date(2022, 1, 31)] / spliced[date(2021, 12, 31)] - 1.10) < 1e-4
+
+
+def test_twice_weekly_report_editions_and_index_sorting(tmp_path: Path) -> None:
+    """Monday (`YYYY-Www`, 7d) and Thursday (`YYYY-Www-Thu`, 4d) coexist and sort newest-first in `weekly_index.json`."""
+    from econwatch.reports.weekly import default_week_id, generate_weekly_report
+
+    real_repo = Path(__file__).resolve().parents[1]
+    cfg = Settings(
+        repo_root=tmp_path / "repo",
+        config_dir=real_repo / "config",
+        data_dir=tmp_path / "data",
+        web_data_dir=tmp_path / "web_data",
+    )
+
+    # Weekday auto-detection: Mon Dec 7 -> 2026-W50; Thu Dec 10 -> 2026-W50-Thu; Mon Dec 14 -> 2026-W51
+    assert default_week_id(date(2026, 12, 7)) == "2026-W50"
+    assert default_week_id(date(2026, 12, 8)) == "2026-W50"
+    assert default_week_id(date(2026, 12, 10)) == "2026-W50-Thu"
+    assert default_week_id(date(2026, 12, 11)) == "2026-W50-Thu"
+    assert default_week_id(date(2026, 12, 14)) == "2026-W51"
+    assert default_week_id(date(2026, 12, 7), edition="thu") == "2026-W50-Thu"
+    assert default_week_id(date(2026, 12, 10), edition="mon") == "2026-W50"
+
+    bundle = sync_registry_to_duckdb(cfg)
+    row_map = {r.series_uid: r for r in bundle.rows}
+
+    # Seed 15 Rank-1 monthly CPI series with vintage_date on Wed Dec 9 so Thursday's 4d window (>=12 prints) stays 4d
+    rank1_cpi = [
+        r for r in bundle.rows if r.indicator_code == "CPI_HEADLINE" and r.priority_rank == 1
+    ][:15]
+    seeded_obs: list[RawObservation] = []
+    for r in rank1_cpi:
+        seeded_obs.extend(_make_monthly_history(r.series_uid, r.canonical_id, n_months=24, base=110.0))
+
+    with connect_warehouse(cfg, read_only=False) as conn:
+        ingest_raw_observations(
+            conn, row_map, seeded_obs, run_id="run-mon", ingestion_date=date(2025, 1, 7)
+        )
+
+    # 1. Generate Monday edition (2025-W02 on Mon 2025-01-06) and attach Monday newsScan
+    mon_res = generate_weekly_report(cfg, as_of=date(2025, 1, 6))
+    assert mon_res["report"]["weekId"] == "2025-W02"
+    assert mon_res["report"]["windowDays"] == 7
+    mon_path = Path(mon_res["path"])
+    mon_json = json.loads(mon_path.read_text("utf-8"))
+    mon_json["newsScan"] = [
+        {
+            "headline": "Monday macro scan",
+            "region": "Global",
+            "source": "Test",
+            "publishedDate": "2025-01-06",
+            "url": "https://example.com/mon",
+            "takeaway": "Opening-week baseline.",
+            "tags": ["macro"],
+        }
+    ]
+    mon_path.write_text(json.dumps(mon_json, indent=2), encoding="utf-8")
+
+    # 2. Generate Thursday late-week update (Thu 2025-01-09 -> 2025-W02-Thu, strict 4d window)
+    thu_res = generate_weekly_report(cfg, as_of=date(2025, 1, 9))
+    assert thu_res["report"]["weekId"] == "2025-W02-Thu"
+    assert thu_res["report"]["windowDays"] == 4
+    # Thursday creates a distinct file and does not overwrite Monday's file or copy Monday's newsScan
+    assert thu_res["report"]["newsScan"] == []
+    assert json.loads(mon_path.read_text("utf-8"))["newsScan"][0]["headline"] == "Monday macro scan"
+
+    # 3. Generate following Monday edition (Mon 2025-01-13 -> 2025-W03)
+    next_mon_res = generate_weekly_report(cfg, as_of=date(2025, 1, 13))
+    assert next_mon_res["report"]["weekId"] == "2025-W03"
+
+    # 4. Compile shards and verify weekly_index.json sorts 2025-W03, then 2025-W02-Thu, then 2025-W02
+    compile_static_shards(cfg)
+    idx_payload = json.loads((cfg.web_data_dir / "reports" / "weekly_index.json").read_text("utf-8"))
+    assert [r["weekId"] for r in idx_payload["reports"]] == [
+        "2025-W03",
+        "2025-W02-Thu",
+        "2025-W02",
+    ]

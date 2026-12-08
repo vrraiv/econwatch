@@ -126,11 +126,11 @@ All 5 model classes operate on **native quarterly log-growth (`GDP_QOQ_LOG` / `G
 
 ---
 
-## Weekly Tracking & Automated PR Workflow
+## Twice-Weekly Tracking & Automated PR Workflow
 
-- Weekly briefings are stored as version-controlled JSON snapshots in [reports/weekly/](reports/weekly/) (e.g. [reports/weekly/2026-W50.json](reports/weekly/2026-W50.json)) and compiled by `econwatch publish` into `/data/v1/reports/weekly_index.json`.
-- Running `uv run econwatch report weekly --days 7` refreshes quantitative release highlights and G10 45-day Banbura–Modugno forecast revisions while preserving any curated `newsScan` items already attached to that week's file.
-- An Antigravity scheduled automation (**`EconWatch Weekly Macro Refresh & PR`**, Mondays at **7:00 AM `America/New_York`**) is configured to pull `main`, branch `weekly/<YYYY-Www>`, refresh warehouse data + G10 forecasts + weekly report + macro/PMI news scan, verify `pytest` and `npm run build`, publish refreshed shards straight to Cloudflare R2 (`uv run econwatch publish --r2`) so `https://econwatch.vikramrai.com` updates automatically, and open a GitHub PR for `reports/weekly/<YYYY-Www>.json`.
+- Briefings are stored as version-controlled JSON snapshots in [reports/weekly/](reports/weekly/) — Monday full-week editions (`<YYYY-Www>.json`, 7-day lookback) alongside Thursday late-week updates (`<YYYY-Www>-Thu.json`, 4-day lookback since Monday) — and compiled newest-first by `econwatch publish` into `/data/v1/reports/weekly_index.json`.
+- Running `uv run econwatch report weekly` auto-selects the Monday (`--edition mon --days 7`) or Thursday (`--edition thu --days 4`) edition based on the run weekday, refreshing quantitative release highlights and 23-economy (`CORE`) 45-day Banbura–Modugno forecast revisions while preserving any curated `newsScan` items already attached to that edition's file.
+- An Antigravity scheduled automation (**`EconWatch Weekly Macro Refresh & PR`**, Mondays and Thursdays at **7:00 AM `America/New_York`**) pulls `main`, branches `weekly/<YYYY-Www>` (Monday) or `weekly/<YYYY-Www>-thu` (Thursday), refreshes warehouse data + all 23 `CORE` economy forecasts + FX valuations + edition briefing + macro/PMI news scan, verifies `pytest` and `npm run build`, publishes refreshed shards straight to Cloudflare R2 (`uv run econwatch publish --r2`) so `https://econwatch.vikramrai.com` updates automatically, and opens a GitHub PR for `reports/weekly/<EDITION_ID>.json`.
 
 ---
 
@@ -166,15 +166,16 @@ uv run econwatch curves ingest
 # Run staleness/outlier hygiene audit & refresh release stream
 uv run econwatch quality check --tier ALL
 
-# Re-run G10 multi-model forecasts + backtest + 45D Shapley attribution (~10-15 min full G10, ~90s single country)
-uv run econwatch forecast run --tier G10
+# Re-run CORE (23-economy G10 + Wave 2) multi-model forecasts + backtest + 45D Shapley attribution
+uv run econwatch forecast run --tier CORE
 uv run econwatch forecast run --country USA
 
 # Re-run FX Fair Value suite (BEER, BS-PPP, STFV, BIS REER & Commodity ToT)
 uv run econwatch fx run
 
-# Generate or update the current ISO week's briefing in reports/weekly/
-uv run econwatch report weekly --days 7
+# Generate Monday weekly (`YYYY-Www`, 7d) or Thursday late-week (`YYYY-Www-Thu`, 4d) briefing in reports/weekly/
+uv run econwatch report weekly --edition mon --days 7
+uv run econwatch report weekly --edition thu --days 4
 
 # Compile static JSON shards locally (for `npm run dev`), or also push live to Cloudflare R2 (`econwatch-data`)
 uv run econwatch publish

@@ -76,6 +76,11 @@ export function WeeklyTracking({
                 <CalendarDays className="h-3.5 w-3.5 shrink-0" />
                 {activeReport.weekId}
               </span>
+              {activeReport.weekId.toLowerCase().endsWith("-thu") && (
+                <span className="rounded-md border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 font-mono text-[11px] font-medium text-indigo-200">
+                  Late-Week Update
+                </span>
+              )}
               <span className="font-mono text-[11px] text-slate-400">
                 As of {activeReport.asOfDate} · {activeReport.windowDays}d window
               </span>
@@ -123,7 +128,7 @@ export function WeeklyTracking({
             </div>
             <div className="min-w-0">
               <div className="truncate text-[11px] font-medium text-slate-400">
-                Pulse Breadth (7D)
+                Pulse Breadth ({activeReport.windowDays}D)
               </div>
               <div className="mt-0.5 flex items-baseline gap-1.5 font-mono text-base font-bold sm:text-lg">
                 <span className="text-emerald-300">+{activeReport.stats.improvingCount}</span>
