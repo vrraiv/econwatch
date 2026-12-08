@@ -28,14 +28,15 @@ Local-first, **$0-data-cost Global Macro & Financial Forecasting Warehouse** and
   │  2. Silver DuckDB   (data/warehouse/)      Registry, vintages, hygiene,    │
   │                                            NSS curves, forecasts, backtests│
   │  3. Weekly Reports  (reports/weekly/*.json) Version-controlled briefings   │
-  │  4. Static Compiler (econwatch publish)    Shards -> web/public/data/v1/   │
-  └───────────────────────────────────┬────────────────────────────────────────┘
-                                      │
-                                      ▼
+  │  4. Static Compiler (econwatch publish --r2) Local cache + R2 sync         │
+  └──────────────────────────┬─────────────────────────────┬───────────────────┘
+                             │ UI (Git / Wrangler)         │ /data/v1/*.json (R2)
+                             ▼                             ▼
   ┌────────────────────────────────────────────────────────────────────────────┐
-  │  CLOUDFLARE WORKERS STATIC ASSETS (https://econwatch.vikramrai.com)        │
-  │  Vite + React 19 + TypeScript + Tailwind v4 + ECharts + TanStack Table     │
-  │  Zero backend runtime, zero browser calls to upstream macro APIs           │
+  │  CLOUDFLARE WORKERS + R2 (`https://econwatch.vikramrai.com`)               │
+  │  - Static Assets (`web/dist/`): Vite + React 19 + ECharts + Tailwind v4    │
+  │  - Worker Entrypoint (`web/worker.ts`): streams `/data/*` from R2 bucket   │
+  │    `econwatch-data` with ETag/304 & Cache-Control; decouples data from UI  │
   └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -127,7 +128,7 @@ All 5 model classes operate on **native quarterly log-growth (`GDP_QOQ_LOG` / `G
 
 - Weekly briefings are stored as version-controlled JSON snapshots in [reports/weekly/](reports/weekly/) (e.g. [reports/weekly/2026-W50.json](reports/weekly/2026-W50.json)) and compiled by `econwatch publish` into `/data/v1/reports/weekly_index.json`.
 - Running `uv run econwatch report weekly --days 7` refreshes quantitative release highlights and G10 45-day Banbura–Modugno forecast revisions while preserving any curated `newsScan` items already attached to that week's file.
-- An Antigravity scheduled automation (**`EconWatch Weekly Macro Refresh & PR`**, Mondays at **7:00 AM `America/New_York`**) is configured to pull `main`, branch `weekly/<YYYY-Www>`, refresh warehouse data + G10 forecasts + weekly report + macro/PMI news scan, run `publish`, `pytest`, and `npm run build`, and open a GitHub PR for human review.
+- An Antigravity scheduled automation (**`EconWatch Weekly Macro Refresh & PR`**, Mondays at **7:00 AM `America/New_York`**) is configured to pull `main`, branch `weekly/<YYYY-Www>`, refresh warehouse data + G10 forecasts + weekly report + macro/PMI news scan, verify `pytest` and `npm run build`, publish refreshed shards straight to Cloudflare R2 (`uv run econwatch publish --r2`) so `https://econwatch.vikramrai.com` updates automatically, and open a GitHub PR for `reports/weekly/<YYYY-Www>.json`.
 
 ---
 
@@ -170,19 +171,18 @@ uv run econwatch forecast run --country USA
 # Generate or update the current ISO week's briefing in reports/weekly/
 uv run econwatch report weekly --days 7
 
-# Compile static JSON shards -> web/public/data/v1/
+# Compile static JSON shards locally (for `npm run dev`), or also push live to Cloudflare R2 (`econwatch-data`)
 uv run econwatch publish
+uv run econwatch publish --r2
 
 # Run unit & pipeline tests (isolated from live web/public/data/v1/)
 uv run pytest -v
 
-# Local preview
+# Local preview (serves local web/public/data/v1/)
 npm --prefix web run dev
 
-# Production build & live deploy to https://econwatch.vikramrai.com
-cd web
-npm run build
-npx wrangler deploy
+# Deploy UI + Worker manually (or push to `main` for Cloudflare Workers Git auto-deploy)
+npm run deploy
 ```
 
 ### 3. Ongoing Maintenance & Extension Recipes

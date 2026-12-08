@@ -3,8 +3,8 @@
   "private": true,
   "scripts": {
     "dev": "npm --prefix web run dev",
-    "build": "npm --prefix web run build",
+    "build": "npm --prefix web ci && npm --prefix web run build",
     "preview": "npm --prefix web run preview",
-    "deploy": "npm --prefix web run deploy"
+    "deploy": "npm run build && npm --prefix web exec -- wrangler deploy -c wrangler.jsonc"
   }
 }

@@ -15,6 +15,7 @@ from econwatch.forecasting.runner import run_forecast_pipeline
 from econwatch.markets.curve_pipeline import run_yield_curve_ingestion
 from econwatch.pipeline import run_ingestion_pipeline
 from econwatch.publish.compiler import compile_static_shards
+from econwatch.publish.r2_sync import sync_shards_to_r2
 from econwatch.quality.checks import run_staleness_audit
 from econwatch.quality.transforms import refresh_release_events
 from econwatch.registry import sync_registry_to_duckdb
@@ -315,8 +316,19 @@ def report_weekly_cmd(
 
 
 @app.command("publish")
-def publish_cmd() -> None:
-    """Compile static JSON shards into `web/public/data/v1/` for Cloudflare Workers Static Assets."""
+def publish_cmd(
+    r2: bool = typer.Option(
+        False,
+        "--r2/--no-r2",
+        help="Also upload compiled JSON shards to Cloudflare R2 (`econwatch-data`) for live edge delivery.",
+    ),
+    r2_bucket: str = typer.Option(
+        "econwatch-data",
+        "--r2-bucket",
+        help="Cloudflare R2 bucket name when `--r2` is enabled.",
+    ),
+) -> None:
+    """Compile static JSON shards into `web/public/data/v1/` (and optionally sync to Cloudflare R2)."""
     cfg = get_settings()
     res = compile_static_shards(cfg)
     mf = res["manifest"]
@@ -327,6 +339,20 @@ def publish_cmd() -> None:
         f"Active Economies: [cyan]{mf['activeEconomiesCount']}[/cyan] | "
         f"Active Series: [cyan]{mf['activeCanonicalSeriesCount']}[/cyan]"
     )
+    if r2:
+        r2_res = sync_shards_to_r2(
+            cfg.web_data_dir,
+            repo_root=cfg.repo_root,
+            bucket_name=r2_bucket,
+            prefix="v1",
+        )
+        r2_mb = r2_res["bytes_uploaded"] / (1024 * 1024)
+        console.print(
+            f"[bold green]Synced shards to Cloudflare R2[/bold green] -> "
+            f"r2://{r2_res['bucket']}/{r2_res['prefix']}/\n"
+            f"  Objects Uploaded: [cyan]{r2_res['files_uploaded']}[/cyan] ({r2_mb:.2f} MB) in "
+            f"[cyan]{r2_res['elapsed_seconds']}s[/cyan]"
+        )
 
 
 if __name__ == "__main__":
