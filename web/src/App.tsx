@@ -1,35 +1,37 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  createColumnHelper,
-  flexRender,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getSortedRowModel,
-  type SortingState,
-  useReactTable,
-} from "@tanstack/react-table";
-import {
-  Activity,
-  AlertTriangle,
-  Calendar,
-  CalendarClock,
-  Download,
-  Globe,
-  Layers,
-  LineChart,
-  Newspaper,
-  Scale,
-  ShieldCheck,
-  Sparkles,
-  TrendingUp,
-} from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ArrowUpRight, Download, ExternalLink } from "lucide-react";
 import { api } from "./api";
+import { AppHeader, type WorkspaceTab } from "./components/AppHeader";
 import { ChangeHeatmap } from "./components/ChangeHeatmap";
 import { ForecastStudio } from "./components/ForecastStudio";
 import { FxValuationStudio } from "./components/FxValuationStudio";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
 import { WeeklyTracking } from "./components/WeeklyTracking";
 import { YieldCurveChart, type CurveLineSpec } from "./components/YieldCurveChart";
+import { Card, CardBleed, CardSection } from "./components/ui/Card";
+import { useRevealDetail } from "./components/ui/DetailSheet";
+import {
+  MobileIndicatorPicker,
+  MultiEconomyPicker,
+  SingleEconomyPicker,
+} from "./components/ui/EconomyPicker";
+import { Segmented } from "./components/ui/Segmented";
+import {
+  InlineDetailRow,
+  LensSwitcherBar,
+  MobileSortSelect,
+  type TableLensOption,
+  useResponsiveLens,
+} from "./components/ui/TablePrimitives";
+import { TierRegionFilter } from "./components/ui/TierRegionFilter";
+import {
+  compactNumber,
+  compactPeriod,
+  filterCountries,
+  shortThemeLabel,
+  type RegionFilter,
+  type TierFilter,
+} from "./components/ui/constants";
 import type {
   Catalog,
   ChangeTrackerShard,
@@ -37,6 +39,7 @@ import type {
   ForecastsShard,
   FxValuationShard,
   HeatmapCell,
+  IndicatorMeta,
   Manifest,
   QualityHealthShard,
   ReleaseEvent,
@@ -46,19 +49,16 @@ import type {
   YieldCurveEntry,
 } from "./types";
 
-type WorkspaceTab =
-  | "heatmap"
-  | "weekly"
-  | "changes"
-  | "economy"
-  | "theme"
-  | "yield_curves"
-  | "fx"
-  | "forecasts"
-  | "releases"
-  | "health";
 type ChartTransformMode = "default" | "yoy" | "seq" | "level";
 type RangeWindow = "3Y" | "5Y" | "10Y" | "MAX";
+type YieldTableLens = "tenors" | "spreads" | "nss" | "all";
+type ReleaseSortId =
+  | "releaseDate"
+  | "countryIso"
+  | "indicatorName"
+  | "actualValue"
+  | "revisionDelta"
+  | "nextExpectedReleaseDate";
 
 const HEADLINE_MATRIX_CODES = [
   "GDP_REAL",
@@ -75,6 +75,29 @@ const HEADLINE_MATRIX_CODES = [
   "EQUITY_INDEX",
 ];
 
+const HEADLINE_LENS_META: readonly { label: string; shortLabel: string; codes: string[] }[] = [
+  {
+    label: "Activity & Demand",
+    shortLabel: "Activity",
+    codes: ["GDP_REAL", "IND_PROD", "RETAIL_SALES"],
+  },
+  {
+    label: "Prices & Labor",
+    shortLabel: "Inflation",
+    codes: ["CPI_HEADLINE", "CPI_CORE", "UNEMPLOYMENT_RATE"],
+  },
+  {
+    label: "Rates & Surveys",
+    shortLabel: "Rates/CLI",
+    codes: ["OECD_CLI", "POLICY_RATE", "YIELD_10Y"],
+  },
+  {
+    label: "Assets & External",
+    shortLabel: "Assets/CA",
+    codes: ["PROPERTY_PRICES", "CURRENT_ACCOUNT_GDP", "EQUITY_INDEX"],
+  },
+];
+
 const GDP_BREAKDOWN_CODES = [
   "GDP_REAL",
   "GDP_CONSUMPTION_REAL",
@@ -88,8 +111,28 @@ const GDP_BREAKDOWN_CODES = [
   "GDP_IMPORTS_REAL",
 ];
 
-type TierFilter = "ALL" | "G10" | "G20" | "OECD" | "EM";
-type RegionFilter = "ALL" | "Americas" | "Europe" | "Asia-Pacific" | "EMEA";
+const GDP_LENS_META: readonly { label: string; shortLabel: string; codes: string[] }[] = [
+  {
+    label: "GDP, Cons. & Govt",
+    shortLabel: "Core/Cons",
+    codes: ["GDP_REAL", "GDP_CONSUMPTION_REAL", "GDP_GOVT_REAL"],
+  },
+  {
+    label: "Fixed Investment",
+    shortLabel: "Fixed Inv",
+    codes: ["GDP_GFCF_REAL", "GDP_INV_RESIDENTIAL_REAL", "GDP_INV_NONRES_REAL"],
+  },
+  {
+    label: "Cap. Form. & Inv.",
+    shortLabel: "Inventories",
+    codes: ["GDP_GROSS_CAP_FORM_REAL", "GDP_INVENTORIES_REAL"],
+  },
+  {
+    label: "Exports & Imports",
+    shortLabel: "Trade",
+    codes: ["GDP_EXPORTS_REAL", "GDP_IMPORTS_REAL"],
+  },
+];
 
 const THEME_BASKETS: Record<string, { label: string; isos: string[] }> = {
   g7: { label: "G7 + EA20", isos: ["USA", "EA20", "DEU", "GBR", "JPN", "CAN", "FRA", "ITA"] },
@@ -98,6 +141,28 @@ const THEME_BASKETS: Record<string, { label: string; isos: string[] }> = {
   europe: { label: "Europe", isos: ["EA20", "DEU", "FRA", "ITA", "ESP", "NLD", "GBR", "POL", "SWE"] },
   latam: { label: "LatAm", isos: ["BRA", "MEX", "CHL", "COL", "PER", "ARG"] },
 };
+
+const YIELD_LENSES: readonly TableLensOption<YieldTableLens>[] = [
+  { id: "tenors", label: "Tenor Yields (2Y–30Y)", shortLabel: "Tenors" },
+  { id: "spreads", label: "Spreads & Carry", shortLabel: "Spreads" },
+  { id: "nss", label: "NSS Fit & Source", shortLabel: "NSS/Src" },
+];
+
+const RELEASE_SORT_OPTIONS: readonly { id: ReleaseSortId; label: string }[] = [
+  { id: "releaseDate", label: "Release Date" },
+  { id: "countryIso", label: "Economy (ISO)" },
+  { id: "indicatorName", label: "Indicator" },
+  { id: "actualValue", label: "Actual Print" },
+  { id: "revisionDelta", label: "Vintage Rev Δ" },
+  { id: "nextExpectedReleaseDate", label: "Next Expected" },
+];
+
+const RANGE_OPTIONS = [
+  { value: "3Y", label: "3Y" },
+  { value: "5Y", label: "5Y" },
+  { value: "10Y", label: "10Y" },
+  { value: "MAX", label: "MAX" },
+] as const;
 
 function formatVal(v: number | null | undefined, digits = 2): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
@@ -167,7 +232,11 @@ function exportSeriesCsv(s: SeriesDetail) {
   URL.revokeObjectURL(url);
 }
 
-const releaseCol = createColumnHelper<ReleaseEvent>();
+export interface ForecastFocusRequest {
+  iso: string;
+  indicator?: string;
+  nonce: number;
+}
 
 export default function App() {
   const [tab, setTab] = useState<WorkspaceTab>("heatmap");
@@ -200,17 +269,22 @@ export default function App() {
   const [releases, setReleases] = useState<ReleaseEvent[]>([]);
   const [releaseSearch, setReleaseSearch] = useState<string>("");
   const [releaseTheme, setReleaseTheme] = useState<string>("ALL");
-  const [releaseSorting, setReleaseSorting] = useState<SortingState>([
-    { id: "releaseDate", desc: true },
-  ]);
+  const [releaseSortId, setReleaseSortId] = useState<ReleaseSortId>("releaseDate");
+  const [releaseSortDesc, setReleaseSortDesc] = useState<boolean>(true);
+  const [expandedReleaseId, setExpandedReleaseId] = useState<string | null>(null);
 
   // Forecasts, FX Valuation, Change Tracker, Weekly Tracking & Hygiene state
   const [forecastsShard, setForecastsShard] = useState<ForecastsShard | null>(null);
+  const [forecastFocus, setForecastFocus] = useState<ForecastFocusRequest | null>(null);
   const [fxValuation, setFxValuation] = useState<FxValuationShard | null>(null);
   const [changeTracker, setChangeTracker] = useState<ChangeTrackerShard | null>(null);
   const [weeklyReports, setWeeklyReports] = useState<WeeklyReportsIndexShard | null>(null);
   const [health, setHealth] = useState<QualityHealthShard | null>(null);
   const [heatmapTheme, setHeatmapTheme] = useState<string>("HEADLINE");
+  const [heatmapLens, setHeatmapLens] = useResponsiveLens<string>("0", "ALL", 1280);
+  const [isTabletBand, setIsTabletBand] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 && window.innerWidth < 1280 : false,
+  );
   const [tierFilter, setTierFilter] = useState<TierFilter>("ALL");
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("ALL");
   const [countrySearch, setCountrySearch] = useState<string>("");
@@ -230,6 +304,46 @@ export default function App() {
   ]);
   const [ycReplayIso, setYcReplayIso] = useState<string>("USA");
   const [ycShowForward, setYcShowForward] = useState<boolean>(true);
+  const [ycLens, setYcLens] = useResponsiveLens<YieldTableLens>("tenors", "all", 1024);
+  const [expandedYcKey, setExpandedYcKey] = useState<string | null>(null);
+  const { detailRef: ycDetailRef, revealDetail: revealYcDetail } = useRevealDetail();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onResize = () =>
+      setIsTabletBand(window.innerWidth >= 768 && window.innerWidth < 1280);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const goTo = useCallback((nextTab: WorkspaceTab) => {
+    setTab(nextTab);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0 });
+    }
+  }, []);
+
+  const jumpToSeries = useCallback(
+    (iso3: string, indicatorCode: string) => {
+      setSelectedIso(iso3);
+      setSelectedThemeFilter("ALL");
+      setSelectedIndicatorCode(indicatorCode);
+      goTo("economy");
+    },
+    [goTo],
+  );
+
+  const openForecast = useCallback(
+    (iso3?: string, indicatorCode?: string) => {
+      if (iso3) {
+        setForecastFocus({ iso: iso3, indicator: indicatorCode, nonce: Date.now() });
+      } else {
+        setForecastFocus(null);
+      }
+      goTo("forecasts");
+    },
+    [goTo],
+  );
 
   useEffect(() => {
     Promise.all([api.getManifest(), api.getCatalog(), api.getHeatmap()])
@@ -321,29 +435,28 @@ export default function App() {
         .then((h) => setHealth(h))
         .catch(() => setHealth(null));
     }
-  }, [tab, releases.length, yieldCurves.length, forecastsShard, fxValuation, changeTracker, weeklyReports, health]);
+  }, [
+    tab,
+    releases.length,
+    yieldCurves.length,
+    forecastsShard,
+    fxValuation,
+    changeTracker,
+    weeklyReports,
+    health,
+  ]);
 
   const activeCountries = useMemo(() => {
     if (!catalog) return [];
     return catalog.countries.filter((c) => (c.activeSeriesCount ?? 0) > 0);
   }, [catalog]);
 
-  const filteredCountries = useMemo(() => {
-    const q = countrySearch.trim().toLowerCase();
-    return activeCountries.filter((c) => {
-      if (tierFilter === "G10" && !c.isG10) return false;
-      if (tierFilter === "G20" && !c.isG20) return false;
-      if (tierFilter === "OECD" && !c.isOecd) return false;
-      if (tierFilter === "EM" && (c.tier === "G10" || c.tier === "OECD_OTHER")) return false;
-      if (regionFilter !== "ALL" && c.region !== regionFilter) return false;
-      if (q && !c.iso3.toLowerCase().includes(q) && !c.name.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
-  }, [activeCountries, tierFilter, regionFilter, countrySearch]);
+  const filteredCountries = useMemo(
+    () => filterCountries(activeCountries, tierFilter, regionFilter, countrySearch),
+    [activeCountries, tierFilter, regionFilter, countrySearch],
+  );
 
-  // Heatmap matrix data
+  // Heatmap matrix data + thematic 3-column lenses
   const heatmapMatrix = useMemo(() => {
     const byKey = new Map<string, HeatmapCell>();
     for (const cell of heatmap) {
@@ -353,14 +466,62 @@ export default function App() {
     if (heatmapTheme === "HEADLINE") {
       cols = HEADLINE_MATRIX_CODES.map((code) =>
         catalog?.indicators.find((i) => i.code === code),
-      ).filter((x): x is NonNullable<typeof x> => Boolean(x));
+      ).filter((x): x is IndicatorMeta => Boolean(x));
     } else if (heatmapTheme === "GDP_BREAKDOWN") {
       cols = GDP_BREAKDOWN_CODES.map((code) =>
         catalog?.indicators.find((i) => i.code === code),
-      ).filter((x): x is NonNullable<typeof x> => Boolean(x));
+      ).filter((x): x is IndicatorMeta => Boolean(x));
     }
-    return { byKey, cols };
+
+    const colByCode = new Map(cols.map((c) => [c.code, c]));
+    let lensGroups: { id: string; label: string; shortLabel: string; cols: IndicatorMeta[] }[] = [];
+
+    if (heatmapTheme === "HEADLINE") {
+      lensGroups = HEADLINE_LENS_META.map((g, idx) => ({
+        id: String(idx),
+        label: g.label,
+        shortLabel: g.shortLabel,
+        cols: g.codes.map((c) => colByCode.get(c)).filter((x): x is IndicatorMeta => Boolean(x)),
+      })).filter((g) => g.cols.length > 0);
+    } else if (heatmapTheme === "GDP_BREAKDOWN") {
+      lensGroups = GDP_LENS_META.map((g, idx) => ({
+        id: String(idx),
+        label: g.label,
+        shortLabel: g.shortLabel,
+        cols: g.codes.map((c) => colByCode.get(c)).filter((x): x is IndicatorMeta => Boolean(x)),
+      })).filter((g) => g.cols.length > 0);
+    } else {
+      for (let i = 0; i < cols.length; i += 3) {
+        const chunk = cols.slice(i, i + 3);
+        const idx = Math.floor(i / 3);
+        lensGroups.push({
+          id: String(idx),
+          label: chunk.map((c) => c.shortName.split(" ")[0]).join(" · "),
+          shortLabel: `Set ${idx + 1} (${chunk.length})`,
+          cols: chunk,
+        });
+      }
+    }
+
+    return { byKey, cols, lensGroups };
   }, [heatmap, heatmapTheme, catalog]);
+
+  const visibleHeatmapCols = useMemo(() => {
+    const all = heatmapMatrix.cols;
+    if (heatmapLens === "ALL") return all;
+    const foundIdx = heatmapMatrix.lensGroups.findIndex((g) => g.id === heatmapLens);
+    const groupIdx = foundIdx >= 0 ? foundIdx : 0;
+    const group = heatmapMatrix.lensGroups[groupIdx];
+    if (!group) return all;
+    if (isTabletBand && all.length > 3) {
+      const firstCode = group.cols[0]?.code;
+      const rawStart = firstCode ? Math.max(0, all.findIndex((c) => c.code === firstCode)) : 0;
+      const winSize = Math.min(6, all.length);
+      const clampedStart = Math.max(0, Math.min(rawStart, all.length - winSize));
+      return all.slice(clampedStart, clampedStart + winSize);
+    }
+    return group.cols;
+  }, [heatmapMatrix, heatmapLens, isTabletBand]);
 
   // Selected series in Economy View
   const activeEconomySeriesList = useMemo(() => {
@@ -455,14 +616,22 @@ export default function App() {
   const ycReplayLines = useMemo<CurveLineSpec[]>(() => {
     if (!ycReplayEntry) return [];
     const lines: CurveLineSpec[] = [];
-    const snapColors = ["#22d3ee", "#818cf8", "#34d399", "#fbbf24", "#f472b6", "#94a3b8", "#64748b"];
+    const snapColors = [
+      "#22d3ee",
+      "#fbbf24",
+      "#34d399",
+      "#f472b6",
+      "#a78bfa",
+      "#60a5fa",
+      "#a3e635",
+    ];
     ycReplayEntry.snapshots.forEach((snap, idx) => {
       lines.push({
         name: `${snap.label} (${snap.date})`,
         tenors: snap.tenors,
         yields: snap.yields,
         dashed: idx > 0,
-        width: idx === 0 ? 2.8 : 1.5,
+        width: idx === 0 ? 2.8 : 1.6,
         color: snapColors[idx % snapColors.length],
       });
     });
@@ -491,10 +660,10 @@ export default function App() {
     ];
   }, [ycReplayEntry]);
 
-  // Releases filtered list & TanStack Table
-  const filteredReleases = useMemo(() => {
+  // Releases filtered & sorted list
+  const sortedReleases = useMemo(() => {
     const q = releaseSearch.trim().toLowerCase();
-    return releases.filter((r) => {
+    const filtered = releases.filter((r) => {
       if (releaseTheme !== "ALL" && r.category !== releaseTheme) return false;
       if (!q) return true;
       return (
@@ -504,103 +673,27 @@ export default function App() {
         r.indicatorCode.toLowerCase().includes(q)
       );
     });
-  }, [releases, releaseSearch, releaseTheme]);
 
-  const releaseColumns = useMemo(
-    () => [
-      releaseCol.accessor("releaseDate", {
-        header: "Release Date",
-        cell: (info) => <span className="font-mono text-xs text-slate-300">{info.getValue()}</span>,
-      }),
-      releaseCol.accessor("countryIso", {
-        header: "Economy",
-        cell: (info) => (
-          <span className="font-mono font-semibold text-cyan-300">
-            {info.getValue()}
-            <span className="hidden font-sans font-normal text-slate-300 sm:inline">
-              {" "}
-              ({info.row.original.countryName})
-            </span>
-          </span>
-        ),
-      }),
-      releaseCol.accessor("indicatorName", {
-        header: "Indicator",
-        cell: (info) => <span className="text-slate-100">{info.getValue()}</span>,
-      }),
-      releaseCol.accessor("categoryLabel", {
-        header: "Theme",
-        cell: (info) => <span className="text-xs text-slate-400">{info.getValue()}</span>,
-      }),
-      releaseCol.accessor("period", {
-        header: "Ref Period",
-        cell: (info) => <span className="font-mono text-xs text-slate-300">{info.getValue()}</span>,
-      }),
-      releaseCol.accessor("actualValue", {
-        header: "Actual",
-        cell: (info) => (
-          <span className="font-mono font-semibold text-slate-100">
-            {formatVal(info.getValue())}{" "}
-            <span className="text-[11px] font-normal text-slate-400">
-              {info.row.original.displayUnit}
-            </span>
-          </span>
-        ),
-      }),
-      releaseCol.accessor("priorValue", {
-        header: "Prior",
-        cell: (info) => (
-          <span className="font-mono text-xs text-slate-400">{formatVal(info.getValue())}</span>
-        ),
-      }),
-      releaseCol.accessor("revisionDelta", {
-        header: "Vintage Rev Δ",
-        cell: (info) => {
-          const v = info.getValue();
-          if (v === null || v === 0) return <span className="text-slate-600">—</span>;
-          return (
-            <span
-              className={`font-mono text-xs ${v > 0 ? "text-emerald-400" : "text-rose-400"}`}
-            >
-              {v > 0 ? `+${v.toFixed(3)}` : v.toFixed(3)}
-            </span>
-          );
-        },
-      }),
-      releaseCol.accessor("nextExpectedReleaseDate", {
-        header: "Next Expected",
-        cell: (info) => (
-          <span className="font-mono text-xs text-slate-400">{info.getValue() ?? "—"}</span>
-        ),
-      }),
-    ],
-    [],
-  );
-
-  const releaseTable = useReactTable({
-    data: filteredReleases,
-    columns: releaseColumns,
-    state: { sorting: releaseSorting },
-    onSortingChange: setReleaseSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-  });
-
-  const jumpToSeries = (iso3: string, indicatorCode: string) => {
-    setSelectedIso(iso3);
-    setSelectedThemeFilter("ALL");
-    setSelectedIndicatorCode(indicatorCode);
-    setTab("economy");
-  };
+    const dir = releaseSortDesc ? -1 : 1;
+    return [...filtered].sort((a, b) => {
+      if (releaseSortId === "actualValue" || releaseSortId === "revisionDelta") {
+        const av = a[releaseSortId] ?? -Infinity;
+        const bv = b[releaseSortId] ?? -Infinity;
+        return (av - bv) * dir;
+      }
+      const as = String(a[releaseSortId] ?? "");
+      const bs = String(b[releaseSortId] ?? "");
+      return as.localeCompare(bs) * dir;
+    });
+  }, [releases, releaseSearch, releaseTheme, releaseSortId, releaseSortDesc]);
 
   if (error) {
     return (
-      <div className="min-h-screen bg-slate-950 p-8 text-slate-200">
+      <div className="min-h-screen bg-slate-950 p-4 text-slate-200 md:p-8">
         <div className="mx-auto max-w-2xl rounded-xl border border-rose-800 bg-rose-950/40 p-6">
           <h1 className="text-lg font-semibold text-rose-200">Static Data Shards Not Found</h1>
-          <p className="mt-2 text-sm text-rose-300/90">{error}</p>
-          <p className="mt-4 font-mono text-xs text-slate-300">
+          <p className="mt-2 text-sm break-words text-rose-300/90">{error}</p>
+          <p className="mt-4 font-mono text-xs break-words text-slate-300">
             Run locally: <code>uv run econwatch ingest --tier G10</code> then{" "}
             <code>uv run econwatch publish</code>
           </p>
@@ -611,394 +704,310 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Top Terminal Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-700/80 bg-slate-950/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1600px] flex-col gap-2.5 px-3 py-2.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:px-4 md:py-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 md:h-9 md:w-9">
-                <Activity className="h-4 w-4 md:h-5 md:w-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold tracking-tight text-white md:text-base">
-                    ECONWATCH
-                  </span>
-                  <span className="rounded border border-cyan-500/35 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-cyan-200">
-                    EDGE v1
-                  </span>
-                </div>
-                <p className="hidden text-[11px] text-slate-300 md:block">
-                  {manifest
-                    ? `${manifest.activeEconomiesCount} Active Economies (${manifest.totalCountriesRegistered} Registered) · ${manifest.activeCanonicalSeriesCount} Live Series · Built ${manifest.builtAt.slice(0, 16).replace("T", " ")} UTC`
-                    : "Loading local static warehouse shards..."}
-                </p>
-              </div>
-            </div>
-            {manifest && (
-              <span className="font-mono text-[11px] text-slate-400 md:hidden">
-                {manifest.activeEconomiesCount} Econ · {manifest.activeCanonicalSeriesCount} Ser
-              </span>
-            )}
-          </div>
-
-          <nav className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
-            {(
-              [
-                ["heatmap", "Regime Matrix", Globe],
-                ["weekly", "Weekly Tracking", Newspaper],
-                ["changes", "Change Monitor", CalendarClock],
-                ["economy", "By Economy", TrendingUp],
-                ["theme", "By Theme", Layers],
-                ["yield_curves", "Yield Curves", LineChart],
-                ["fx", "FX Valuation", Scale],
-                ["forecasts", "Forecast Studio", Sparkles],
-                ["releases", "By Release Date", Calendar],
-                ["health", "Data Hygiene", ShieldCheck],
-              ] as const
-            ).map(([key, label, Icon]) => {
-              const active = tab === key;
-              return (
-                <button
-                  key={key}
-                  onClick={() => setTab(key)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition ${
-                    active
-                      ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/50"
-                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {label}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      </header>
+      <AppHeader
+        tab={tab}
+        onSelectTab={goTo}
+        manifest={manifest}
+        forecastOriginLabel={
+          forecastsShard ? `Built ${forecastsShard.builtAt.slice(0, 10)}` : null
+        }
+      />
 
       <main className="mx-auto max-w-[1600px] p-3 md:p-4">
-        {/* 1. GLOBAL REGIME HEATMAP */}
+        {/* 1. GLOBAL REGIME MATRIX (Table #1 — Zero-Scroll Thematic 3-Col Lenses) */}
         {tab === "heatmap" && (
           <section className="space-y-4">
-            <div className="space-y-2.5 rounded-xl border border-slate-700/80 bg-slate-900 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5">
+            <Card className="space-y-2.5">
+              {/* Compact 2/3/flex Theme Grid */}
+              <div className="grid min-w-0 grid-cols-2 gap-1 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeatmapTheme("HEADLINE");
+                    if (heatmapLens !== "ALL") setHeatmapLens("0");
+                  }}
+                  className={`min-h-8 min-w-0 truncate rounded-md px-2 py-1 text-xs font-medium transition ${
+                    heatmapTheme === "HEADLINE"
+                      ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/40"
+                      : "bg-slate-950 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  {shortThemeLabel("HEADLINE")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeatmapTheme("GDP_BREAKDOWN");
+                    if (heatmapLens !== "ALL") setHeatmapLens("0");
+                  }}
+                  className={`min-h-8 min-w-0 truncate rounded-md px-2 py-1 text-xs font-medium transition ${
+                    heatmapTheme === "GDP_BREAKDOWN"
+                      ? "bg-indigo-500/25 text-indigo-100 ring-1 ring-indigo-500/50"
+                      : "bg-slate-950 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  {shortThemeLabel("GDP_BREAKDOWN")}
+                </button>
+                {catalog?.themes.map((th) => (
                   <button
-                    onClick={() => setHeatmapTheme("HEADLINE")}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                      heatmapTheme === "HEADLINE"
+                    key={th.code}
+                    type="button"
+                    onClick={() => {
+                      setHeatmapTheme(th.code);
+                      if (heatmapLens !== "ALL") setHeatmapLens("0");
+                    }}
+                    className={`min-h-8 min-w-0 truncate rounded-md px-2 py-1 text-xs font-medium transition ${
+                      heatmapTheme === th.code
                         ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/40"
-                        : "text-slate-300 hover:bg-slate-800"
+                        : "bg-slate-950 text-slate-300 hover:bg-slate-800"
                     }`}
                   >
-                    Headline Core (12)
+                    {shortThemeLabel(th.code, th.label)}
                   </button>
-                  <button
-                    onClick={() => setHeatmapTheme("GDP_BREAKDOWN")}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                      heatmapTheme === "GDP_BREAKDOWN"
-                        ? "bg-indigo-500/25 text-indigo-100 ring-1 ring-indigo-500/50"
-                        : "text-slate-300 hover:bg-slate-800"
-                    }`}
-                  >
-                    Real GDP Breakdown (10)
-                  </button>
-                  {catalog?.themes.map((th) => (
-                    <button
-                      key={th.code}
-                      onClick={() => setHeatmapTheme(th.code)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                        heatmapTheme === th.code
-                          ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/40"
-                          : "text-slate-300 hover:bg-slate-800"
-                      }`}
-                    >
-                      {th.label}
-                    </button>
-                  ))}
-                </div>
+                ))}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-slate-400">Tier:</span>
-                  {(
-                    [
-                      ["ALL", `All (${activeCountries.length})`],
-                      ["G10", "G10"],
-                      ["G20", "G20"],
-                      ["OECD", "OECD"],
-                      ["EM", "Emerging Markets"],
-                    ] as const
-                  ).map(([tKey, tLbl]) => (
-                    <button
-                      key={tKey}
-                      onClick={() => setTierFilter(tKey)}
-                      className={`rounded px-2 py-1 text-[11px] font-medium ${
-                        tierFilter === tKey
-                          ? "bg-slate-700 text-white"
-                          : "bg-slate-950 text-slate-300 hover:text-white"
-                      }`}
-                    >
-                      {tLbl}
-                    </button>
-                  ))}
+              <CardSection className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+                <TierRegionFilter
+                  tier={tierFilter}
+                  onTierChange={setTierFilter}
+                  region={regionFilter}
+                  onRegionChange={setRegionFilter}
+                  totalCount={activeCountries.length}
+                />
 
-                  <span className="ml-2 text-[11px] font-semibold text-slate-400">Region:</span>
-                  {(["ALL", "Americas", "Europe", "Asia-Pacific", "EMEA"] as const).map((reg) => (
-                    <button
-                      key={reg}
-                      onClick={() => setRegionFilter(reg)}
-                      className={`rounded px-2 py-1 text-[11px] font-medium ${
-                        regionFilter === reg
-                          ? "bg-slate-700 text-white"
-                          : "bg-slate-950 text-slate-300 hover:text-white"
-                      }`}
-                    >
-                      {reg === "ALL" ? "All" : reg}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 lg:w-auto">
                   <input
                     type="text"
                     value={countrySearch}
                     onChange={(e) => setCountrySearch(e.target.value)}
                     placeholder="Search economy (e.g. TWN, BRA)..."
-                    className="w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none sm:w-52"
+                    className="min-h-8 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none sm:w-52"
                   />
-                  <span className="text-[11px] text-slate-300">
-                    Showing {filteredCountries.length} economies
+                  <span className="text-[11px] text-slate-400">
+                    {filteredCountries.length} economies
                   </span>
                 </div>
-              </div>
-            </div>
+              </CardSection>
+            </Card>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-900">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
-                    <th className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900 px-3 py-2.5 font-semibold text-slate-100">
-                      Economy
-                    </th>
-                    {heatmapMatrix.cols.map((col) => (
-                      <th key={col.code} className="min-w-[114px] px-2.5 py-2.5 font-medium">
-                        <div className="text-slate-100">{col.shortName}</div>
-                        <div className="font-mono text-[11px] text-slate-400">
-                          {col.defaultFrequency} · {col.defaultTransform}
-                        </div>
+            <Card className="space-y-2.5">
+              {heatmapMatrix.lensGroups.length > 1 && (
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <LensSwitcherBar
+                    lenses={heatmapMatrix.lensGroups}
+                    activeLens={
+                      heatmapLens === "ALL" ||
+                      heatmapMatrix.lensGroups.some((g) => g.id === heatmapLens)
+                        ? heatmapLens
+                        : "0"
+                    }
+                    onChange={setHeatmapLens}
+                    allLens={{
+                      id: "ALL",
+                      label: `All (${heatmapMatrix.cols.length})`,
+                      minScreen: "xl",
+                    }}
+                    label="Indicators:"
+                  />
+                  <span className="text-[11px] text-slate-400">
+                    Tap any cell to inspect series history
+                  </span>
+                </div>
+              )}
+
+              <CardBleed className={heatmapMatrix.lensGroups.length > 1 ? "border-t border-slate-800" : ""}>
+                <table className="w-full table-fixed border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
+                      <th className="w-[58px] px-2 py-2.5 font-semibold text-slate-100 sm:w-[132px] xl:w-[116px] md:px-3">
+                        Econ
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80">
-                  {filteredCountries.map((c) => (
-                    <tr key={c.iso3} className="hover:bg-slate-800/60">
-                      <td className="sticky left-0 z-10 border-r border-slate-800 bg-slate-900 px-3 py-2 font-medium whitespace-nowrap">
-                        <button
-                          onClick={() => {
-                            setSelectedIso(c.iso3);
-                            setTab("economy");
-                          }}
-                          className="text-left hover:text-cyan-300"
-                        >
-                          <span className="font-mono font-bold text-cyan-300">{c.iso3}</span>
-                          <span className="hidden text-slate-200 sm:inline"> {c.name}</span>
-                          <span className="ml-1.5 hidden font-mono text-[11px] text-slate-400 sm:inline">
-                            ({c.activeSeriesCount})
-                          </span>
-                        </button>
-                      </td>
-                      {heatmapMatrix.cols.map((col) => {
-                        const cell = heatmapMatrix.byKey.get(`${c.iso3}:${col.code}`);
-                        if (!cell) {
+                      {visibleHeatmapCols.map((col) => (
+                        <th key={col.code} className="px-1.5 py-2 font-medium sm:px-2">
+                          <div className="truncate text-slate-100" title={col.name}>
+                            {col.shortName}
+                          </div>
+                          <div className="truncate font-mono text-[11px] text-slate-400">
+                            {col.defaultFrequency}·{col.defaultTransform}
+                          </div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/80">
+                    {filteredCountries.map((c) => (
+                      <tr key={c.iso3} className="hover:bg-slate-800/55">
+                        <td className="truncate px-2 py-2 font-medium md:px-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedIso(c.iso3);
+                              goTo("economy");
+                            }}
+                            title={`${c.iso3} — ${c.name} (${c.activeSeriesCount} series)`}
+                            className="max-w-full truncate text-left hover:text-cyan-300"
+                          >
+                            <span className="font-mono font-bold text-cyan-300">{c.iso3}</span>
+                            <span className="hidden text-slate-200 sm:inline"> {c.name}</span>
+                          </button>
+                        </td>
+                        {visibleHeatmapCols.map((col) => {
+                          const cell = heatmapMatrix.byKey.get(`${c.iso3}:${col.code}`);
+                          if (!cell) {
+                            return (
+                              <td
+                                key={col.code}
+                                className="px-1 py-2 text-center text-slate-500"
+                              >
+                                —
+                              </td>
+                            );
+                          }
                           return (
-                            <td key={col.code} className="px-2.5 py-2 text-center text-slate-500">
-                              —
+                            <td key={col.code} className="p-1">
+                              <button
+                                type="button"
+                                onClick={() => jumpToSeries(c.iso3, col.code)}
+                                title={`${c.name} — ${col.name}: ${formatVal(cell.latestValue)} ${cell.displayUnit} (${cell.latestPeriod})`}
+                                className={`w-full min-w-0 rounded border px-1.5 py-1 text-left transition hover:ring-1 hover:ring-cyan-400 ${zscoreBadgeClass(cell.zscore5y, cell.higherIsExpansionary)}`}
+                              >
+                                <div className="flex min-w-0 items-baseline justify-between gap-0.5">
+                                  <span className="font-mono text-[11px] font-semibold sm:text-xs">
+                                    {compactNumber(cell.latestValue)}
+                                  </span>
+                                  {cell.zscore5y !== null && (
+                                    <span className="hidden shrink-0 font-mono text-[11px] text-slate-200 sm:inline">
+                                      {cell.zscore5y >= 0 ? "+" : ""}
+                                      {cell.zscore5y.toFixed(1)}σ
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 flex min-w-0 items-center justify-between gap-0.5 text-[11px] text-slate-300">
+                                  <span className="truncate sm:hidden">
+                                    {cell.zscore5y !== null
+                                      ? `${cell.zscore5y >= 0 ? "+" : ""}${cell.zscore5y.toFixed(1)}σ`
+                                      : cell.displayUnit}
+                                  </span>
+                                  <span className="hidden truncate sm:inline">
+                                    {cell.displayUnit}
+                                  </span>
+                                  <span className="shrink-0 font-mono">
+                                    {compactPeriod(cell.latestPeriod)}
+                                  </span>
+                                </div>
+                              </button>
                             </td>
                           );
-                        }
-                        return (
-                          <td key={col.code} className="p-1.5">
-                            <button
-                              onClick={() => jumpToSeries(c.iso3, col.code)}
-                              className={`w-full rounded border px-2 py-1.5 text-left transition hover:ring-1 hover:ring-cyan-400 ${zscoreBadgeClass(cell.zscore5y, cell.higherIsExpansionary)}`}
-                            >
-                              <div className="flex items-baseline justify-between gap-1">
-                                <span className="font-mono text-xs font-semibold">
-                                  {formatVal(cell.latestValue)}
-                                </span>
-                                <span className="font-mono text-[11px] text-slate-200">
-                                  {cell.zscore5y !== null
-                                    ? `${cell.zscore5y >= 0 ? "+" : ""}${cell.zscore5y.toFixed(1)}σ`
-                                    : ""}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 flex justify-between gap-1 text-[11px] text-slate-300">
-                                <span>{cell.displayUnit}</span>
-                                <span className="font-mono">{cell.latestPeriod}</span>
-                              </div>
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardBleed>
+            </Card>
           </section>
         )}
 
-        {/* 1C. WEEKLY TRACKING BRIEFING */}
+        {/* 1B. WEEKLY TRACKING BRIEFING */}
         {tab === "weekly" && (
           <WeeklyTracking
             shard={weeklyReports}
             onJumpToSeries={jumpToSeries}
-            onOpenForecasts={() => setTab("forecasts")}
+            onOpenForecast={openForecast}
           />
         )}
 
-        {/* 2. GROUPED BY ECONOMY */}
+        {/* 1C. SINCE-DATE THEME CHANGE HEATMAP */}
+        {tab === "changes" && (
+          <ChangeHeatmap
+            shard={changeTracker}
+            themes={catalog?.themes ?? []}
+            countries={catalog?.countries ?? []}
+            onJumpToSeries={jumpToSeries}
+          />
+        )}
+
+        {/* 2. BY ECONOMY (Unified SingleEconomyPicker + MobileIndicatorPicker + Table #2 ALFRED) */}
         {tab === "economy" && (
           <section className="space-y-4">
-            <div className="space-y-2.5 rounded-xl border border-slate-700/80 bg-slate-900 p-3">
-              {/* Mobile compact economy dropdown replacing 49-chip wall */}
-              <div className="flex items-center gap-2 md:hidden">
-                <label className="text-xs font-semibold text-slate-300" htmlFor="mobile-econ-select">
-                  Economy:
-                </label>
-                <select
-                  id="mobile-econ-select"
-                  value={selectedIso}
-                  onChange={(e) => setSelectedIso(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-white"
-                >
-                  {activeCountries.map((c) => (
-                    <option key={c.iso3} value={c.iso3}>
-                      {c.iso3} — {c.name} ({c.activeSeriesCount})
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <Card>
+              <SingleEconomyPicker
+                countries={activeCountries}
+                selectedIso={selectedIso}
+                onSelect={setSelectedIso}
+              />
+            </Card>
 
-              <div className="hidden space-y-2 md:block">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(
-                      [
-                        ["ALL", `All (${activeCountries.length})`],
-                        ["G10", "G10"],
-                        ["G20", "G20"],
-                        ["OECD", "OECD"],
-                        ["EM", "EM"],
-                      ] as const
-                    ).map(([tKey, tLbl]) => (
+            <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
+              {/* Mobile/Tablet Indicator Picker Trigger (< xl) */}
+              <MobileIndicatorPicker
+                allSeries={economyShard?.series ?? []}
+                themes={catalog?.themes ?? []}
+                selectedCode={focusedSeries?.indicatorCode ?? selectedIndicatorCode}
+                selectedThemeFilter={selectedThemeFilter}
+                onThemeFilterChange={setSelectedThemeFilter}
+                onSelectIndicator={setSelectedIndicatorCode}
+              />
+
+              {/* Wide Desktop Sticky Indicator Sidebar (xl:+) */}
+              <div className="hidden min-w-0 space-y-2 xl:sticky xl:top-[calc(var(--header-h)+12px)] xl:col-span-4 xl:flex xl:max-h-[calc(100dvh-var(--header-h)-24px)] xl:flex-col">
+                <Card className="p-2">
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedThemeFilter("ALL")}
+                      className={`min-h-7 rounded px-2 py-1 text-[11px] font-medium ${
+                        selectedThemeFilter === "ALL"
+                          ? "bg-slate-700 text-white"
+                          : "text-slate-300 hover:bg-slate-800"
+                      }`}
+                    >
+                      All ({economyShard?.series.length ?? 0})
+                    </button>
+                    {catalog?.themes.map((th) => (
                       <button
-                        key={tKey}
-                        onClick={() => setTierFilter(tKey)}
-                        className={`rounded px-2 py-1 text-[11px] font-medium ${
-                          tierFilter === tKey
-                            ? "bg-slate-700 text-white"
-                            : "bg-slate-950 text-slate-300 hover:text-white"
+                        key={th.code}
+                        type="button"
+                        onClick={() => setSelectedThemeFilter(th.code)}
+                        className={`min-h-7 rounded px-2 py-1 text-[11px] font-medium ${
+                          selectedThemeFilter === th.code
+                            ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/45"
+                            : "text-slate-300 hover:bg-slate-800"
                         }`}
                       >
-                        {tLbl}
-                      </button>
-                    ))}
-                    {(["ALL", "Americas", "Europe", "Asia-Pacific", "EMEA"] as const).map((reg) => (
-                      <button
-                        key={reg}
-                        onClick={() => setRegionFilter(reg)}
-                        className={`rounded px-2 py-1 text-[11px] font-medium ${
-                          regionFilter === reg
-                            ? "bg-indigo-500/25 text-indigo-100"
-                            : "bg-slate-950 text-slate-300 hover:text-white"
-                        }`}
-                      >
-                        {reg === "ALL" ? "All Regions" : reg}
+                        {shortThemeLabel(th.code, th.label)}
                       </button>
                     ))}
                   </div>
-                  <input
-                    type="text"
-                    value={countrySearch}
-                    onChange={(e) => setCountrySearch(e.target.value)}
-                    placeholder="Filter economies..."
-                    className="w-44 rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {filteredCountries.map((c) => (
-                    <button
-                      key={c.iso3}
-                      onClick={() => setSelectedIso(c.iso3)}
-                      className={`rounded-md px-2 py-1 text-xs font-medium transition ${
-                        selectedIso === c.iso3
-                          ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/50"
-                          : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                      }`}
-                    >
-                      <span className="font-mono font-semibold">{c.iso3}</span> · {c.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+                </Card>
 
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              {/* Indicator Selector Sidebar */}
-              <div className="space-y-2 lg:col-span-4">
-                <div className="flex flex-wrap gap-1 rounded-xl border border-slate-800 bg-slate-900/40 p-2">
-                  <button
-                    onClick={() => setSelectedThemeFilter("ALL")}
-                    className={`rounded px-2 py-1 text-[11px] ${
-                      selectedThemeFilter === "ALL"
-                        ? "bg-slate-700 text-white"
-                        : "text-slate-400 hover:bg-slate-800"
-                    }`}
-                  >
-                    All ({economyShard?.series.length ?? 0})
-                  </button>
-                  {catalog?.themes.map((th) => (
-                    <button
-                      key={th.code}
-                      onClick={() => setSelectedThemeFilter(th.code)}
-                      className={`rounded px-2 py-1 text-[11px] ${
-                        selectedThemeFilter === th.code
-                          ? "bg-slate-700 text-white"
-                          : "text-slate-400 hover:bg-slate-800"
-                      }`}
-                    >
-                      {th.label.split(" ")[0]}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="max-h-[620px] divide-y divide-slate-800/80 overflow-y-auto rounded-xl border border-slate-700/80 bg-slate-900">
+                <div className="min-h-0 flex-1 divide-y divide-slate-800/80 overflow-x-hidden overflow-y-auto rounded-xl border border-slate-700/80 bg-slate-900">
                   {activeEconomySeriesList.map((s) => {
                     const selected = s.indicatorCode === focusedSeries?.indicatorCode;
                     return (
                       <button
                         key={s.canonicalId}
+                        type="button"
                         onClick={() => setSelectedIndicatorCode(s.indicatorCode)}
-                        className={`flex w-full items-center justify-between px-3 py-2.5 text-left transition ${
-                          selected ? "bg-cyan-500/15" : "hover:bg-slate-800/70"
+                        className={`flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition ${
+                          selected
+                            ? "bg-cyan-500/15 ring-1 ring-inset ring-cyan-500/40"
+                            : "hover:bg-slate-800/70"
                         }`}
                       >
-                        <div>
-                          <div className="text-xs font-medium text-slate-100">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-medium text-slate-100">
                             {s.indicatorName}
                           </div>
-                          <div className="text-[11px] text-slate-400">
-                            {s.categoryLabel} · {s.frequency} · {s.provider}
+                          <div className="truncate text-[11px] text-slate-400">
+                            {shortThemeLabel(s.category, s.categoryLabel)} · {s.frequency} ·{" "}
+                            {s.provider}
                           </div>
                         </div>
-                        <div className="text-right">
+                        <div className="shrink-0 text-right">
                           <div className="font-mono text-xs font-semibold text-cyan-300">
-                            {formatVal(s.latestValue)}{" "}
+                            {compactNumber(s.latestValue)}{" "}
                             <span className="text-[11px] font-normal text-slate-300">
                               {s.displayUnit}
                             </span>
@@ -1013,51 +1022,41 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Interactive Plot + Metadata + Vintage Revisions */}
-              <div className="space-y-4 lg:col-span-8">
+              {/* Detail Chart + Metadata + Zero-Scroll ALFRED Revisions */}
+              <div className="min-w-0 space-y-4 xl:col-span-8">
                 {focusedSeries && focusedChartPayload && (
-                  <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(
-                          [
-                            ["default", `Canonical (${focusedSeries.transform})`],
-                            ["yoy", "YoY"],
-                            ["seq", "Sequential"],
-                            ["level", "Raw Level"],
-                          ] as const
-                        ).map(([m, lbl]) => (
-                          <button
-                            key={m}
-                            onClick={() => setTransformMode(m)}
-                            className={`rounded px-2.5 py-1 text-xs ${
-                              transformMode === m
-                                ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                                : "bg-slate-900 text-slate-400 hover:text-slate-200"
-                            }`}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
+                  <Card className="space-y-3">
+                    <div className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
+                      <Segmented
+                        options={[
+                          {
+                            value: "default",
+                            shortLabel: "Canon.",
+                            label: `Canonical (${focusedSeries.transform})`,
+                          },
+                          { value: "yoy", shortLabel: "YoY", label: "YoY" },
+                          { value: "seq", shortLabel: "Seq", label: "Sequential" },
+                          { value: "level", shortLabel: "Level", label: "Raw Level" },
+                        ]}
+                        value={transformMode}
+                        onChange={setTransformMode}
+                        ariaLabel="Series transform"
+                        className="w-full sm:w-auto"
+                      />
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(["3Y", "5Y", "10Y", "MAX"] as const).map((rw) => (
-                          <button
-                            key={rw}
-                            onClick={() => setRangeWindow(rw)}
-                            className={`rounded px-2 py-1 font-mono text-xs ${
-                              rangeWindow === rw
-                                ? "bg-slate-700 text-white"
-                                : "text-slate-300 hover:bg-slate-800"
-                            }`}
-                          >
-                            {rw}
-                          </button>
-                        ))}
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <Segmented
+                          options={RANGE_OPTIONS}
+                          value={rangeWindow}
+                          onChange={setRangeWindow}
+                          accent="slate"
+                          ariaLabel="Date range"
+                          className="min-w-0 flex-1 sm:w-52 sm:flex-none"
+                        />
                         <button
+                          type="button"
                           onClick={() => exportSeriesCsv(focusedSeries)}
-                          className="ml-1 flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 sm:ml-2"
+                          className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200"
                         >
                           <Download className="h-3.5 w-3.5" /> CSV
                         </button>
@@ -1069,492 +1068,680 @@ export default function App() {
                       subtitle={`Canonical: ${focusedSeries.canonicalId} · Source: ${focusedSeries.provider} (${focusedSeries.seriesId}) · Rank ${focusedSeries.priorityRank} · ${focusedSeries.seasonalAdj}`}
                       unitLabel={focusedChartPayload.unit}
                       lines={focusedChartPayload.lines}
-                      height={410}
+                      height={400}
                     />
 
-                    <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-800 pt-3 sm:grid-cols-5">
-                      <div>
-                        <div className="text-[11px] text-slate-500">Latest ({focusedSeries.latestPeriod})</div>
-                        <div className="font-mono text-sm font-semibold text-white">
-                          {formatVal(focusedSeries.latestValue)} {focusedSeries.displayUnit}
+                    <CardSection>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                        <div className="min-w-0">
+                          <div className="truncate text-[11px] text-slate-400">
+                            Latest ({focusedSeries.latestPeriod})
+                          </div>
+                          <div className="truncate font-mono text-sm font-semibold text-white">
+                            {formatVal(focusedSeries.latestValue)} {focusedSeries.displayUnit}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-[11px] text-slate-400">Prior Period</div>
+                          <div className="truncate font-mono text-sm text-slate-200">
+                            {formatVal(focusedSeries.priorValue)} {focusedSeries.displayUnit}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-[11px] text-slate-400">Raw Level</div>
+                          <div className="truncate font-mono text-sm text-slate-200">
+                            {compactNumber(focusedSeries.latestLevel)}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-[11px] text-slate-400">5Y Z-Score</div>
+                          <div className="truncate font-mono text-sm text-cyan-300">
+                            {focusedSeries.zscore5y !== null ? `${focusedSeries.zscore5y}σ` : "—"}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-[11px] text-slate-400">10Y Percentile</div>
+                          <div className="truncate font-mono text-sm text-slate-200">
+                            {focusedSeries.percentile10y !== null
+                              ? `${focusedSeries.percentile10y}%`
+                              : "—"}
+                          </div>
                         </div>
                       </div>
-                      <div>
-                        <div className="text-[11px] text-slate-500">Prior Period</div>
-                        <div className="font-mono text-sm text-slate-300">
-                          {formatVal(focusedSeries.priorValue)} {focusedSeries.displayUnit}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-slate-500">Raw Level</div>
-                        <div className="font-mono text-sm text-slate-300">
-                          {formatVal(focusedSeries.latestLevel)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-slate-500">5Y Z-Score</div>
-                        <div className="font-mono text-sm text-cyan-300">
-                          {focusedSeries.zscore5y !== null ? `${focusedSeries.zscore5y}σ` : "—"}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-slate-500">10Y Percentile</div>
-                        <div className="font-mono text-sm text-slate-300">
-                          {focusedSeries.percentile10y !== null
-                            ? `${focusedSeries.percentile10y}%`
-                            : "—"}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                    </CardSection>
+                  </Card>
                 )}
 
+                {/* Table #2: Zero-Scroll 3-Column Composite ALFRED Vintage Revisions */}
                 {focusedSeries?.revisions && focusedSeries.revisions.length > 0 && (
-                  <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-4">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                  <Card className="space-y-2.5">
+                    <h3 className="break-words text-xs font-semibold tracking-wider text-cyan-300 uppercase">
                       ALFRED Point-in-Time Vintage Revisions ({focusedSeries.canonicalId})
                     </h3>
-                    <div className="mt-2 max-h-48 overflow-auto text-xs">
-                      <table className="w-full text-left">
-                        <thead className="text-[11px] text-slate-400">
-                          <tr>
-                            <th className="py-1">Ref Period</th>
-                            <th className="py-1">Initial Release</th>
-                            <th className="py-1">Latest Vintage</th>
-                            <th className="py-1">Net Revision</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800/60 font-mono">
-                          {focusedSeries.revisions.slice(-8).reverse().map((rev) => {
-                            const first = rev.vintages[0];
-                            const last = rev.vintages[rev.vintages.length - 1];
-                            const diff = last.value - first.value;
-                            return (
-                              <tr key={rev.period}>
-                                <td className="py-1.5 text-slate-200">{rev.period}</td>
-                                <td className="py-1.5 text-slate-400">
-                                  {first.value.toFixed(2)} ({first.vintageDate})
-                                </td>
-                                <td className="py-1.5 text-slate-200">
-                                  {last.value.toFixed(2)} ({last.vintageDate})
-                                </td>
-                                <td
-                                  className={`py-1.5 ${diff >= 0 ? "text-emerald-400" : "text-rose-400"}`}
-                                >
-                                  {diff >= 0 ? `+${diff.toFixed(3)}` : diff.toFixed(3)}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                    <CardBleed className="border-t border-slate-800">
+                      <div className="max-h-56 overflow-x-hidden overflow-y-auto">
+                        <table className="w-full table-fixed text-left text-xs">
+                          <thead className="sticky top-0 z-10 border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
+                            <tr>
+                              <th className="w-[22%] px-2.5 py-2 md:px-4">Period</th>
+                              <th className="w-[54%] px-1.5 py-2">Initial → Latest</th>
+                              <th className="w-[24%] px-2.5 py-2 text-right md:px-4">Net Δ</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/70 font-mono">
+                            {focusedSeries.revisions
+                              .slice(-8)
+                              .reverse()
+                              .map((rev) => {
+                                const first = rev.vintages[0];
+                                const last = rev.vintages[rev.vintages.length - 1];
+                                const diff = last.value - first.value;
+                                return (
+                                  <tr key={rev.period}>
+                                    <td
+                                      title={rev.period}
+                                      className="px-2.5 py-1.5 text-slate-200 md:px-4"
+                                    >
+                                      <span className="sm:hidden">{compactPeriod(rev.period)}</span>
+                                      <span className="hidden sm:inline">{rev.period}</span>
+                                    </td>
+                                    <td
+                                      title={`Init ${first.value.toFixed(2)} (${first.vintageDate}) -> Curr ${last.value.toFixed(2)} (${last.vintageDate})`}
+                                      className="px-1.5 py-1.5 text-[11px]"
+                                    >
+                                      <div className="truncate text-slate-400">
+                                        {compactNumber(first.value)} · {compactPeriod(first.vintageDate)}
+                                      </div>
+                                      <div className="truncate text-slate-100">
+                                        {compactNumber(last.value)} · {compactPeriod(last.vintageDate)}
+                                      </div>
+                                    </td>
+                                    <td
+                                      className={`px-2.5 py-1.5 text-right font-semibold md:px-4 ${
+                                        diff >= 0 ? "text-emerald-400" : "text-rose-400"
+                                      }`}
+                                    >
+                                      <span className="sm:hidden">
+                                        {diff >= 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)}
+                                      </span>
+                                      <span className="hidden sm:inline">
+                                        {diff >= 0 ? `+${diff.toFixed(3)}` : diff.toFixed(3)}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </CardBleed>
+                  </Card>
                 )}
               </div>
             </div>
           </section>
         )}
 
-        {/* 3. GROUPED BY THEME (CROSS-COUNTRY OVERLAY) */}
+        {/* 3. BY THEME (Unified MultiEconomyPicker + Segmented Controls) */}
         {tab === "theme" && (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-              <div className="flex flex-wrap gap-1.5">
+            <Card className="space-y-3">
+              <div className="grid min-w-0 grid-cols-2 gap-1 sm:grid-cols-4 lg:flex lg:flex-wrap lg:items-center lg:gap-1.5">
                 {catalog?.themes.map((th) => (
                   <button
                     key={th.code}
+                    type="button"
                     onClick={() => setActiveThemeCat(th.code)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                    className={`min-h-8 min-w-0 truncate rounded-md px-2.5 py-1 text-xs font-medium transition ${
                       activeThemeCat === th.code
-                        ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                        : "text-slate-400 hover:bg-slate-800"
+                        ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/45"
+                        : "bg-slate-950 text-slate-300 hover:bg-slate-800"
                     }`}
                   >
-                    {th.label}
+                    {shortThemeLabel(th.code, th.label)}
                   </button>
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setTransformMode("default")}
-                  className={`rounded px-2.5 py-1 text-xs ${
-                    transformMode !== "level"
-                      ? "bg-cyan-500/20 text-cyan-100"
-                      : "bg-slate-800 text-slate-300"
-                  }`}
-                >
-                  Standardized Growth / Rate
-                </button>
-                <button
-                  onClick={() => setTransformMode("level")}
-                  className={`rounded px-2.5 py-1 text-xs ${
-                    transformMode === "level"
-                      ? "bg-cyan-500/20 text-cyan-100"
-                      : "bg-slate-800 text-slate-300"
-                  }`}
-                >
-                  Raw Level
-                </button>
-                {(["3Y", "5Y", "10Y", "MAX"] as const).map((rw) => (
-                  <button
-                    key={rw}
-                    onClick={() => setRangeWindow(rw)}
-                    className={`rounded px-2 py-1 font-mono text-xs ${
-                      rangeWindow === rw ? "bg-slate-700 text-white" : "text-slate-300"
-                    }`}
-                  >
-                    {rw}
-                  </button>
-                ))}
-              </div>
-            </div>
+              <CardSection className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
+                <Segmented
+                  options={[
+                    {
+                      value: "default",
+                      shortLabel: "Growth / Rate",
+                      label: "Standardized Growth / Rate",
+                    },
+                    { value: "level", shortLabel: "Raw Level", label: "Raw Level" },
+                  ]}
+                  value={transformMode === "level" ? "level" : "default"}
+                  onChange={(v) => setTransformMode(v)}
+                  ariaLabel="Theme display mode"
+                  className="w-full sm:w-72"
+                />
 
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
-              <span className="text-xs font-semibold text-slate-400">Indicator:</span>
-              {themeOverlay.codes.map((code) => {
-                const meta = catalog?.indicators.find((i) => i.code === code);
-                return (
-                  <button
-                    key={code}
-                    onClick={() => setThemeIndicator(code)}
-                    className={`rounded px-2.5 py-1 text-xs ${
-                      themeIndicator === code
-                        ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/50"
-                        : "bg-slate-900 text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    {meta?.shortName ?? code}
-                  </button>
-                );
-              })}
-            </div>
+                <Segmented
+                  options={RANGE_OPTIONS}
+                  value={rangeWindow}
+                  onChange={setRangeWindow}
+                  accent="slate"
+                  ariaLabel="Date range"
+                  className="w-full sm:w-56"
+                />
+              </CardSection>
 
-            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-xs font-semibold text-slate-400">Quick Baskets:</span>
-                {Object.entries(THEME_BASKETS).map(([bKey, b]) => (
-                  <button
-                    key={bKey}
-                    onClick={() => setComparedIsos(b.isos)}
-                    className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
-                  >
-                    {b.label}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setComparedIsos([])}
-                  className="rounded border border-slate-800 px-2 py-0.5 text-[11px] text-slate-500 hover:text-slate-300"
-                >
-                  Clear
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-xs font-semibold text-slate-400">Compare Economies:</span>
-                {activeCountries.map((c) => {
-                  const on = comparedIsos.includes(c.iso3);
-                  return (
-                    <button
-                      key={c.iso3}
-                      onClick={() =>
-                        setComparedIsos((prev) =>
-                          prev.includes(c.iso3)
-                            ? prev.filter((x) => x !== c.iso3)
-                            : [...prev, c.iso3],
-                        )
-                      }
-                      className={`rounded px-2 py-0.5 font-mono text-xs ${
-                        on
-                          ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50"
-                          : "bg-slate-900 text-slate-500 hover:text-slate-300"
-                      }`}
-                    >
-                      {c.iso3}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+              <CardSection className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-slate-400">Indicator:</div>
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {themeOverlay.codes.map((code) => {
+                    const meta = catalog?.indicators.find((i) => i.code === code);
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => setThemeIndicator(code)}
+                        className={`min-h-7 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                          themeIndicator === code
+                            ? "bg-indigo-500/25 text-indigo-100 ring-1 ring-indigo-400/50"
+                            : "bg-slate-950 text-slate-300 hover:bg-slate-800 hover:text-white"
+                        }`}
+                      >
+                        {meta?.shortName ?? code}
+                      </button>
+                    );
+                  })}
+                </div>
+              </CardSection>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+              <CardSection>
+                <MultiEconomyPicker
+                  countries={activeCountries}
+                  selectedIsos={comparedIsos}
+                  onChange={setComparedIsos}
+                  baskets={THEME_BASKETS}
+                />
+              </CardSection>
+            </Card>
+
+            <Card>
               <TimeSeriesChart
                 title={`${catalog?.indicators.find((i) => i.code === themeIndicator)?.name ?? themeIndicator} — Cross-Country Comparison`}
                 subtitle={`${themeShard?.categoryLabel ?? ""} · ${themeOverlay.lines.length} economies overlaid`}
                 unitLabel={themeOverlay.unit}
                 lines={themeOverlay.lines}
-                height={430}
+                height={420}
               />
-            </div>
+            </Card>
           </section>
         )}
 
-        {/* 3B. SOVEREIGN YIELD CURVE STUDIO */}
+        {/* 4. SOVEREIGN YIELD CURVE STUDIO (Table #3 — 3-Lens Matrix + InlineDetailRow) */}
         {tab === "yield_curves" && (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setYcMode("cross_country")}
-                  className={`rounded-md px-3 py-1 text-xs font-medium ${
-                    ycMode === "cross_country"
-                      ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                      : "text-slate-400 hover:bg-slate-800"
-                  }`}
-                >
-                  Cross-Country Curve Overlay
-                </button>
-                <button
-                  onClick={() => setYcMode("replay")}
-                  className={`rounded-md px-3 py-1 text-xs font-medium ${
-                    ycMode === "replay"
-                      ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                      : "text-slate-400 hover:bg-slate-800"
-                  }`}
-                >
-                  Historical Replay & Forward Curve
-                </button>
-              </div>
+            <Card className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
+              <Segmented
+                options={[
+                  {
+                    value: "cross_country",
+                    shortLabel: "Overlay",
+                    label: "Cross-Country Curve Overlay",
+                  },
+                  {
+                    value: "replay",
+                    shortLabel: "Replay & Fwd",
+                    label: "Historical Replay & Forward Curve",
+                  },
+                ]}
+                value={ycMode}
+                onChange={setYcMode}
+                ariaLabel="Yield curve view mode"
+                className="w-full sm:w-auto"
+              />
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setYcType("NOMINAL_ZERO")}
-                  className={`rounded px-2.5 py-1 text-xs font-medium ${
-                    ycType === "NOMINAL_ZERO"
-                      ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-500/50"
-                      : "bg-slate-900 text-slate-400"
-                  }`}
-                >
-                  Nominal Zero-Coupon ({yieldCurves.filter((c) => c.curveType === "NOMINAL_ZERO").length})
-                </button>
-                <button
-                  onClick={() => setYcType("REAL_ZERO")}
-                  className={`rounded px-2.5 py-1 text-xs font-medium ${
-                    ycType === "REAL_ZERO"
-                      ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-500/50"
-                      : "bg-slate-900 text-slate-400"
-                  }`}
-                >
-                  Real / TIPS Zero-Coupon ({yieldCurves.filter((c) => c.curveType === "REAL_ZERO").length})
-                </button>
-              </div>
-            </div>
+              <Segmented
+                options={[
+                  {
+                    value: "NOMINAL_ZERO",
+                    shortLabel: `Nominal (${yieldCurves.filter((c) => c.curveType === "NOMINAL_ZERO").length})`,
+                    label: `Nominal Zero-Coupon (${yieldCurves.filter((c) => c.curveType === "NOMINAL_ZERO").length})`,
+                  },
+                  {
+                    value: "REAL_ZERO",
+                    shortLabel: `Real TIPS (${yieldCurves.filter((c) => c.curveType === "REAL_ZERO").length})`,
+                    label: `Real / TIPS Zero-Coupon (${yieldCurves.filter((c) => c.curveType === "REAL_ZERO").length})`,
+                  },
+                ]}
+                value={ycType}
+                onChange={setYcType}
+                accent="indigo"
+                ariaLabel="Yield curve coupon basis"
+                className="w-full sm:w-auto"
+              />
+            </Card>
 
-            {ycMode === "cross_country" ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
-                  <span className="mr-1 text-xs font-semibold text-slate-400">Curves:</span>
-                  {filteredCurves.map((c) => {
-                    const on = ycSelectedIsos.includes(c.countryIso);
-                    return (
-                      <button
-                        key={`${c.countryIso}-${c.curveType}`}
-                        onClick={() =>
-                          setYcSelectedIsos((prev) =>
-                            prev.includes(c.countryIso)
-                              ? prev.filter((x) => x !== c.countryIso)
-                              : [...prev, c.countryIso],
-                          )
-                        }
-                        className={`rounded px-2.5 py-1 font-mono text-xs ${
-                          on
-                            ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50"
-                            : "bg-slate-900 text-slate-500 hover:text-slate-300"
-                        }`}
-                      >
-                        {c.countryIso} · {c.countryName}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-                  <YieldCurveChart
-                    title={
-                      ycType === "NOMINAL_ZERO"
-                        ? "G10 Sovereign Zero-Coupon Yield Curves (Nominal, Proportional 0–30Y Axis)"
-                        : "Official Real / TIPS Zero-Coupon Yield Curves (US FRB & UK BoE)"
-                    }
-                    subtitle="Official Central Bank Zero-Coupon curves (FRB GSW, ECB YC, Bundesbank BBSIS, BoE GLC, RBA F17, SNB) + EconWatch NSS fits (France OAT, Japan JGB, Canada, Norway)"
-                    lines={ycCrossLines}
-                    height={430}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {filteredCurves.map((c) => (
-                      <button
-                        key={c.countryIso}
-                        onClick={() => setYcReplayIso(c.countryIso)}
-                        className={`rounded px-2.5 py-1 font-mono text-xs ${
-                          ycReplayEntry?.countryIso === c.countryIso
-                            ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/50"
-                            : "bg-slate-900 text-slate-400 hover:text-slate-200"
-                        }`}
-                      >
-                        {c.countryIso} · {c.countryName}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={ycShowForward}
-                      onChange={(e) => setYcShowForward(e.target.checked)}
-                      className="rounded border-slate-700 bg-slate-950"
-                    />
-                    Show Instantaneous Forward Curve
-                  </label>
-                </div>
-
-                {ycReplayEntry && (
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 lg:col-span-7">
-                      <YieldCurveChart
-                        title={`${ycReplayEntry.countryName} — Historical Curve Replay`}
-                        subtitle={`Provider: ${ycReplayEntry.provider} · Svensson Source: ${ycReplayEntry.latestMetrics?.paramSource ?? "—"} · Latest: ${ycReplayEntry.latestDate}`}
-                        lines={ycReplayLines}
-                        height={390}
-                      />
-                    </div>
-                    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 lg:col-span-5">
-                      <TimeSeriesChart
-                        title={`${ycReplayEntry.countryIso} 2s10s Curve Slope History`}
-                        subtitle="10Y minus 2Y Sovereign Yield Spread (basis points)"
-                        unitLabel="bps"
-                        lines={ycHistorySlopeLines}
-                        height={390}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Sovereign Curve Metrics & Svensson Parameters Matrix */}
-            <div className="overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-900">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
-                  <tr>
-                    <th className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900 px-3 py-2.5">
-                      Economy
-                    </th>
-                    <th className="px-3 py-2.5">Source & Svensson Weights</th>
-                    <th className="px-3 py-2.5">As-Of</th>
-                    <th className="px-2.5 py-2.5 text-right">2Y</th>
-                    <th className="px-2.5 py-2.5 text-right">5Y</th>
-                    <th className="px-2.5 py-2.5 text-right">10Y</th>
-                    <th className="px-2.5 py-2.5 text-right">30Y</th>
-                    <th className="px-2.5 py-2.5 text-right">2s10s</th>
-                    <th className="px-2.5 py-2.5 text-right">5s30s</th>
-                    <th className="px-2.5 py-2.5 text-right">2s5s10s</th>
-                    <th className="px-2.5 py-2.5 text-right">3M C+R (10Y)</th>
-                    <th className="px-3 py-2.5 text-right">Svensson β0 / β1 (RMSE)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70 font-mono">
-                  {filteredCurves.map((c) => {
-                    const m = c.latestMetrics;
-                    const isOfficialSvensson = m?.paramSource === "OFFICIAL_CENTRAL_BANK";
-                    const isOfficialZero =
-                      c.snapshots[0]?.sourceMethod === "OFFICIAL_ZERO_COUPON";
-                    return (
-                      <tr
-                        key={`${c.countryIso}-${c.curveType}`}
-                        onClick={() => {
-                          setYcReplayIso(c.countryIso);
-                          setYcMode("replay");
-                        }}
-                        className="cursor-pointer hover:bg-slate-800/60"
-                      >
-                        <td className="sticky left-0 z-10 border-r border-slate-800 bg-slate-900 px-3 py-2 font-sans font-semibold text-cyan-300 whitespace-nowrap">
-                          {c.countryIso}
-                          <span className="hidden font-normal text-slate-200 sm:inline">
-                            {" "}
-                            {c.countryName}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 font-sans whitespace-nowrap">
-                          <span className="text-slate-100">{c.provider}</span>{" "}
-                          <span
-                            className={`ml-1 rounded px-1.5 py-0.5 font-mono text-[11px] ${
-                              isOfficialSvensson
-                                ? "bg-emerald-500/20 text-emerald-200"
-                                : isOfficialZero
-                                  ? "bg-cyan-500/20 text-cyan-200"
-                                  : "bg-indigo-500/20 text-indigo-200"
-                            }`}
-                          >
-                            {isOfficialSvensson
-                              ? "OFFICIAL CB SVENSSON"
-                              : isOfficialZero
-                                ? "OFFICIAL ZERO-COUPON"
-                                : "NSS FITTED"}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-slate-400">{c.latestDate}</td>
-                        <td className="px-2.5 py-2 text-right">{formatVal(m?.y02)}</td>
-                        <td className="px-2.5 py-2 text-right">{formatVal(m?.y05)}</td>
-                        <td className="px-2.5 py-2 text-right font-semibold text-white">
-                          {formatVal(m?.y10)}
-                        </td>
-                        <td className="px-2.5 py-2 text-right">{formatVal(m?.y30)}</td>
-                        <td
-                          className={`px-2.5 py-2 text-right ${
-                            (m?.slope2s10sBps ?? 0) < 0 ? "text-rose-400" : "text-emerald-400"
+            <div
+              ref={ycDetailRef}
+              className="min-w-0 scroll-mt-[calc(var(--header-h)+12px)] space-y-4"
+            >
+              {ycMode === "cross_country" ? (
+                <Card className="space-y-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-400">Curves:</span>
+                    {filteredCurves.map((c) => {
+                      const on = ycSelectedIsos.includes(c.countryIso);
+                      return (
+                        <button
+                          key={`${c.countryIso}-${c.curveType}`}
+                          type="button"
+                          onClick={() =>
+                            setYcSelectedIsos((prev) =>
+                              prev.includes(c.countryIso)
+                                ? prev.filter((x) => x !== c.countryIso)
+                                : [...prev, c.countryIso],
+                            )
+                          }
+                          className={`min-h-7 rounded-md px-2 py-1 font-mono text-xs transition ${
+                            on
+                              ? "bg-cyan-500/25 text-cyan-100 ring-1 ring-cyan-500/50"
+                              : "bg-slate-950 text-slate-400 hover:text-slate-200"
                           }`}
                         >
-                          {m?.slope2s10sBps !== null && m?.slope2s10sBps !== undefined
-                            ? `${m.slope2s10sBps > 0 ? "+" : ""}${m.slope2s10sBps.toFixed(0)}bp`
-                            : "—"}
-                        </td>
-                        <td className="px-2.5 py-2 text-right text-slate-300">
-                          {m?.slope5s30sBps !== null && m?.slope5s30sBps !== undefined
-                            ? `${m.slope5s30sBps > 0 ? "+" : ""}${m.slope5s30sBps.toFixed(0)}bp`
-                            : "—"}
-                        </td>
-                        <td className="px-2.5 py-2 text-right text-slate-400">
-                          {m?.fly2s5s10sBps !== null && m?.fly2s5s10sBps !== undefined
-                            ? `${m.fly2s5s10sBps.toFixed(0)}bp`
-                            : "—"}
-                        </td>
-                        <td className="px-2.5 py-2 text-right text-cyan-300">
-                          {m?.carryRoll3m10yBps !== null && m?.carryRoll3m10yBps !== undefined
-                            ? `${m.carryRoll3m10yBps > 0 ? "+" : ""}${m.carryRoll3m10yBps.toFixed(1)}bp`
-                            : "—"}
-                        </td>
-                        <td className="px-3 py-2 text-right text-[11px] text-slate-400">
-                          {m?.beta0 !== null && m?.beta0 !== undefined
-                            ? `${m.beta0.toFixed(2)} / ${m.beta1?.toFixed(2)} (${m.fitRmseBps?.toFixed(1) ?? "0.0"}bp)`
-                            : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          {c.countryIso}
+                          <span className="hidden font-sans sm:inline"> · {c.countryName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <CardSection>
+                    <YieldCurveChart
+                      title={
+                        ycType === "NOMINAL_ZERO"
+                          ? "G10 Sovereign Zero-Coupon Yield Curves (0–30Y)"
+                          : "Official Real / TIPS Zero-Coupon Yield Curves"
+                      }
+                      subtitle="Official Central Bank Zero-Coupon curves (FRB GSW, ECB YC, Bundesbank, BoE GLC, RBA, SNB) + EconWatch NSS fits"
+                      lines={ycCrossLines}
+                      height={410}
+                    />
+                  </CardSection>
+                </Card>
+              ) : (
+                <div className="space-y-4">
+                  <Card className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      {filteredCurves.map((c) => (
+                        <button
+                          key={c.countryIso}
+                          type="button"
+                          onClick={() => setYcReplayIso(c.countryIso)}
+                          className={`min-h-7 rounded-md px-2 py-1 font-mono text-xs transition ${
+                            ycReplayEntry?.countryIso === c.countryIso
+                              ? "bg-cyan-500/25 text-cyan-100 ring-1 ring-cyan-500/50"
+                              : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {c.countryIso}
+                          <span className="hidden font-sans sm:inline"> · {c.countryName}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={ycShowForward}
+                        onChange={(e) => setYcShowForward(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                      Show Instantaneous Forward Curve
+                    </label>
+                  </Card>
+
+                  {ycReplayEntry && (
+                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                      <Card className="xl:col-span-7">
+                        <YieldCurveChart
+                          title={`${ycReplayEntry.countryName} — Historical Curve Replay`}
+                          subtitle={`Provider: ${ycReplayEntry.provider} · Svensson: ${ycReplayEntry.latestMetrics?.paramSource ?? "—"} · Latest: ${ycReplayEntry.latestDate}`}
+                          lines={ycReplayLines}
+                          height={380}
+                        />
+                      </Card>
+                      <Card className="xl:col-span-5">
+                        <TimeSeriesChart
+                          title={`${ycReplayEntry.countryIso} 2s10s Curve Slope History`}
+                          subtitle="10Y minus 2Y Sovereign Yield Spread (basis points)"
+                          unitLabel="bps"
+                          lines={ycHistorySlopeLines}
+                          height={380}
+                        />
+                      </Card>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+
+            {/* Table #3: Zero-Scroll Sovereign Curve Metrics & Svensson Parameters Matrix */}
+            <Card className="space-y-2.5">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <LensSwitcherBar
+                  lenses={YIELD_LENSES}
+                  activeLens={ycLens}
+                  onChange={setYcLens}
+                  allLens={{ id: "all", label: "All (12)", minScreen: "lg" }}
+                />
+                <span className="text-[11px] text-slate-400">
+                  Tap any row to expand full NSS scorecard or replay curve
+                </span>
+              </div>
+
+              <CardBleed className="border-t border-slate-800">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
+                    {ycLens === "tenors" && (
+                      <tr>
+                        <th className="w-[26%] px-3 py-2.5">Economy</th>
+                        <th className="w-[18.5%] px-1.5 py-2.5 text-right">2Y</th>
+                        <th className="w-[18.5%] px-1.5 py-2.5 text-right">5Y</th>
+                        <th className="w-[18.5%] px-1.5 py-2.5 text-right">10Y</th>
+                        <th className="w-[18.5%] px-2.5 py-2.5 text-right">30Y</th>
+                      </tr>
+                    )}
+                    {ycLens === "spreads" && (
+                      <tr>
+                        <th className="w-[24%] px-3 py-2.5">Economy</th>
+                        <th className="w-[19%] px-1.5 py-2.5 text-right">2s10s</th>
+                        <th className="w-[19%] px-1.5 py-2.5 text-right">5s30s</th>
+                        <th className="w-[19%] px-1.5 py-2.5 text-right">2s5s10s</th>
+                        <th className="w-[19%] px-2.5 py-2.5 text-right">3M C+R</th>
+                      </tr>
+                    )}
+                    {ycLens === "nss" && (
+                      <tr>
+                        <th className="w-[24%] px-3 py-2.5">Economy</th>
+                        <th className="w-[38%] px-2 py-2.5">Source &amp; Method</th>
+                        <th className="w-[38%] px-3 py-2.5 text-right">β0 / β1 (RMSE)</th>
+                      </tr>
+                    )}
+                    {ycLens === "all" && (
+                      <tr>
+                        <th className="w-[11%] px-3 py-2.5">Economy</th>
+                        <th className="w-[16%] px-2 py-2.5">Source</th>
+                        <th className="w-[8%] px-1.5 py-2.5">As-Of</th>
+                        <th className="w-[6%] px-1.5 py-2.5 text-right">2Y</th>
+                        <th className="w-[6%] px-1.5 py-2.5 text-right">5Y</th>
+                        <th className="w-[6%] px-1.5 py-2.5 text-right">10Y</th>
+                        <th className="w-[6%] px-1.5 py-2.5 text-right">30Y</th>
+                        <th className="w-[7%] px-1.5 py-2.5 text-right">2s10s</th>
+                        <th className="w-[7%] px-1.5 py-2.5 text-right">5s30s</th>
+                        <th className="w-[7%] px-1.5 py-2.5 text-right">2s5s10s</th>
+                        <th className="w-[8%] px-1.5 py-2.5 text-right">3M C+R</th>
+                        <th className="w-[12%] px-3 py-2.5 text-right">β0 / β1 (RMSE)</th>
+                      </tr>
+                    )}
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70 font-mono">
+                    {filteredCurves.map((c) => {
+                      const rowKey = `${c.countryIso}-${c.curveType}`;
+                      const isExpanded = expandedYcKey === rowKey;
+                      const isReplayActive =
+                        ycMode === "replay" && ycReplayEntry?.countryIso === c.countryIso;
+                      const m = c.latestMetrics;
+                      const isOfficialSvensson = m?.paramSource === "OFFICIAL_CENTRAL_BANK";
+                      const isOfficialZero =
+                        c.snapshots[0]?.sourceMethod === "OFFICIAL_ZERO_COUPON";
+                      const methodShort = isOfficialSvensson
+                        ? "CB SVENSSON"
+                        : isOfficialZero
+                          ? "CB ZERO"
+                          : "NSS FIT";
+
+                      const fmtBp = (val: number | null | undefined, digits = 0, signed = true) =>
+                        val !== null && val !== undefined
+                          ? `${signed && val > 0 ? "+" : ""}${val.toFixed(digits)}bp`
+                          : "—";
+
+                      return (
+                        <Fragment key={rowKey}>
+                          <tr
+                            tabIndex={0}
+                            onClick={() =>
+                              setExpandedYcKey((prev) => (prev === rowKey ? null : rowKey))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setExpandedYcKey((prev) => (prev === rowKey ? null : rowKey));
+                              }
+                            }}
+                            className={`cursor-pointer transition hover:bg-slate-800/60 focus:bg-slate-800/60 focus:outline-none ${
+                              isExpanded || isReplayActive
+                                ? "bg-cyan-500/10 ring-1 ring-inset ring-cyan-500/40"
+                                : ""
+                            }`}
+                          >
+                            <td className="truncate px-3 py-2 font-sans">
+                              <div className="truncate">
+                                <span className="font-mono font-bold text-cyan-300">
+                                  {c.countryIso}
+                                </span>
+                                <span className="hidden text-slate-200 sm:inline">
+                                  {" "}
+                                  {c.countryName}
+                                </span>
+                              </div>
+                              {ycLens !== "all" && (
+                                <div className="truncate font-mono text-[11px] text-slate-400">
+                                  {compactPeriod(c.latestDate)}
+                                </div>
+                              )}
+                            </td>
+
+                            {ycLens === "tenors" && (
+                              <>
+                                <td className="px-1.5 py-2 text-right">{formatVal(m?.y02)}</td>
+                                <td className="px-1.5 py-2 text-right">{formatVal(m?.y05)}</td>
+                                <td className="px-1.5 py-2 text-right font-semibold text-white">
+                                  {formatVal(m?.y10)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right">{formatVal(m?.y30)}</td>
+                              </>
+                            )}
+
+                            {ycLens === "spreads" && (
+                              <>
+                                <td
+                                  className={`px-1.5 py-2 text-right ${
+                                    (m?.slope2s10sBps ?? 0) < 0
+                                      ? "text-rose-400"
+                                      : "text-emerald-400"
+                                  }`}
+                                >
+                                  {fmtBp(m?.slope2s10sBps)}
+                                </td>
+                                <td className="px-1.5 py-2 text-right text-slate-200">
+                                  {fmtBp(m?.slope5s30sBps)}
+                                </td>
+                                <td className="px-1.5 py-2 text-right text-slate-300">
+                                  {fmtBp(m?.fly2s5s10sBps, 0, false)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right text-cyan-300">
+                                  {fmtBp(m?.carryRoll3m10yBps, 1)}
+                                </td>
+                              </>
+                            )}
+
+                            {ycLens === "nss" && (
+                              <>
+                                <td className="px-2 py-2 font-sans">
+                                  <div className="truncate text-slate-100">{c.provider}</div>
+                                  <span
+                                    className={`mt-0.5 inline-block rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+                                      isOfficialSvensson
+                                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                                        : isOfficialZero
+                                          ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                                          : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
+                                    }`}
+                                  >
+                                    {methodShort}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-right text-[11px] text-slate-200">
+                                  {m?.beta0 !== null && m?.beta0 !== undefined ? (
+                                    <>
+                                      <div>
+                                        {m.beta0.toFixed(2)} / {m.beta1?.toFixed(2)}
+                                      </div>
+                                      <div className="text-slate-400">
+                                        RMSE {m.fitRmseBps?.toFixed(1) ?? "0.0"}bp
+                                      </div>
+                                    </>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
+                              </>
+                            )}
+
+                            {ycLens === "all" && (
+                              <>
+                                <td className="truncate px-2 py-2 font-sans">
+                                  <span className="text-slate-100">{c.provider}</span>{" "}
+                                  <span
+                                    className={`rounded border px-1 py-0.5 font-mono text-[11px] ${
+                                      isOfficialSvensson
+                                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                                        : isOfficialZero
+                                          ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                                          : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
+                                    }`}
+                                  >
+                                    {methodShort}
+                                  </span>
+                                </td>
+                                <td className="truncate px-1.5 py-2 text-slate-400">
+                                  {compactPeriod(c.latestDate)}
+                                </td>
+                                <td className="px-1.5 py-2 text-right">{formatVal(m?.y02)}</td>
+                                <td className="px-1.5 py-2 text-right">{formatVal(m?.y05)}</td>
+                                <td className="px-1.5 py-2 text-right font-semibold text-white">
+                                  {formatVal(m?.y10)}
+                                </td>
+                                <td className="px-1.5 py-2 text-right">{formatVal(m?.y30)}</td>
+                                <td
+                                  className={`px-1.5 py-2 text-right ${
+                                    (m?.slope2s10sBps ?? 0) < 0
+                                      ? "text-rose-400"
+                                      : "text-emerald-400"
+                                  }`}
+                                >
+                                  {fmtBp(m?.slope2s10sBps)}
+                                </td>
+                                <td className="px-1.5 py-2 text-right text-slate-300">
+                                  {fmtBp(m?.slope5s30sBps)}
+                                </td>
+                                <td className="px-1.5 py-2 text-right text-slate-400">
+                                  {fmtBp(m?.fly2s5s10sBps, 0, false)}
+                                </td>
+                                <td className="px-1.5 py-2 text-right text-cyan-300">
+                                  {fmtBp(m?.carryRoll3m10yBps, 1)}
+                                </td>
+                                <td className="truncate px-3 py-2 text-right text-[11px] text-slate-300">
+                                  {m?.beta0 !== null && m?.beta0 !== undefined
+                                    ? `${m.beta0.toFixed(2)}/${m.beta1?.toFixed(2)} (${m.fitRmseBps?.toFixed(1) ?? "0"}bp)`
+                                    : "—"}
+                                </td>
+                              </>
+                            )}
+                          </tr>
+
+                          {isExpanded && (
+                            <InlineDetailRow
+                              colSpan={
+                                ycLens === "all" ? 12 : ycLens === "nss" ? 3 : 5
+                              }
+                              title={`${c.countryIso} — ${c.countryName} (${c.provider})`}
+                              subtitle={`As of ${c.latestDate} · ${methodShort}`}
+                              actions={
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setYcReplayIso(c.countryIso);
+                                    setYcMode("replay");
+                                    revealYcDetail();
+                                  }}
+                                  className="inline-flex min-h-7 items-center gap-1 rounded-md border border-cyan-500/50 bg-cyan-500/20 px-2.5 py-1 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/30"
+                                >
+                                  Open Historical Replay <ArrowUpRight className="h-3.5 w-3.5" />
+                                </button>
+                              }
+                              metrics={[
+                                { label: "2Y Zero", value: `${formatVal(m?.y02)}%` },
+                                { label: "5Y Zero", value: `${formatVal(m?.y05)}%` },
+                                { label: "10Y Zero", value: `${formatVal(m?.y10)}%` },
+                                { label: "30Y Zero", value: `${formatVal(m?.y30)}%` },
+                                { label: "2s10s Slope", value: fmtBp(m?.slope2s10sBps) },
+                                { label: "5s30s Slope", value: fmtBp(m?.slope5s30sBps) },
+                                { label: "2s5s10s Fly", value: fmtBp(m?.fly2s5s10sBps, 0, false) },
+                                { label: "3M Carry+Roll", value: fmtBp(m?.carryRoll3m10yBps, 1) },
+                                {
+                                  label: "Svensson β0 / β1",
+                                  value:
+                                    m?.beta0 !== null && m?.beta0 !== undefined
+                                      ? `${m.beta0.toFixed(2)} / ${m.beta1?.toFixed(2)}`
+                                      : "—",
+                                },
+                                {
+                                  label: "Svensson β2 / β3",
+                                  value:
+                                    m?.beta2 !== null && m?.beta2 !== undefined
+                                      ? `${m.beta2.toFixed(2)} / ${m.beta3?.toFixed(2) ?? "—"}`
+                                      : "—",
+                                },
+                                {
+                                  label: "τ1 / τ2",
+                                  value:
+                                    m?.tau1 !== null && m?.tau1 !== undefined
+                                      ? `${m.tau1.toFixed(2)} / ${m.tau2?.toFixed(2) ?? "—"}`
+                                      : "—",
+                                },
+                                {
+                                  label: "Fit RMSE",
+                                  value:
+                                    m?.fitRmseBps !== null && m?.fitRmseBps !== undefined
+                                      ? `${m.fitRmseBps.toFixed(2)} bps`
+                                      : "—",
+                                },
+                              ]}
+                            />
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </CardBleed>
+            </Card>
           </section>
         )}
 
-        {/* 4. GROUPED BY RELEASE DATE */}
+        {/* 5. BY RELEASE DATE (Table #4 — Zero-Scroll 3-Col Composite Table + InlineDetailRow) */}
         {tab === "releases" && (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/80 bg-slate-900 p-3">
-              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Card className="grid min-w-0 grid-cols-1 gap-2 lg:flex lg:flex-wrap lg:items-center lg:justify-between">
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
                 <input
                   type="text"
                   value={releaseSearch}
                   onChange={(e) => setReleaseSearch(e.target.value)}
                   placeholder="Filter by country or indicator (e.g. USA, CPI, GDP)..."
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none sm:w-72"
+                  className="min-h-8 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none sm:w-64"
                 />
                 <select
                   value={releaseTheme}
                   onChange={(e) => setReleaseTheme(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 sm:w-auto"
+                  className="min-h-8 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 sm:w-auto"
                 >
                   <option value="ALL">All 7 Themes</option>
                   {catalog?.themes.map((th) => (
@@ -1564,176 +1751,278 @@ export default function App() {
                   ))}
                 </select>
               </div>
-              <span className="text-xs text-slate-400">
-                Showing {filteredReleases.length} latest canonical releases · Click any row to open chart
-              </span>
-            </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-900">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
-                  {releaseTable.getHeaderGroups().map((hg) => (
-                    <tr key={hg.id}>
-                      {hg.headers.map((header, idx) => (
-                        <th
-                          key={header.id}
-                          onClick={header.column.getToggleSortingHandler()}
-                          className={`cursor-pointer px-3 py-2.5 font-semibold select-none hover:text-cyan-300 ${
-                            idx === 0
-                              ? "sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900"
-                              : ""
-                          }`}
-                        >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
-                          {{ asc: " ▲", desc: " ▼" }[header.column.getIsSorted() as string] ?? ""}
-                        </th>
-                      ))}
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <MobileSortSelect
+                  options={RELEASE_SORT_OPTIONS}
+                  sortId={releaseSortId}
+                  desc={releaseSortDesc}
+                  onChange={(id, desc) => {
+                    setReleaseSortId(id as ReleaseSortId);
+                    setReleaseSortDesc(desc);
+                  }}
+                />
+                <span className="text-[11px] text-slate-400">
+                  {sortedReleases.length} releases
+                </span>
+              </div>
+            </Card>
+
+            <Card>
+              <CardBleed>
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
+                    <tr>
+                      <th className="w-[26%] px-2.5 py-2.5 sm:w-[22%] md:px-4">Econ / Date</th>
+                      <th className="w-[44%] px-2 py-2.5 sm:w-[44%] lg:w-[38%]">
+                        Indicator / Period
+                      </th>
+                      <th className="w-[30%] px-2.5 py-2.5 text-right sm:w-[34%] lg:w-[24%] md:px-4">
+                        Actual / Prior
+                      </th>
+                      <th className="hidden px-4 py-2.5 text-right lg:table-cell lg:w-[16%]">
+                        Next Expected
+                      </th>
                     </tr>
-                  ))}
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {releaseTable.getRowModel().rows.slice(0, 200).map((row) => (
-                    <tr
-                      key={row.id}
-                      onClick={() =>
-                        jumpToSeries(row.original.countryIso, row.original.indicatorCode)
-                      }
-                      className="cursor-pointer hover:bg-slate-800/70"
-                    >
-                      {row.getVisibleCells().map((cell, idx) => (
-                        <td
-                          key={cell.id}
-                          className={`px-3 py-2 whitespace-nowrap ${
-                            idx === 0
-                              ? "sticky left-0 z-10 border-r border-slate-800 bg-slate-900"
-                              : ""
-                          }`}
-                        >
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {sortedReleases.slice(0, 200).map((r) => {
+                      const isExpanded = expandedReleaseId === r.eventId;
+                      return (
+                        <Fragment key={r.eventId}>
+                          <tr
+                            tabIndex={0}
+                            onClick={() =>
+                              setExpandedReleaseId((prev) =>
+                                prev === r.eventId ? null : r.eventId,
+                              )
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setExpandedReleaseId((prev) =>
+                                  prev === r.eventId ? null : r.eventId,
+                                );
+                              }
+                            }}
+                            className={`cursor-pointer transition hover:bg-slate-800/65 focus:bg-slate-800/65 focus:outline-none ${
+                              isExpanded ? "bg-cyan-500/10" : ""
+                            }`}
+                          >
+                            <td className="px-2.5 py-2 md:px-4">
+                              <div className="truncate">
+                                <span className="font-mono font-bold text-cyan-300">
+                                  {r.countryIso}
+                                </span>
+                                <span className="hidden text-slate-300 md:inline">
+                                  {" "}
+                                  {r.countryName}
+                                </span>
+                              </div>
+                              <div className="truncate font-mono text-[11px] text-slate-400">
+                                <span className="sm:hidden">{compactPeriod(r.releaseDate)}</span>
+                                <span className="hidden sm:inline">{r.releaseDate}</span>
+                              </div>
+                            </td>
+
+                            <td className="px-2 py-2">
+                              <div className="line-clamp-2 break-words font-medium text-slate-100">
+                                {r.indicatorName}
+                              </div>
+                              <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                                {compactPeriod(r.period)} ·{" "}
+                                {shortThemeLabel(r.category, r.categoryLabel)}
+                              </div>
+                            </td>
+
+                            <td className="px-2.5 py-2 text-right font-mono md:px-4">
+                              <div className="truncate font-semibold text-white">
+                                {compactNumber(r.actualValue)}{" "}
+                                <span className="text-[11px] font-normal text-slate-400">
+                                  {r.displayUnit}
+                                </span>
+                              </div>
+                              <div className="truncate text-[11px] text-slate-400">
+                                P: {compactNumber(r.priorValue)}
+                                {r.revisionDelta !== null && Math.abs(r.revisionDelta) > 1e-6 && (
+                                  <span
+                                    className={`ml-1 ${
+                                      r.revisionDelta > 0 ? "text-emerald-400" : "text-rose-400"
+                                    }`}
+                                  >
+                                    ({r.revisionDelta > 0 ? "+" : ""}
+                                    {r.revisionDelta.toFixed(2)})
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="hidden px-4 py-2 text-right font-mono text-slate-300 lg:table-cell">
+                              {r.nextExpectedReleaseDate ?? "—"}
+                            </td>
+                          </tr>
+
+                          {isExpanded && (
+                            <InlineDetailRow
+                              colSpan={4}
+                              title={`${r.countryName} (${r.countryIso}) — ${r.indicatorName}`}
+                              subtitle={`${r.categoryLabel} · Source: ${r.releaseSource}`}
+                              actions={
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    jumpToSeries(r.countryIso, r.indicatorCode);
+                                  }}
+                                  className="inline-flex min-h-7 items-center gap-1 rounded-md border border-cyan-500/50 bg-cyan-500/20 px-2.5 py-1 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/30"
+                                >
+                                  Open Series Chart <ExternalLink className="h-3.5 w-3.5" />
+                                </button>
+                              }
+                              metrics={[
+                                { label: "Release Date", value: r.releaseDate },
+                                { label: "Ref Period", value: r.period },
+                                {
+                                  label: "Actual",
+                                  value: `${formatVal(r.actualValue)} ${r.displayUnit}`,
+                                },
+                                {
+                                  label: "Prior",
+                                  value: `${formatVal(r.priorValue)} ${r.displayUnit}`,
+                                },
+                                {
+                                  label: "Vintage Rev Δ",
+                                  value:
+                                    r.revisionDelta !== null && r.revisionDelta !== 0
+                                      ? `${r.revisionDelta > 0 ? "+" : ""}${r.revisionDelta.toFixed(3)}`
+                                      : "—",
+                                },
+                                {
+                                  label: "Next Expected",
+                                  value: r.nextExpectedReleaseDate ?? "—",
+                                },
+                              ]}
+                            />
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </CardBleed>
+            </Card>
           </section>
         )}
 
-        {/* 1B. SINCE-DATE THEME CHANGE HEATMAP */}
-        {tab === "changes" && (
-          <ChangeHeatmap
-            shard={changeTracker}
-            themes={catalog?.themes ?? []}
+        {/* 6. FX FAIR VALUE STUDIO */}
+        {tab === "fx" && <FxValuationStudio shard={fxValuation} />}
+
+        {/* 7. MULTI-MODEL FORECAST STUDIO */}
+        {tab === "forecasts" && (
+          <ForecastStudio
+            shard={forecastsShard}
             countries={catalog?.countries ?? []}
-            onJumpToSeries={jumpToSeries}
+            focusRequest={forecastFocus}
           />
         )}
 
-        {/* 4B. FX FAIR VALUE STUDIO */}
-        {tab === "fx" && <FxValuationStudio shard={fxValuation} />}
-
-        {/* 5. MULTI-MODEL FORECAST CENTER & FAN-CHART STUDIO */}
-        {tab === "forecasts" && (
-          <ForecastStudio shard={forecastsShard} countries={catalog?.countries ?? []} />
-        )}
-
-        {/* 6. DATA HYGIENE & ETL TELEMETRY CONSOLE */}
+        {/* 8. DATA HYGIENE & ETL TELEMETRY CONSOLE (Tables #5 & #6) */}
         {tab === "health" && (
-          <section className="space-y-6">
-            {/* Ingestion Runs Ledger */}
+          <section className="space-y-4">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+              {/* Table #5: Zero-Scroll 3-Column Composite ETL Ingestion Runs */}
+              <Card className="space-y-3">
                 <h3 className="text-sm font-semibold text-white">Recent ETL Ingestion Runs</h3>
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+                <CardBleed className="border-t border-slate-800">
+                  <table className="w-full table-fixed text-left text-xs">
+                    <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
                       <tr>
-                        <th className="py-2">Provider</th>
-                        <th className="py-2">Status</th>
-                        <th className="py-2">Series (OK/Try)</th>
-                        <th className="py-2">Rows</th>
-                        <th className="py-2">HTTP</th>
-                        <th className="py-2">Time</th>
+                        <th className="w-[48%] px-3 py-2 md:px-4">Provider / Status</th>
+                        <th className="w-[26%] px-2 py-2 text-right">Series / HTTP</th>
+                        <th className="w-[26%] px-3 py-2 text-right md:px-4">Rows / Time</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono">
+                    <tbody className="divide-y divide-slate-800/70 font-mono">
                       {health?.recentRuns.map((r) => (
                         <tr key={r.runId}>
-                          <td className="py-1.5 font-semibold text-cyan-300">{r.provider}</td>
-                          <td className="py-1.5">
+                          <td className="px-3 py-2 md:px-4">
+                            <div className="break-all font-semibold text-cyan-300">
+                              {r.provider}
+                            </div>
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] ${
+                              className={`mt-0.5 inline-block rounded border px-1.5 py-0.5 text-[11px] font-medium ${
                                 r.status === "SUCCESS"
-                                  ? "bg-emerald-950 text-emerald-300"
-                                  : "bg-amber-950 text-amber-300"
+                                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                                  : "border-amber-500/40 bg-amber-500/15 text-amber-200"
                               }`}
                             >
                               {r.status}
                             </span>
                           </td>
-                          <td className="py-1.5 text-slate-300">
-                            {r.seriesSucceeded}/{r.seriesAttempted}
+                          <td className="px-2 py-2 text-right">
+                            <div className="text-slate-100">
+                              {r.seriesSucceeded}/{r.seriesAttempted}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {r.httpRequestsCount} HTTP
+                            </div>
                           </td>
-                          <td className="py-1.5 text-slate-300">
-                            {r.rowsInserted.toLocaleString()}
-                          </td>
-                          <td className="py-1.5 text-slate-400">{r.httpRequestsCount}</td>
-                          <td className="py-1.5 text-slate-400">
-                            {(r.durationMs / 1000).toFixed(1)}s
+                          <td className="px-3 py-2 text-right md:px-4">
+                            <div className="text-slate-100">{r.rowsInserted.toLocaleString()}</div>
+                            <div className="text-[11px] text-slate-400">
+                              {(r.durationMs / 1000).toFixed(1)}s
+                            </div>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                </div>
-              </div>
+                </CardBleed>
+              </Card>
 
-              {/* Automated Hygiene Flags */}
-              <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-4">
-                <div className="flex items-center justify-between">
+              {/* Table #6: Fluid Zero-Overflow Data Hygiene Flag Feed */}
+              <Card className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
                   <h3 className="flex items-center gap-1.5 text-sm font-semibold text-white">
-                    <AlertTriangle className="h-4 w-4 text-amber-400" />
-                    Active Data Hygiene Flags ({health?.flags.length ?? 0})
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span>Active Data Hygiene Flags ({health?.flags.length ?? 0})</span>
                   </h3>
                 </div>
-                <div className="mt-3 max-h-80 overflow-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-800 text-[11px] text-slate-400">
-                      <tr>
-                        <th className="py-2">Severity</th>
-                        <th className="py-2">Check</th>
-                        <th className="py-2">Series</th>
-                        <th className="py-2">Details</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60">
-                      {health?.flags.slice(0, 50).map((fl) => (
-                        <tr key={fl.flagId}>
-                          <td className="py-1.5 pr-2 font-mono text-[10px]">
+                <CardBleed className="border-t border-slate-800">
+                  <div className="max-h-96 divide-y divide-slate-800/80 overflow-x-hidden overflow-y-auto">
+                    {health?.flags.slice(0, 50).map((fl) => {
+                      const isQuarantine = fl.severity === "CRITICAL_QUARANTINE";
+                      return (
+                        <div key={fl.flagId} className="min-w-0 space-y-1 px-3 py-2.5 md:px-4">
+                          <div className="flex min-w-0 items-start justify-between gap-2">
+                            <span className="min-w-0 break-all font-mono text-xs font-semibold text-cyan-300">
+                              {fl.canonicalId}
+                            </span>
                             <span
-                              className={`rounded px-1.5 py-0.5 ${
-                                fl.severity === "CRITICAL_QUARANTINE"
-                                  ? "bg-rose-950 text-rose-300"
-                                  : "bg-amber-950 text-amber-300"
+                              className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${
+                                isQuarantine
+                                  ? "border-rose-500/45 bg-rose-500/18 text-rose-200"
+                                  : "border-amber-500/45 bg-amber-500/18 text-amber-200"
                               }`}
                             >
-                              {fl.severity}
+                              {isQuarantine ? "QUARANTINE" : "WARN"}
                             </span>
-                          </td>
-                          <td className="py-1.5 pr-2 font-mono text-[11px] text-slate-300">
-                            {fl.checkType}
-                          </td>
-                          <td className="py-1.5 pr-2 font-mono text-xs text-cyan-300">
-                            {fl.canonicalId}
-                          </td>
-                          <td className="py-1.5 text-[11px] text-slate-400">{fl.details}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-300">
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5">
+                              {fl.checkType}
+                            </span>
+                            {fl.obsDate && <span className="text-slate-400">· {fl.obsDate}</span>}
+                          </div>
+                          <p className="text-[11px] leading-relaxed break-words text-slate-300">
+                            {fl.details}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </CardBleed>
+              </Card>
             </div>
           </section>
         )}

@@ -8,6 +8,10 @@
 }
 
 @layer base {
+  :root {
+    --header-h: 88px;
+  }
+
   html {
     color-scheme: dark;
     font-optical-sizing: auto;
@@ -19,6 +23,8 @@
     font-optical-sizing: auto;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: auto;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
 
   table,
@@ -27,5 +33,21 @@
   select,
   input {
     font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  select,
+  input,
+  textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+/* Unlayered 16px touch-device input guard so Tailwind v4 text-xs does not trigger iOS Safari auto-zoom horizontal panning. */
+@media (hover: none) and (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
