@@ -601,33 +601,123 @@ def fetch_rba_f17(start_date: date) -> CurveFetchResult:
 
 
 # =============================================================================
-# 6. FRANCE — Banque de France Constant-Maturity OAT Curve (FRMOYTEC 1Y-30Y via DBnomics)
+# 6. FRANCE — Banque de France Direct Webstat Constant-Maturity OAT Curve (TEC 1Y-30Y)
 # =============================================================================
+_BDF_TEC_TENOR_BY_KEY: dict[str, float] = {
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC1.HSTA": 1.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC2.HSTA": 2.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC3.HSTA": 3.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC5.HSTA": 5.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC7.HSTA": 7.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC10.HSTA": 10.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC15.HSTA": 15.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC20.HSTA": 20.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC25.HSTA": 25.0,
+    "FM.D.FR.EUR.FR2.BB.FRMOYTEC30.HSTA": 30.0,
+}
+_BDF_DEFAULT_TEC_BASKET = "5385693"
+
+
+def _parse_bdf_webstat_csv(csv_text: str, *, start_date: date) -> list[YieldCurvePoint]:
+    """Parse Banque de France Webstat column-export CSV (`Series key:,FM.D.FR.EUR.FR2.BB.FRMOYTEC...`)."""
+    points: list[YieldCurvePoint] = []
+    lines = csv_text.lstrip("\ufeff").splitlines()
+    col_tenors: dict[int, float] = {}
+
+    for row in csv.reader(lines):
+        if not row:
+            continue
+        first = row[0].strip()
+        if first.lower().startswith("series key"):
+            for col_i, raw_key in enumerate(row[1:], start=1):
+                tenor = _BDF_TEC_TENOR_BY_KEY.get(raw_key.strip())
+                if tenor is not None:
+                    col_tenors[col_i] = tenor
+            continue
+
+        if not col_tenors:
+            continue
+
+        obs_dt = _parse_iso_or_slash_date(first)
+        if obs_dt is None or obs_dt < start_date:
+            continue
+
+        for col_i, tenor in col_tenors.items():
+            if col_i < len(row):
+                val = parse_clean_float(row[col_i])
+                if val is not None:
+                    points.append(
+                        YieldCurvePoint(
+                            country_iso="FRA",
+                            curve_type="BENCHMARK_PAR",
+                            obs_date=obs_dt,
+                            tenor_years=tenor,
+                            yield_pct=round(val, 5),
+                            source_method="OFFICIAL_BENCHMARK",
+                            provider="BDF_WEBSTAT",
+                        )
+                    )
+    return points
+
+
 def fetch_france_oat(start_date: date) -> CurveFetchResult:
-    """Fetch official Banque de France daily Constant-Maturity OAT yields (1Y-30Y)."""
-    res = CurveFetchResult(country_iso="FRA", provider="BDF_FM")
-    series_map = {
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC1.HSTA": 1.0,
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC2.HSTA": 2.0,
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC3.HSTA": 3.0,
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC5.HSTA": 5.0,
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC7.HSTA": 7.0,
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC10.HSTA": 10.0,
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC15.HSTA": 15.0,
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC20.HSTA": 20.0,
-        "BDF/FM/D.FR.EUR.FR2.BB.FRMOYTEC30.HSTA": 30.0,
-    }
+    """Fetch official Banque de France daily Constant-Maturity OAT yields (TEC 1Y-30Y).
+
+    Uses Banque de France's direct Webstat CSV export (`selection/5385693`, with automatic basket-ID
+    discovery via Webstat Explore v2.1 metadata if rotated) so French OAT curves stay zero-lag daily,
+    falling back to DBnomics only if Webstat is unreachable.
+    """
+    res = CurveFetchResult(country_iso="FRA", provider="BDF_WEBSTAT")
+
     with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
+        basket_id = _BDF_DEFAULT_TEC_BASKET
         try:
             resp = client.get(
-                "https://api.db.nomics.world/v22/series",
-                params={"series_ids": ",".join(series_map.keys()), "observations": "1", "limit": "50"},
+                f"https://webstat.banque-france.fr/export/csv-columns/en/selection/{basket_id}"
             )
             res.http_requests += 1
+            if resp.status_code != 200:
+                meta_resp = client.get(
+                    "https://webstat.banque-france.fr/api/explore/v2.1/catalog/datasets/"
+                    "fm-d-fr-eur-fr2-bb-frmoytec10-hsta"
+                )
+                res.http_requests += 1
+                if meta_resp.status_code == 200:
+                    baskets_str = (
+                        meta_resp.json()
+                        .get("metas", {})
+                        .get("custom", {})
+                        .get("series_baskets")
+                        or ""
+                    )
+                    discovered = str(baskets_str).split(",")[0].strip()
+                    if discovered and discovered != basket_id:
+                        resp = client.get(
+                            f"https://webstat.banque-france.fr/export/csv-columns/en/selection/{discovered}"
+                        )
+                        res.http_requests += 1
             resp.raise_for_status()
-            for doc in resp.json().get("series", {}).get("docs", []):
+            res.points = _parse_bdf_webstat_csv(resp.text, start_date=start_date)
+            if res.points:
+                return res
+        except Exception as exc:
+            res.error = str(exc)
+
+        # Fallback: DBnomics mirror if Webstat direct export is temporarily unavailable
+        res.provider = "BDF_FM"
+        dbn_map = {
+            f"BDF/FM/{k[3:]}": t for k, t in _BDF_TEC_TENOR_BY_KEY.items() if t != 25.0
+        }
+        try:
+            resp_fb = client.get(
+                "https://api.db.nomics.world/v22/series",
+                params={"series_ids": ",".join(dbn_map.keys()), "observations": "1", "limit": "50"},
+            )
+            res.http_requests += 1
+            resp_fb.raise_for_status()
+            for doc in resp_fb.json().get("series", {}).get("docs", []):
                 full_id = f"{doc['provider_code']}/{doc['dataset_code']}/{doc['series_code']}"
-                tenor = series_map.get(full_id)
+                tenor = dbn_map.get(full_id)
                 if tenor is None:
                     continue
                 for p, v in zip(doc.get("period", []), doc.get("value", [])):
@@ -646,6 +736,8 @@ def fetch_france_oat(start_date: date) -> CurveFetchResult:
                             provider="BDF_FM",
                         )
                     )
+            if res.points:
+                res.error = None
         except Exception as exc:
             res.error = str(exc)
     return res

@@ -92,7 +92,7 @@ Series resolution uses a declarative YAML registry ([config/](config/)) with pri
 ### Official G10 Yield Curve Feeds (`src/econwatch/markets/curve_connectors.py`)
 
 - **Official Zero-Coupon & Svensson Weights:** US Federal Reserve GSW (Nominal + TIPS Real), ECB AAA (`YC`), Deutsche Bundesbank (`BBSIS`), Bank of England GLC (Nominal + Real), RBA (`F17-1`), and Swiss National Bank (`rendoblid`).
-- **Official Benchmark Curves + EconWatch Variable-Projection NSS Fitter ([nss.py](src/econwatch/markets/nss.py)):** Banque de France OAT (`FRMOYTEC`), Japan Ministry of Finance JGB (`1Y–40Y`), Bank of Canada Valet (`3M–30Y`), and Norges Bank (`3Y, 5Y, 10Y`).
+- **Official Benchmark Curves + EconWatch Variable-Projection NSS Fitter ([nss.py](src/econwatch/markets/nss.py)):** Banque de France Webstat direct OAT (`FRMOYTEC` `1Y–30Y`), Japan Ministry of Finance JGB (`1Y–40Y`), Bank of Canada Valet (`3M–30Y`), and Norges Bank (`3M–10Y`).
 
 ### Note on PMI Coverage
 S&P Global PMI release PDFs are copyright/ToS-restricted for automated scraping and lack multi-year historical data tables for backtesting. EconWatch instead models **free official manufacturing & business survey proxies** (`PMI_MFG_SURVEY` + `OECD_CLI`, 15–55 years of history) inside the econometric panel while capturing qualitative S&P Global / ISM / NBS PMI headlines inside the **Weekly Tracking** news scan.

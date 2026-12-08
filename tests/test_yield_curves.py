@@ -178,3 +178,26 @@ def test_daily_acm_5f_and_ns_3f_term_premium_decomposition() -> None:
     )
     assert dts_real_sp == []
     assert dts_real_ns == []
+
+
+def test_bdf_webstat_csv_parser() -> None:
+    """Direct Banque de France Webstat CSV parser handles BOM, metadata rows, weekend dashes, and start_date."""
+    from datetime import date
+
+    from econwatch.markets.curve_connectors import _parse_bdf_webstat_csv
+
+    sample_csv = (
+        "\ufeffTitle:,Constant maturity rate 1 year,Constant maturity rate 10 years,Constant maturity rate 30 years\n"
+        "Series key:,FM.D.FR.EUR.FR2.BB.FRMOYTEC1.HSTA,FM.D.FR.EUR.FR2.BB.FRMOYTEC10.HSTA,FM.D.FR.EUR.FR2.BB.FRMOYTEC30.HSTA\n"
+        "Unit:,Percent (PC),Percent (PC),Percent (PC)\n"
+        "2026-12-07,3.305,4.489,5.095\n"
+        "2026-12-06,-,-,-\n"
+        "2026-12-04,3.321,4.568,5.155\n"
+        "2020-01-02,-0.55,-0.11,0.72\n"
+    )
+    pts = _parse_bdf_webstat_csv(sample_csv, start_date=date(2026, 12, 1))
+    assert len(pts) == 6
+    assert all(p.provider == "BDF_WEBSTAT" for p in pts)
+    by_dt_tenor = {(p.obs_date, p.tenor_years): p.yield_pct for p in pts}
+    assert by_dt_tenor[(date(2026, 12, 7), 10.0)] == 4.489
+    assert by_dt_tenor[(date(2026, 12, 7), 30.0)] == 5.095
