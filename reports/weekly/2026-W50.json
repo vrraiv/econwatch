@@ -1,6 +1,6 @@
 {
   "weekId": "2026-W50",
-  "generatedAt": "2026-12-08T04:05:39.711085+00:00",
+  "generatedAt": "2026-12-08T04:17:31.907657+00:00",
   "asOfDate": "2026-12-07",
   "windowDays": 7,
   "headlineSummary": "Captured 565 macro prints across 48 economies over the last 7 days (205 improving vs. 252 declining). Largest 45D G10 Q0 upgrade: ITA (+0.47pp SAAR led by Construction Output). Largest 45D G10 Q0 downgrade: CHE (-0.13pp SAAR weighed down by Headline CPI (YoY)).",
@@ -1011,7 +1011,12 @@
       "publishedDate": "2026-12-04",
       "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "takeaway": "November US factory activity cooled modestly from October's 54.9 peak but remained solidly expansionary alongside resilient Q3 GDP growth (~4.3% SAAR) and sticky core PCE (~3.3% YoY). Markets are leaning hawkish into the mid-December FOMC meeting, closely watching the 2027 dot plot as lengthening supplier delivery times keep input cost pressures elevated.",
-      "tags": ["USA", "FOMC", "PMI", "Inflation"]
+      "tags": [
+        "USA",
+        "FOMC",
+        "PMI",
+        "Inflation"
+      ]
     },
     {
       "headline": "Eurozone Manufacturing PMI Hits 4.5-Year High (53.0) as AI & Defense Capex Offset French Drag",
@@ -1020,7 +1025,13 @@
       "publishedDate": "2026-12-03",
       "url": "https://www.ecb.europa.eu/press/pr/date/2026/html/index.en.html",
       "takeaway": "Eurozone factory output climbed to its strongest reading since May 2022, led by the Netherlands, Germany, and Ireland while France lagged in contraction (echoing EconWatch's negative FRA Q3 GDP print). With energy-driven inflation risks persisting across European importers, ECB rhetoric has turned distinctly defensive into mid-December.",
-      "tags": ["EA20", "ECB", "PMI", "Germany", "France"]
+      "tags": [
+        "EA20",
+        "ECB",
+        "PMI",
+        "Germany",
+        "France"
+      ]
     },
     {
       "headline": "Japan Manufacturing PMI Rises to 53.6 on AI & Semiconductor Exports Ahead of BOJ Policy Decision",
@@ -1029,7 +1040,12 @@
       "publishedDate": "2026-12-03",
       "url": "https://www.boj.or.jp/en/mopo/mpmdeci/index.htm",
       "takeaway": "Japanese factory output expanded for an 11th straight month on robust North American and Asian orders for semiconductors and data-center hardware, matching the sharp jump in BoJ Tankan business sentiment (+19). Persistent yen weakness near 160-170 and sticky core inflation keep markets priced for further BOJ normalization toward ~1.5%.",
-      "tags": ["JPN", "BOJ", "PMI", "Semiconductors"]
+      "tags": [
+        "JPN",
+        "BOJ",
+        "PMI",
+        "Semiconductors"
+      ]
     },
     {
       "headline": "China PMI Splits: Official NBS Factory Gauge Holds in Contraction (49.4) vs. Private Survey Expansion (51.6)",
@@ -1038,7 +1054,12 @@
       "publishedDate": "2026-12-02",
       "url": "https://www.stats.gov.cn/english/",
       "takeaway": "China's official NBS manufacturing PMI ticked up just 0.1pt to 49.4—a second straight month below 50—reflecting soft domestic demand even as the production sub-index returned to 50.5 and high-tech equipment exports drove a surging trade surplus. Private export-oriented gauges remained expansionary at 51.6.",
-      "tags": ["CHN", "PMI", "Trade", "EmergingAsia"]
+      "tags": [
+        "CHN",
+        "PMI",
+        "Trade",
+        "EmergingAsia"
+      ]
     },
     {
       "headline": "AI Hardware Capex Supercycle Widens Global Growth Divergence Across APAC Exporters",
@@ -1047,7 +1068,12 @@
       "publishedDate": "2026-12-05",
       "url": "https://www.oecd.org/en/topics/sub-issues/economic-outlook.html",
       "takeaway": "Global GDP growth is tracking near ~3% despite tighter financial conditions and Middle East energy-cost headwinds, propelled by structural AI infrastructure capex. Tech-export hubs—highlighted by Taiwan's double-digit Q3 real GDP surge (+14.4% YoY) and resilient US/Korean industrial demand—continue to decouple from energy-importing laggards.",
-      "tags": ["Global", "AI-Capex", "TWN", "GDP"]
+      "tags": [
+        "Global",
+        "AI-Capex",
+        "TWN",
+        "GDP"
+      ]
     }
   ]
 }
