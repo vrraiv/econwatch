@@ -300,6 +300,18 @@ indicators:
     higher_is_expansionary: null
     description: Current account balance expressed as percentage of nominal GDP.
 
+  - code: REER
+    name: Real Effective Exchange Rate (BIS Broad)
+    short_name: BIS Broad REER
+    category: EXTERNAL_SECTOR
+    default_frequency: M
+    default_units: INDEX
+    default_transform: LEVEL
+    expected_release_lag_days: 25
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: BIS Broad CPI-deflated trade-weighted Real Effective Exchange Rate (64-economy basket; higher = stronger real currency).
+
   # ==========================================================================
   # 5. INFLATION_LABOR
   # ==========================================================================
@@ -560,3 +572,135 @@ indicators:
     staleness_buffer_days: 6
     higher_is_expansionary: true
     description: Primary domestic stock market index (or MSCI country ETF fallback).
+
+  - code: COMM_ALL_IDX
+    name: IMF All Primary Commodities Price Index
+    short_name: All Commodities
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: IMF Primary Commodity Price System (PCPS) All Commodities index (2016=100, USD).
+
+  - code: COMM_ENERGY_IDX
+    name: IMF Energy Commodities Price Index
+    short_name: Energy Index
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: IMF PCPS Energy price index (crude oil, natural gas, coal; 2016=100, USD).
+
+  - code: COMM_METALS_IDX
+    name: IMF Base Metals Price Index
+    short_name: Metals Index
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: IMF PCPS Base Metals price index (copper, iron ore, aluminum, nickel; 2016=100, USD).
+
+  - code: COMM_FOOD_IDX
+    name: IMF Food & Agriculture Price Index
+    short_name: Food & Agri Index
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: INDEX
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: IMF PCPS Food & Agricultural commodities price index (2016=100, USD).
+
+  - code: COMM_BRENT
+    name: Brent Crude Oil Benchmark (USD/bbl)
+    short_name: Brent Crude
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: USD
+    default_transform: YOY_PCT
+    expected_release_lag_days: 3
+    staleness_buffer_days: 10
+    higher_is_expansionary: null
+    description: Europe Brent Spot / Front-Month Crude Oil price in USD per barrel.
+
+  - code: COMM_COPPER
+    name: Copper Benchmark (USD)
+    short_name: Copper
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: USD
+    default_transform: YOY_PCT
+    expected_release_lag_days: 3
+    staleness_buffer_days: 10
+    higher_is_expansionary: null
+    description: High-grade Copper futures / LME benchmark price in USD.
+
+  - code: COMM_IRON_ORE
+    name: Iron Ore 62% Fe CFR China (USD/mt)
+    short_name: Iron Ore
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: USD
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: Global price of Iron Ore 62% Fe CFR China in USD per dry metric ton (IMF/FRED).
+
+  - code: COMM_GOLD
+    name: Gold Spot / Futures Benchmark (USD/oz)
+    short_name: Gold
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: USD
+    default_transform: YOY_PCT
+    expected_release_lag_days: 3
+    staleness_buffer_days: 10
+    higher_is_expansionary: null
+    description: COMEX Gold front-month futures benchmark price in USD per troy ounce.
+
+  - code: COMM_NATGAS_EU
+    name: European Natural Gas TTF (USD/MMBtu)
+    short_name: EU NatGas TTF
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: USD
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: Global price of Natural Gas, EU TTF benchmark in USD per MMBtu (IMF/FRED).
+
+  - code: COMM_COAL_AU
+    name: Australian Thermal Coal Benchmark (USD/mt)
+    short_name: AU Thermal Coal
+    category: MONETARY_MARKETS
+    default_frequency: M
+    default_units: USD
+    default_transform: YOY_PCT
+    expected_release_lag_days: 35
+    staleness_buffer_days: 25
+    higher_is_expansionary: null
+    description: Global price of Australian Newcastle Thermal Coal in USD per metric ton (IMF/FRED).
+
+  - code: COMM_SOYBEANS
+    name: Soybeans Benchmark (USD)
+    short_name: Soybeans
+    category: MONETARY_MARKETS
+    default_frequency: D
+    default_units: USD
+    default_transform: YOY_PCT
+    expected_release_lag_days: 3
+    staleness_buffer_days: 10
+    higher_is_expansionary: null
+    description: CBOT Soybeans front-month futures / IMF benchmark price in USD.

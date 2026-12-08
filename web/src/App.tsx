@@ -18,6 +18,7 @@ import {
   Layers,
   LineChart,
   Newspaper,
+  Scale,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -25,6 +26,7 @@ import {
 import { api } from "./api";
 import { ChangeHeatmap } from "./components/ChangeHeatmap";
 import { ForecastStudio } from "./components/ForecastStudio";
+import { FxValuationStudio } from "./components/FxValuationStudio";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
 import { WeeklyTracking } from "./components/WeeklyTracking";
 import { YieldCurveChart, type CurveLineSpec } from "./components/YieldCurveChart";
@@ -33,6 +35,7 @@ import type {
   ChangeTrackerShard,
   EconomyShard,
   ForecastsShard,
+  FxValuationShard,
   HeatmapCell,
   Manifest,
   QualityHealthShard,
@@ -50,6 +53,7 @@ type WorkspaceTab =
   | "economy"
   | "theme"
   | "yield_curves"
+  | "fx"
   | "forecasts"
   | "releases"
   | "health";
@@ -200,8 +204,9 @@ export default function App() {
     { id: "releaseDate", desc: true },
   ]);
 
-  // Forecasts, Change Tracker, Weekly Tracking & Hygiene state
+  // Forecasts, FX Valuation, Change Tracker, Weekly Tracking & Hygiene state
   const [forecastsShard, setForecastsShard] = useState<ForecastsShard | null>(null);
+  const [fxValuation, setFxValuation] = useState<FxValuationShard | null>(null);
   const [changeTracker, setChangeTracker] = useState<ChangeTrackerShard | null>(null);
   const [weeklyReports, setWeeklyReports] = useState<WeeklyReportsIndexShard | null>(null);
   const [health, setHealth] = useState<QualityHealthShard | null>(null);
@@ -298,6 +303,12 @@ export default function App() {
         .then((wr) => setWeeklyReports(wr))
         .catch(() => setWeeklyReports({ builtAt: "", reportsCount: 0, reports: [] }));
     }
+    if (tab === "fx" && fxValuation === null) {
+      api
+        .getFxValuation()
+        .then((fx) => setFxValuation(fx))
+        .catch(() => setFxValuation(null));
+    }
     if (tab === "forecasts" && forecastsShard === null) {
       api
         .getForecasts()
@@ -310,7 +321,7 @@ export default function App() {
         .then((h) => setHealth(h))
         .catch(() => setHealth(null));
     }
-  }, [tab, releases.length, yieldCurves.length, forecastsShard, changeTracker, weeklyReports, health]);
+  }, [tab, releases.length, yieldCurves.length, forecastsShard, fxValuation, changeTracker, weeklyReports, health]);
 
   const activeCountries = useMemo(() => {
     if (!catalog) return [];
@@ -640,6 +651,7 @@ export default function App() {
                 ["economy", "By Economy", TrendingUp],
                 ["theme", "By Theme", Layers],
                 ["yield_curves", "Yield Curves", LineChart],
+                ["fx", "FX Valuation", Scale],
                 ["forecasts", "Forecast Studio", Sparkles],
                 ["releases", "By Release Date", Calendar],
                 ["health", "Data Hygiene", ShieldCheck],
@@ -1617,6 +1629,9 @@ export default function App() {
             onJumpToSeries={jumpToSeries}
           />
         )}
+
+        {/* 4B. FX FAIR VALUE STUDIO */}
+        {tab === "fx" && <FxValuationStudio shard={fxValuation} />}
 
         {/* 5. MULTI-MODEL FORECAST CENTER & FAN-CHART STUDIO */}
         {tab === "forecasts" && (

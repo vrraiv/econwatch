@@ -8,10 +8,11 @@ Local-first, **$0-data-cost Global Macro & Financial Forecasting Warehouse** and
 | :--- | :--- |
 | **Live URL** | `https://econwatch.vikramrai.com` (Cloudflare Workers Static Assets) |
 | **Active Economies** | **49** (13 G10 + Euro Area, G20 non-G10, OECD, and major EMs) |
-| **Canonical Indicators** | **45** across 7 themes (`1,373` active canonical series, `3,574` provider mappings) |
+| **Canonical Indicators** | **57** across 7 themes (`1,430` active canonical series, `3,634` provider mappings) |
 | **Sovereign Yield Curves** | **10** G10 official nominal zero-coupon/benchmark curves + **2** TIPS/Real zero curves |
+| **FX Fair Value Models** | **39** currency zones (`BEER` DOLS+ECM, `BS-PPP`, `STFV`, `BIS Broad REER`, `11` commodities) |
 | **G10 Forecast Projections** | **3,325** active projections (`Q0` through `+8Q`, native QoQ SAAR & compounded YoY) |
-| **Published Static Shards** | **65** JSON shards (~46 MB uncompressed; Brotli-compressed at edge, `< 8 MB` max file) |
+| **Published Static Shards** | **66** JSON shards (~47 MB uncompressed; streamed from Cloudflare R2 `econwatch-data`) |
 | **Recurring Cost** | **$0/month** data feeds + **$0/month** static edge hosting |
 
 ---
@@ -42,7 +43,7 @@ Local-first, **$0-data-cost Global Macro & Financial Forecasting Warehouse** and
 
 ---
 
-## Dashboard Workspaces (9 Tabs)
+## Dashboard Workspaces (10 Tabs)
 
 All charts share a unified [ChartShell.tsx](web/src/components/ChartShell.tsx) template (de-duplicated 10-color high-contrast palette, HiDPI canvas rendering, `tabular-nums` self-hosted Inter Variable & JetBrains Mono Variable typography, non-overlapping titles/legends, and mobile touch-scroll safeguards).
 
@@ -54,9 +55,10 @@ All charts share a unified [ChartShell.tsx](web/src/components/ChartShell.tsx) t
 | **4. By Economy** | Deep-dive single-economy terminal with Canonical / YoY / Sequential / Raw Level transforms, `3Y / 5Y / 10Y / MAX` ranges, CSV export, and ALFRED point-in-time vintage revision tables. |
 | **5. By Theme** | Cross-country overlay chart with quick regional/group baskets (`G7 + EA20`, `Major EMs`, `APAC`, `Europe`, `LatAm`) and custom multi-country selection. |
 | **6. Yield Curves** | Proportional `0–30Y` cross-country zero-coupon overlay, Nominal vs. Real/TIPS toggle, historical curve replay + instantaneous forward curve, `2s10s` slope history, and Svensson $\beta_0/\beta_1$ + `3M` carry-and-roll matrix. |
-| **7. Forecast Studio** | Interactive conformal fan chart (`50%` & `80%` bands) + model overlay toggles, **30D / 45D / 60D / 90D Banbura-Modugno forecast-driver attribution**, convex stacking weights, Bottom-Up GDP expenditure decomposition, IMF WEO-style regional GDP table (`YoY %` & `QoQ SAAR %` toggle), Nowcast Studio, Macro Horizon Matrix (`Q0–Q+8`), Yield Path Matrix, and sortable OOS Backtest Leaderboard. |
-| **8. By Release Date** | Sortable, searchable stream of latest canonical prints with actual, prior, vintage revision $\Delta$, and next expected release date. |
-| **9. Data Hygiene** | Live telemetry of recent ETL ingestion runs and open staleness/outlier/rebase quarantine flags. |
+| **7. FX Valuation** | Global FX Fair Value Studio ([FxValuationStudio.tsx](web/src/components/FxValuationStudio.tsx)) across **39 currency zones** (`G10 Float`, `Liquid EM`, `Managed/Peg`): cross-currency misalignment bar chart (`BEER`, `STFV`, `BS-PPP`, `BIS Broad REER`), historical Spot vs. BEER Fair Value (`±1σ` band) & Relative PPP chart, fundamental driver breakdown (real yield diffs, country-specific commodity Terms of Trade, CA/GDP, Balassa–Samuelson productivity), ECM half-life, and live USD commodity benchmark strip. |
+| **8. Forecast Studio** | Interactive conformal fan chart (`50%` & `80%` bands) + model overlay toggles, **30D / 45D / 60D / 90D Banbura-Modugno forecast-driver attribution**, convex stacking weights, Bottom-Up GDP expenditure decomposition, IMF WEO-style regional GDP table (`YoY %` & `QoQ SAAR %` toggle), Nowcast Studio, Macro Horizon Matrix (`Q0–Q+8`), Yield Path Matrix, and sortable OOS Backtest Leaderboard. |
+| **9. By Release Date** | Sortable, searchable stream of latest canonical prints with actual, prior, vintage revision $\Delta$, and next expected release date. |
+| **10. Data Hygiene** | Live telemetry of recent ETL ingestion runs and open staleness/outlier/rebase quarantine flags. |
 
 ---
 
@@ -81,7 +83,7 @@ Series resolution uses a declarative YAML registry ([config/](config/)) with pri
 | `BCRP_PERU` | [bcrp_peru.py](src/econwatch/connectors/bcrp_peru.py) | Banco Central de Reserva del Perú quarterly GDP & monthly CPI |
 | `BCRA_ARG` | [bcra_argentina.py](src/econwatch/connectors/bcra_argentina.py) | Banco Central de la República Argentina inflation & policy data |
 | `BOC_VALET` | [boc_valet.py](src/econwatch/connectors/boc_valet.py) | Bank of Canada Valet rates, core CPI measures, and FX |
-| `BIS_SDMX` | [bis_sdmx.py](src/econwatch/connectors/bis_sdmx.py) | BIS central bank policy rates, real property prices, credit-to-GDP, and REER |
+| `BIS_SDMX` | [bis_sdmx.py](src/econwatch/connectors/bis_sdmx.py) | BIS central bank policy rates, real property prices, and **Broad REER (`WS_EER`, 46 economies)** |
 | `DBNOMICS` | [dbnomics.py](src/econwatch/connectors/dbnomics.py) | Broad OECD/Eurostat/IMF/BIS fallback templates |
 | `WORLD_BANK` | [world_bank.py](src/econwatch/connectors/world_bank.py) | World Bank WDI annual structural fallbacks |
 | `IMF_DATAMAPPER` | [imf_datamapper.py](src/econwatch/connectors/imf_datamapper.py) | IMF WEO fiscal/external ratio fallbacks |
@@ -167,6 +169,9 @@ uv run econwatch quality check --tier ALL
 # Re-run G10 multi-model forecasts + backtest + 45D Shapley attribution (~10-15 min full G10, ~90s single country)
 uv run econwatch forecast run --tier G10
 uv run econwatch forecast run --country USA
+
+# Re-run FX Fair Value suite (BEER, BS-PPP, STFV, BIS REER & Commodity ToT)
+uv run econwatch fx run
 
 # Generate or update the current ISO week's briefing in reports/weekly/
 uv run econwatch report weekly --days 7

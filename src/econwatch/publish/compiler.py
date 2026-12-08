@@ -12,6 +12,7 @@ import numpy as np
 
 from econwatch.config import Settings, get_settings
 from econwatch.db.connection import connect_warehouse
+from econwatch.fx.valuation import compile_fx_valuation_shard
 from econwatch.markets.curve_pipeline import compile_yield_curves_shard
 from econwatch.quality.transforms import compute_transformed_series, summarize_series
 
@@ -919,6 +920,11 @@ def compile_static_shards(
     # 7. Write Yield Curves shard (`markets/yield_curves_g10.json`)
     _, yc_bytes = compile_yield_curves_shard(cfg, out_dir=target_dir)
     bytes_written += yc_bytes
+    files_written += 1
+
+    # 7a. Write FX Fair Value shard (`markets/fx_valuation.json`)
+    _, fx_bytes = compile_fx_valuation_shard(cfg, out_dir=target_dir)
+    bytes_written += fx_bytes
     files_written += 1
 
     # 7b. Write Weekly Tracking Reports index shard (`reports/weekly_index.json`)

@@ -3,6 +3,7 @@ import type {
   ChangeTrackerShard,
   EconomyShard,
   ForecastsShard,
+  FxValuationShard,
   HeatmapCell,
   Manifest,
   QualityHealthShard,
@@ -42,5 +43,6 @@ export const api = {
   getForecasts: () => fetchShard<ForecastsShard>("forecasts/matrix_latest.json"),
   getHealth: () => fetchShard<QualityHealthShard>("quality/health.json"),
   getYieldCurves: () => fetchShard<YieldCurvesShard>("markets/yield_curves_g10.json"),
+  getFxValuation: () => fetchShard<FxValuationShard>("markets/fx_valuation.json"),
   getWeeklyReports: () => fetchShard<WeeklyReportsIndexShard>("reports/weekly_index.json"),
 };

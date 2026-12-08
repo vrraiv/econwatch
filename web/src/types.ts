@@ -421,3 +421,98 @@ export interface WeeklyReportsIndexShard {
   reportsCount: number;
   reports: WeeklyReport[];
 }
+
+export interface CommodityBenchmark {
+  code: string;
+  label: string;
+  latestDate: string;
+  latestValue: number | null;
+  yoyPct: number | null;
+}
+
+export interface FxCommodityWeight {
+  code: string;
+  label: string;
+  weight: number;
+  effectiveWeight: number;
+}
+
+export interface FxValuationEntry {
+  countryIso: string;
+  countryName: string;
+  currency: string;
+  pair: string;
+  quoteMode: "USD_PER_LCU" | "LCU_PER_USD" | "INDEX";
+  region: string;
+  tier: string;
+  isG10: boolean;
+  regime: "G10_FLOAT" | "EM_FLOAT" | "MANAGED_OR_PEG";
+  signal: string;
+  asOfDate: string;
+  spot: number | null;
+  beerFairValue: number | null;
+  beerMisalignmentPct: number;
+  beerZscore: number;
+  pppFairValue: number | null;
+  pppMisalignmentPct: number;
+  bsPppFairValue: number | null;
+  bsPppMisalignmentPct: number;
+  compositeMisalignmentPct: number;
+  stfvFairValue: number | null;
+  stfvMisalignmentPct: number | null;
+  stfvZscore: number | null;
+  stfvR2: number | null;
+  stfvDrivers3mPct: Record<string, number> | null;
+  reerLatest: number | null;
+  reerPppMisalignmentPct: number | null;
+  reerBeerMisalignmentPct: number | null;
+  rateBasis: string;
+  realRateDiffPct: number | null;
+  fwdRealRateDiffPct: number | null;
+  currentAccountPctGdp: number | null;
+  commodityTot1yPct: number | null;
+  beerDriversPct: {
+    realRateDiff: number;
+    commodityTot: number;
+    externalBalance: number;
+    productivity: number;
+  };
+  beerDiagnostics: {
+    r2: number | null;
+    ecmSpeed: number | null;
+    halfLifeQuarters: number | null;
+    nObs: number;
+    betas: {
+      realRateDiff: number;
+      commodityTot: number;
+      externalBalance: number;
+      productivity: number;
+    };
+  };
+  commodityBasket: FxCommodityWeight[];
+  history: {
+    dates: string[];
+    spot: (number | null)[];
+    beerFv: (number | null)[];
+    pppFv: (number | null)[];
+    beerUpper: (number | null)[];
+    beerLower: (number | null)[];
+    beerMisalignmentPct: (number | null)[];
+  };
+}
+
+export interface FxValuationShard {
+  builtAt: string;
+  currenciesCount: number;
+  summary: {
+    g10FloatCount: number;
+    emFloatCount: number;
+    managedCount: number;
+    mostUndervaluedG10: { currency: string; pair: string; beerPct: number } | null;
+    mostOvervaluedG10: { currency: string; pair: string; beerPct: number } | null;
+    broadUsdBeerPct: number | null;
+    broadUsdReer: number | null;
+  };
+  commodities: CommodityBenchmark[];
+  currencies: FxValuationEntry[];
+}

@@ -1,0 +1,70 @@
+# Official BIS Broad REER (WS_EER: 46 economies, 30Y+ monthly history)
+# + Global Commodity Benchmarks (FRED IMF PCPS + Daily yfinance Futures) for FX Fair Value / Terms of Trade
+series:
+  # ==========================================================================
+  # 1. BIS BROAD REAL EFFECTIVE EXCHANGE RATES (WS_EER: M.R.B.<ISO2>)
+  # ==========================================================================
+  - { country_iso: USA, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.US, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: EA20, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.XM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: DEU, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.DE, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: FRA, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.FR, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: ITA, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.IT, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: ESP, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.ES, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: NLD, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.NL, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: BEL, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.BE, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: AUT, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.AT, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: IRL, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.IE, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: FIN, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.FI, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: PRT, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.PT, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: GBR, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.GB, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: JPN, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.JP, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: CAN, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.CA, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: AUS, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.AU, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: NZL, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.NZ, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: CHE, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.CH, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: SWE, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.SE, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: NOR, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.NO, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: DNK, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.DK, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: POL, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.PL, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: CZE, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.CZ, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: HUN, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.HU, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: ROU, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.RO, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: ISR, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.IL, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: CHN, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.CN, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: IND, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.IN, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: BRA, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.BR, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: KOR, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.KR, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: MEX, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.MX, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: IDN, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.ID, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: SAU, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.SA, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: TUR, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.TR, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: ARG, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.AR, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL, anomaly_mad_threshold: 12.0 }
+  - { country_iso: ZAF, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.ZA, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: CHL, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.CL, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: COL, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.CO, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: PER, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.PE, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: TWN, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.TW, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: SGP, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.SG, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: HKG, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.HK, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: ARE, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.AE, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: THA, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.TH, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: MYS, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.MY, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+  - { country_iso: PHL, indicator_code: REER, provider: BIS_SDMX, provider_dataset: BIS/WS_EER, series_id: M.R.B.PH, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, transform: LEVEL }
+
+  # ==========================================================================
+  # 2. GLOBAL COMMODITY BENCHMARKS (USD, Stored Under USA Global Benchmarks)
+  # ==========================================================================
+  - { country_iso: USA, indicator_code: COMM_ALL_IDX, provider: FRED, series_id: PALLFNFINDEXM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_ENERGY_IDX, provider: FRED, series_id: PNRGINDEXM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_METALS_IDX, provider: FRED, series_id: PMETAINDEXM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_FOOD_IDX, provider: FRED, series_id: PFOODINDEXM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_BRENT, provider: FRED, series_id: DCOILBRENTEU, priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_BRENT, provider: YFINANCE, series_id: "BZ=F", priority_rank: 2, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_COPPER, provider: YFINANCE, series_id: "HG=F", priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_COPPER, provider: FRED, series_id: PCOPPUSDM, priority_rank: 2, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_IRON_ORE, provider: FRED, series_id: PIORECRUSDM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_GOLD, provider: YFINANCE, series_id: "GC=F", priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_NATGAS_EU, provider: FRED, series_id: PNGASEUUSDM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT, anomaly_mad_threshold: 12.0 }
+  - { country_iso: USA, indicator_code: COMM_COAL_AU, provider: FRED, series_id: PCOALAUUSDM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT, anomaly_mad_threshold: 12.0 }
+  - { country_iso: USA, indicator_code: COMM_SOYBEANS, provider: YFINANCE, series_id: "ZS=F", priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_SOYBEANS, provider: FRED, series_id: PSOYBUSDM, priority_rank: 2, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }

@@ -12,6 +12,7 @@ from rich.table import Table
 from econwatch.config import get_settings
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
 from econwatch.forecasting.runner import run_forecast_pipeline
+from econwatch.fx.valuation import compile_fx_valuation_shard
 from econwatch.markets.curve_pipeline import run_yield_curve_ingestion
 from econwatch.pipeline import run_ingestion_pipeline
 from econwatch.publish.compiler import compile_static_shards
@@ -30,12 +31,14 @@ registry_app = typer.Typer(help="Compile, sync, and audit the Canonical Series R
 quality_app = typer.Typer(help="Run automated staleness and anomaly hygiene checks.")
 curves_app = typer.Typer(help="Ingest official G10 zero-coupon & benchmark sovereign yield curves.")
 forecast_app = typer.Typer(help="Run multi-model quantitative macro & yield curve forecasts + backtests.")
+fx_app = typer.Typer(help="Estimate FX Fair Value models (BEER, Balassa-Samuelson PPP, STFV, BIS REER).")
 report_app = typer.Typer(help="Generate structured weekly macro tracking reports.")
 
 app.add_typer(registry_app, name="registry")
 app.add_typer(quality_app, name="quality")
 app.add_typer(curves_app, name="curves")
 app.add_typer(forecast_app, name="forecast")
+app.add_typer(fx_app, name="fx")
 app.add_typer(report_app, name="report")
 
 console = Console()
@@ -294,6 +297,47 @@ def forecast_run_cmd(
             f"{s.duration_ms / 1000.0:.1f}",
         )
     console.print(table)
+
+
+@fx_app.command("run")
+def fx_run_cmd() -> None:
+    """Estimate BEER, Relative/BS-PPP, STFV, and BIS REER valuations and write `markets/fx_valuation.json`."""
+    cfg = get_settings()
+    payload, n_bytes = compile_fx_valuation_shard(cfg)
+    table = Table(title=f"EconWatch FX Fair Value Summary ({payload['currenciesCount']} Currencies)")
+    table.add_column("Pair", style="bold cyan")
+    table.add_column("Regime")
+    table.add_column("Spot", justify="right")
+    table.add_column("BEER FV", justify="right")
+    table.add_column("BEER %", justify="right")
+    table.add_column("STFV %", justify="right")
+    table.add_column("BS-PPP %", justify="right")
+    table.add_column("REER %", justify="right")
+    table.add_column("Half-Life", justify="right")
+    table.add_column("Signal")
+
+    def _p(v: float | None) -> str:
+        if v is None:
+            return "-"
+        col = "green" if v <= -4.0 else ("red" if v >= 4.0 else "white")
+        return f"[{col}]{v:+.1f}%[/{col}]"
+
+    for c in payload["currencies"]:
+        hl = c["beerDiagnostics"].get("halfLifeQuarters")
+        table.add_row(
+            c["pair"],
+            c["regime"],
+            str(c["spot"]),
+            str(c["beerFairValue"]),
+            _p(c["beerMisalignmentPct"]),
+            _p(c["stfvMisalignmentPct"]),
+            _p(c["bsPppMisalignmentPct"]),
+            _p(c["reerBeerMisalignmentPct"]),
+            f"{hl:.1f}Q" if hl is not None else "-",
+            c["signal"],
+        )
+    console.print(table)
+    console.print(f"[green]Written markets/fx_valuation.json ({n_bytes / 1024:.1f} KB)[/green]")
 
 
 @report_app.command("weekly")
