@@ -18,6 +18,7 @@ from econwatch.forecasting.models.base import (
 from econwatch.forecasting.panel import CountryForecastPanel, add_quarters, quarter_label
 
 _DFM_VAR_META: dict[str, tuple[str, int]] = {
+    "GDP_QOQ_LOG": ("Quarterly Real GDP Release", 32),
     "IND_PROD_LOG_MOM": ("Industrial Production", 42),
     "RETAIL_SALES_LOG_MOM": ("Retail Sales", 35),
     "CONSTRUCTION_OUTPUT_LOG_MOM": ("Construction Output", 45),
@@ -48,10 +49,12 @@ def _compute_window_news_attribution(
     as_of_date: date,
     windows_days: tuple[int, ...] = (30, 45, 60, 90),
 ) -> dict[str, dict[str, object]]:
-    """Fixed-parameter Banbura-Modugno 2-way Shapley Kalman decomposition over arbitrary N-day windows.
+    """Single-pass fixed-parameter Banbura-Modugno Kalman news attribution via `res.news()`.
 
-    Answers: 'Which variable drove the change in the GDP forecast the most in the last N days?'
-    Returns exact additive contributions (in both QoQ SAAR pp and YoY pp) plus data surprises.
+    Masks both monthly indicators and quarterly GDP releases estimated to have arrived after
+    `as_of_date - w_days`, then invokes statsmodels' exact Banbura-Modugno gain decomposition:
+      delta = sum_j b_j * (x_j - E[x_j | prev])
+    Guarantees order-independent additive contributions in a single smoother pass per window.
     """
     if "GDP_QOQ_LOG" not in full_pred.columns or q0_period_m not in full_pred.index:
         return {}
@@ -61,24 +64,11 @@ def _compute_window_news_attribution(
         return {}
     now_saar = float(qoq_log_to_saar(now_qoq))
 
-    def _eval_smoothed_q0(m_df: pd.DataFrame) -> tuple[float, pd.DataFrame] | None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            r_sub = res.apply(m_df, endog_quarterly=endog_q, retain_standardization=True)  # type: ignore[attr-defined]
-            p_sub = r_sub.get_prediction(
-                end=last_m_period + forecast_months,
-                information_set="smoothed",
-            ).predicted_mean
-            p_sub = p_sub[~p_sub.index.duplicated(keep="last")].sort_index()
-            if "GDP_QOQ_LOG" not in p_sub.columns or q0_period_m not in p_sub.index:
-                return None
-            val = float(p_sub.loc[q0_period_m, "GDP_QOQ_LOG"])
-            return (val, p_sub) if np.isfinite(val) else None
-
     out: dict[str, dict[str, object]] = {}
     for w_days in windows_days:
         cutoff_dt = as_of_date - timedelta(days=w_days)
         m_base = endog_m.copy()
+        q_base = endog_q.copy()
         new_cells_by_col: dict[str, list[pd.Period]] = {}
 
         for col in endog_m.columns:
@@ -93,85 +83,98 @@ def _compute_window_news_attribution(
             if masked_periods:
                 new_cells_by_col[col] = sorted(masked_periods)
 
+        # Also mask quarterly GDP release(s) whose estimated release arrived inside the window
+        if "GDP_QOQ_LOG" in q_base.columns:
+            _, gdp_lag_d = _DFM_VAR_META["GDP_QOQ_LOG"]
+            masked_q: list[pd.Period] = []
+            for p_q in q_base["GDP_QOQ_LOG"].dropna().index:
+                est_rel_q = p_q.to_timestamp(how="end").date() + timedelta(days=gdp_lag_d)
+                if est_rel_q > cutoff_dt:
+                    q_base.loc[p_q, "GDP_QOQ_LOG"] = np.nan
+                    masked_q.append(p_q)
+            if masked_q:
+                new_cells_by_col["GDP_QOQ_LOG"] = sorted(masked_q)
+
         if not new_cells_by_col:
             continue
 
-        base_eval = _eval_smoothed_q0(m_base)
-        if base_eval is None:
-            continue
-        base_qoq, pred_base = base_eval
-        base_saar = float(qoq_log_to_saar(base_qoq))
-        total_qoq = now_qoq - base_qoq
-        total_saar = now_saar - base_saar
-        if not np.isfinite(total_qoq) or abs(total_qoq) > 5.0 or abs(total_saar) > 20.0:
-            continue
-
-        cols_ordered = sorted(new_cells_by_col.keys())
-
-        def _telescopic_pass(col_seq: list[str]) -> dict[str, float] | None:
-            m_cur = m_base.copy()
-            prev_val = base_qoq
-            deltas: dict[str, float] = {}
-            for col in col_seq:
-                for p_idx in new_cells_by_col[col]:
-                    m_cur.loc[p_idx, col] = endog_m.loc[p_idx, col]
-                ev = _eval_smoothed_q0(m_cur)
-                if ev is None or abs(ev[0] - now_qoq) > 6.0:
-                    return None
-                deltas[col] = ev[0] - prev_val
-                prev_val = ev[0]
-            return deltas
-
         try:
-            fwd = _telescopic_pass(cols_ordered)
-            if fwd is None:
-                continue
-            rev = _telescopic_pass(list(reversed(cols_ordered))) if len(cols_ordered) > 1 else fwd
-            if rev is None:
-                continue
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                r_prev = res.apply(m_base, endog_quarterly=q_base, retain_standardization=True)  # type: ignore[attr-defined]
+                nw = res.news(  # type: ignore[attr-defined]
+                    r_prev,
+                    impact_date=q0_period_m,
+                    impacted_variable="GDP_QOQ_LOG",
+                    comparison_type="previous",
+                    original_scale=True,
+                )
         except Exception:
             continue
 
-        # Symmetrized 2-permutation Shapley attribution: sums exactly to total_qoq
-        raw_impacts = {c: 0.5 * (fwd.get(c, 0.0) + rev.get(c, 0.0)) for c in cols_ordered}
+        impacts_tbl = nw.impacts
+        details_tbl = nw.details_by_impact
+        if impacts_tbl is None or impacts_tbl.empty or details_tbl is None or details_tbl.empty:
+            continue
+
+        try:
+            row_imp = impacts_tbl.iloc[0]
+            base_qoq = float(row_imp["estimate (prev)"])
+            new_qoq = float(row_imp["estimate (new)"])
+        except Exception:
+            continue
+
+        if not (np.isfinite(base_qoq) and np.isfinite(new_qoq)):
+            continue
+        base_saar = float(qoq_log_to_saar(base_qoq))
+        new_saar = float(qoq_log_to_saar(new_qoq))
+        total_qoq = new_qoq - base_qoq
+        total_saar = new_saar - base_saar
+        if not np.isfinite(total_qoq) or abs(total_qoq) > 5.0 or abs(total_saar) > 20.0:
+            continue
+
         saar_scale = (total_saar / total_qoq) if abs(total_qoq) > 1e-6 else 4.0
 
+        # Group exact Banbura-Modugno cell impacts by updated variable
+        det_df = details_tbl.reset_index()
         driver_rows: list[dict[str, object]] = []
-        for col in cols_ordered:
-            imp_qoq = raw_impacts[col]
+        for var_name, grp in det_df.groupby("updated variable"):
+            col = str(var_name)
+            imp_qoq = float(grp["impact"].sum())
+            if not np.isfinite(imp_qoq):
+                continue
             imp_saar = imp_qoq * saar_scale
-            last_p = new_cells_by_col[col][-1]
-            act_v = float(endog_m.loc[last_p, col])
-            exp_v = (
-                float(pred_base.loc[last_p, col])
-                if col in pred_base.columns and last_p in pred_base.index and pd.notna(pred_base.loc[last_p, col])
-                else None
-            )
-            col_std = max(float(endog_m[col].dropna().std()), 1.0)
-            if exp_v is not None and (not np.isfinite(exp_v) or abs(act_v - exp_v) > 12.0 * col_std):
-                exp_v = None
-            surp_v = (act_v - exp_v) if (exp_v is not None and np.isfinite(exp_v)) else None
+            grp_sorted = grp.sort_values("update date")
+            last_row = grp_sorted.iloc[-1]
+            act_v = float(last_row["observed"]) if pd.notna(last_row["observed"]) else None
+            exp_v = float(last_row["forecast (prev)"]) if pd.notna(last_row["forecast (prev)"]) else None
+            surp_v = float(last_row["news"]) if pd.notna(last_row["news"]) else None
             label, _ = _DFM_VAR_META.get(col, (col, 30))
             driver_rows.append(
                 {
                     "variable": col,
                     "label": label,
-                    "nReleases": len(new_cells_by_col[col]),
-                    "latestPeriod": str(last_p),
-                    "actual": round(act_v, 3),
+                    "nReleases": int(len(grp_sorted)),
+                    "latestPeriod": str(last_row["update date"]),
+                    "actual": round(act_v, 3) if act_v is not None and np.isfinite(act_v) else None,
                     "expected": round(exp_v, 3) if exp_v is not None and np.isfinite(exp_v) else None,
                     "surprise": round(surp_v, 3) if surp_v is not None and np.isfinite(surp_v) else None,
-                    "impactYoyPp": round(float(imp_qoq), 3),
-                    "impactSaarPp": round(float(imp_saar), 3),
+                    "impactYoyPp": round(imp_qoq, 3),
+                    "impactSaarPp": round(imp_saar, 3),
                 }
             )
+
+        if not driver_rows:
+            continue
 
         driver_rows.sort(key=lambda d: abs(float(d["impactSaarPp"])), reverse=True)
         out[f"{w_days}d"] = {
             "windowDays": w_days,
+            "asOfDate": as_of_date.isoformat(),
             "cutoffDate": cutoff_dt.isoformat(),
+            "attributionMethod": "banbura_modugno_res_news",
             "baselineSaar": round(base_saar, 3),
-            "currentSaar": round(now_saar, 3),
+            "currentSaar": round(new_saar, 3),
             "totalRevisionSaarPp": round(float(total_saar), 3),
             "totalRevisionYoyPp": round(float(total_qoq), 3),
             "drivers": driver_rows,
@@ -223,7 +226,7 @@ def _prepare_dfm_inputs(
     stale_m_cut = latest_m_all - pd.Timedelta(days=365 * 2)
     sel_m = [c for c in sel_m if m_df[c].dropna().index.max() >= stale_m_cut]
 
-    # Drop near-collinear duplicate indicators (|r| > 0.985, e.g. overlapping OECD BTS survey series)
+    # Drop near-collinear duplicate indicators on monthly changes (|r| > 0.95)
     # so DynamicFactorMQ idiosyncratic variance never collapses and destabilizes Kalman smoothing.
     dedup_m: list[str] = []
     # Prioritize PMI_MFG_SURVEY ahead of BUSINESS_CONFIDENCE if both map to the same underlying survey
@@ -236,12 +239,13 @@ def _prepare_dfm_inputs(
         s_c = m_df[c].dropna()
         is_dup = False
         for kept in dedup_m:
-            pair = m_df[[c, kept]].dropna()
-            if len(pair) >= 24:
-                r = float(pair[c].corr(pair[kept]))
-                if np.isfinite(r) and abs(r) > 0.985:
-                    is_dup = True
-                    break
+            pair_lvl = m_df[[c, kept]].dropna()
+            pair_diff = m_df[[c, kept]].diff().dropna()
+            r_lvl = float(pair_lvl[c].corr(pair_lvl[kept])) if len(pair_lvl) >= 24 else 0.0
+            r_diff = float(pair_diff[c].corr(pair_diff[kept])) if len(pair_diff) >= 24 else 0.0
+            if (np.isfinite(r_diff) and abs(r_diff) > 0.95) or (np.isfinite(r_lvl) and abs(r_lvl) > 0.985):
+                is_dup = True
+                break
         if not is_dup and len(s_c) >= 48:
             dedup_m.append(c)
     sel_m = [c for c in sel_m if c in dedup_m]
@@ -261,8 +265,8 @@ def _prepare_dfm_inputs(
     endog_m = endog_m[~endog_m.index.duplicated(keep="last")].sort_index()
 
     # Use quarterly log-growth `GDP_QOQ_LOG` (NOT YoY!) so DynamicFactorMQ's Mariano-Murasawa
-    # tent weights (1, 2, 3, 2, 1) are mathematically exact!
-    if "GDP_QOQ_LOG" not in panel.quarterly_core.columns:
+    # tent weights (1, 2, 3, 2, 1) are mathematically exact! Skip DFM for native-YoY GDP sources.
+    if panel.gdp_is_native_yoy or "GDP_QOQ_LOG" not in panel.quarterly_core.columns:
         return pd.DataFrame(), pd.DataFrame(), {}
 
     q_qoq = panel.quarterly_core["GDP_QOQ_LOG"].dropna().sort_index()
@@ -297,7 +301,7 @@ def _reconstruct_yoy_from_qoq_log(
         last_act = observed_qoq_log.index.max()
         future_part = pred_qoq_log[pred_qoq_log.index > last_act]
         combined = pd.concat([observed_qoq_log, future_part]).sort_index()
-    sum_4q = combined.rolling(4).sum()
+    sum_4q = combined.rolling(4).sum().clip(-60.0, 120.0)
     return (np.exp(sum_4q / 100.0) - 1.0) * 100.0
 
 
@@ -391,7 +395,7 @@ def fit_dfm_nowcast(
                 pd.Period(origin_date, freq="M"),
                 last_m_period,
                 forecast_months,
-                as_of_date=date.today(),
+                as_of_date=panel.as_of_date,
                 windows_days=(30, 45, 60, 90),
             )
         except Exception:

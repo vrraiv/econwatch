@@ -118,7 +118,9 @@ export function WeeklyTracking({
             </div>
           </div>
           <div className="rounded-lg border border-slate-700/70 bg-slate-800/60 p-3">
-            <div className="text-[11px] font-medium text-slate-400">G10 45D Nowcast Revisions</div>
+            <div className="text-[11px] font-medium text-slate-400">
+              45D Nowcast Revisions ({activeReport.forecastMoves.length} Econ)
+            </div>
             <div className="mt-1 flex items-baseline gap-2 font-mono text-lg font-bold">
               <span className="text-emerald-300">{activeReport.stats.g10UpgradedCount} up</span>
               <span className="text-xs text-slate-400">/</span>
@@ -141,7 +143,7 @@ export function WeeklyTracking({
           <div>
             <h3 className="flex items-center gap-1.5 text-sm font-semibold text-white">
               <Sparkles className="h-4 w-4 text-cyan-400" />
-              How Forecasts Moved &amp; Top Variable Drivers (G10)
+              How Forecasts Moved &amp; Top Variable Drivers ({activeReport.forecastMoves.length} Economies)
             </h3>
             <p className="text-[11px] text-slate-300">
               Stacked Ensemble GDP paths alongside exact 45-day Banbura-Modugno Kalman attribution

@@ -102,18 +102,36 @@ def _truncate_panel(
     - Financial market & policy rate series are observed through `origin_dt`.
     """
     cut_ts = pd.Timestamp(origin_dt)
-    q_core = panel.quarterly_core[panel.quarterly_core.index <= cut_ts].copy()
-    comp_lvl = panel.gdp_components_level[panel.gdp_components_level.index <= cut_ts].copy()
-    comp_yoy = panel.gdp_components_yoy[panel.gdp_components_yoy.index <= cut_ts].copy()
-    m_ind = panel.monthly_indicators[panel.monthly_indicators.index <= cut_ts].copy()
+    q_core = (
+        panel.quarterly_core[panel.quarterly_core.index <= cut_ts].copy()
+        if not panel.quarterly_core.empty
+        else panel.quarterly_core.copy()
+    )
+    comp_lvl = (
+        panel.gdp_components_level[panel.gdp_components_level.index <= cut_ts].copy()
+        if not panel.gdp_components_level.empty
+        else panel.gdp_components_level.copy()
+    )
+    comp_yoy = (
+        panel.gdp_components_yoy[panel.gdp_components_yoy.index <= cut_ts].copy()
+        if not panel.gdp_components_yoy.empty
+        else panel.gdp_components_yoy.copy()
+    )
+    m_ind = (
+        panel.monthly_indicators[panel.monthly_indicators.index <= cut_ts].copy()
+        if not panel.monthly_indicators.empty
+        else panel.monthly_indicators.copy()
+    )
 
     if simulate_pub_lags:
         gdp_cut_ts = pd.Timestamp(add_quarters(origin_dt, -1))
         for col in _LAGGED_QUARTERLY_MACRO_COLS:
             if col in q_core.columns:
                 q_core.loc[q_core.index > gdp_cut_ts, col] = np.nan
-        comp_lvl = comp_lvl[comp_lvl.index <= gdp_cut_ts]
-        comp_yoy = comp_yoy[comp_yoy.index <= gdp_cut_ts]
+        if not comp_lvl.empty:
+            comp_lvl = comp_lvl[comp_lvl.index <= gdp_cut_ts]
+        if not comp_yoy.empty:
+            comp_yoy = comp_yoy[comp_yoy.index <= gdp_cut_ts]
 
         # Monthly activity & price releases lag ~1 month behind quarter-end
         m_lag_ts = pd.Timestamp(origin_dt - timedelta(days=28))
@@ -129,6 +147,7 @@ def _truncate_panel(
         gdp_components_yoy=comp_yoy,
         monthly_indicators=m_ind,
         latest_curve_meta=dict(panel.latest_curve_meta),
+        gdp_is_native_yoy=panel.gdp_is_native_yoy,
     )
 
 

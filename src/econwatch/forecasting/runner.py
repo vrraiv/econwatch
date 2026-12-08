@@ -32,6 +32,38 @@ from econwatch.forecasting.panel import build_country_panel, date_to_quarter_end
 from econwatch.quality.transforms import refresh_release_events
 
 
+FORECAST_G10_ISOS: tuple[str, ...] = (
+    "USA",
+    "EA20",
+    "DEU",
+    "FRA",
+    "ITA",
+    "GBR",
+    "JPN",
+    "CAN",
+    "AUS",
+    "NZL",
+    "CHE",
+    "NOR",
+    "SWE",
+)
+
+FORECAST_WAVE2_ISOS: tuple[str, ...] = (
+    "ESP",
+    "NLD",
+    "POL",
+    "CHN",
+    "IND",
+    "KOR",
+    "TWN",
+    "IDN",
+    "BRA",
+    "MEX",
+)
+
+FORECAST_CORE_ISOS: tuple[str, ...] = (*FORECAST_G10_ISOS, *FORECAST_WAVE2_ISOS)
+
+
 @dataclass
 class CountryForecastSummary:
     country_iso: str
@@ -49,7 +81,7 @@ class CountryForecastSummary:
 def run_forecast_pipeline(
     settings: Settings | None = None,
     *,
-    tier: str = "G10",
+    tier: str = "CORE",
     countries_filter: list[str] | None = None,
     run_backtest: bool = True,
     horizons: list[int] | None = None,
@@ -61,9 +93,14 @@ def run_forecast_pipeline(
     origin_q_end = date_to_quarter_end(date.today())
 
     with connect_warehouse(cfg, read_only=False) as conn:
+        tier_u = tier.upper()
         if countries_filter:
             target_isos = [c.upper() for c in countries_filter]
-        elif tier.upper() == "ALL":
+        elif tier_u == "CORE":
+            target_isos = list(FORECAST_CORE_ISOS)
+        elif tier_u == "WAVE2":
+            target_isos = list(FORECAST_WAVE2_ISOS)
+        elif tier_u == "ALL":
             rows = conn.execute(
                 "SELECT country_iso FROM dim_countries ORDER BY is_g10 DESC, country_iso"
             ).fetchall()
@@ -71,7 +108,7 @@ def run_forecast_pipeline(
         else:
             rows = conn.execute(
                 "SELECT country_iso FROM dim_countries WHERE tier = ? ORDER BY country_iso",
-                [tier.upper()],
+                [tier_u],
             ).fetchall()
             target_isos = [r[0] for r in rows]
 

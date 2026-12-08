@@ -206,6 +206,22 @@ templates:
     metadata:
       eurostat_filters: { s_adj: SA, age: TOTAL, unit: PC_ACT, sex: T }
 
+  # --- 2b. LIVE 2026 EUROSTAT HICP (ECOICOP v2, 2025=100, replaces discontinued 2015=100 prc_hicp_midx) ---
+  - indicator_code: CPI_HEADLINE
+    provider: EUROSTAT_DIRECT
+    provider_dataset: prc_hicp_minr
+    series_id_pattern: "prc_hicp_minr.I25.TOTAL.{eurostat_code}"
+    require_field: eurostat_code
+    eligible_countries: [EA20]
+    priority_rank: 0
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { coicop18: TOTAL, unit: I25 }
+      note: "Eurostat Harmonised Index of Consumer Prices (ECOICOP v2, 2025=100, live 2026)"
+
   # --- 3. EUROPEAN COMMISSION SURVEYS (ESI, Industry & Consumer Confidence, Live 2026-11) ---
   - indicator_code: OECD_CLI
     provider: EUROSTAT_DIRECT

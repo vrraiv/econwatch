@@ -53,7 +53,7 @@ series:
   - { country_iso: NGA, indicator_code: FX_SPOT_USD, provider: YFINANCE, series_id: NGN=X, priority_rank: 1, frequency: D, seasonal_adj: NA, units: RATIO, currency: NGN, transform: YOY_PCT, anomaly_mad_threshold: 12.0 }
 
   # --- Daily Headline Equity Benchmarks (Rank 1 Domestic Index + Rank 2 MSCI Country ETF) ---
-  - { country_iso: CHN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "000300.SS", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: CNY, transform: YOY_PCT }
+  - { country_iso: CHN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "000001.SS", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: CNY, transform: YOY_PCT }
   - { country_iso: CHN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: MCHI, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: IND, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^NSEI", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: INR, transform: YOY_PCT }

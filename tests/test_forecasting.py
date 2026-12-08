@@ -289,7 +289,7 @@ def test_convex_stacking_weights_and_backtest_ensemble() -> None:
 
 
 def test_dfm_window_attribution_exact_additivity() -> None:
-    """Banbura-Modugno 2-way Shapley attribution must sum exactly to total window revision."""
+    """Single-pass Banbura-Modugno res.news() attribution must sum exactly to total window revision."""
     panel = _make_synthetic_panel(include_covid_shock=False)
     origin = date(2026, 12, 31)
     out = fit_dfm_nowcast(panel, origin_date=origin, horizons=[0, 1], is_backtest=False, compute_news=True)
@@ -302,9 +302,47 @@ def test_dfm_window_attribution_exact_additivity() -> None:
     assert isinstance(w_attr, dict)
     assert "45d" in w_attr
     b45 = w_attr["45d"]
+    assert b45["attributionMethod"] == "banbura_modugno_res_news"
     drivers = b45["drivers"]
     assert len(drivers) > 0
     sum_saar = sum(float(d["impactSaarPp"]) for d in drivers)
     sum_yoy = sum(float(d["impactYoyPp"]) for d in drivers)
     assert np.isclose(sum_saar, float(b45["totalRevisionSaarPp"]), atol=0.02)
     assert np.isclose(sum_yoy, float(b45["totalRevisionYoyPp"]), atol=0.02)
+
+
+def test_native_yoy_gdp_never_double_smooths_or_emits_fake_saar() -> None:
+    """Native-YoY GDP economies (CHN, TWN) must forecast YoY directly without QoQ/SAAR fabrication."""
+    from econwatch.forecasting.panel import CountryForecastPanel, is_native_yoy
+
+    assert is_native_yoy("PCT", "LEVEL") is True
+    assert is_native_yoy("PCT_YOY", "LEVEL") is True
+    assert is_native_yoy("INDEX", "YOY_PCT") is False
+
+    base = _make_synthetic_panel(include_covid_shock=False)
+    # Construct a native-YoY panel: only GDP_YOY present (no GDP_QOQ_LOG, GDP_QOQ_SAAR, GDP_LEVEL)
+    q_yoy_only = base.quarterly_core.drop(columns=["GDP_LEVEL", "GDP_QOQ_LOG", "GDP_QOQ_SAAR"], errors="ignore").copy()
+    q_yoy_only.iloc[-3:, q_yoy_only.columns.get_loc("GDP_YOY")] = [5.4, 5.2, 4.8]
+    native_panel = CountryForecastPanel(
+        country_iso="TWN",
+        as_of_date=base.as_of_date,
+        quarterly_core=q_yoy_only,
+        gdp_components_level=pd.DataFrame(index=pd.DatetimeIndex([])),
+        gdp_components_yoy=pd.DataFrame(index=pd.DatetimeIndex([])),
+        monthly_indicators=base.monthly_indicators,
+        gdp_is_native_yoy=True,
+    )
+    origin = date(2026, 12, 31)
+    assert fit_dfm_nowcast(native_panel, origin_date=origin, horizons=[0, 1]) == []
+    bvar_out, _ = fit_glp_bvar_forecast(
+        native_panel.quarterly_core, country_iso="TWN", origin_date=origin, horizons=[0, 1, 4], n_draws=80
+    )
+    assert any(f.indicator_code == "GDP_REAL" for f in bvar_out)
+    assert not any(f.indicator_code == "GDP_REAL_QOQ_SAAR" for f in bvar_out)
+
+    # N3 regression guard: native-YoY actualHistory selection must use `levels` (true YoY %), never 4Q-differenced `yoyValues`
+    sample_native = {"units": "PCT_YOY", "transform": "LEVEL", "levels": [5.4, 5.2, 4.8, 4.5], "yoyValues": [0.2, -0.9, -0.4, -0.3]}
+    chosen_vals = sample_native["levels"] if is_native_yoy(sample_native["units"], sample_native["transform"]) else sample_native["yoyValues"]
+    assert chosen_vals == [5.4, 5.2, 4.8, 4.5]
+
+

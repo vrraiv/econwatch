@@ -60,11 +60,11 @@ series:
   - { country_iso: USA, indicator_code: COMM_FOOD_IDX, provider: FRED, series_id: PFOODINDEXM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
   - { country_iso: USA, indicator_code: COMM_BRENT, provider: FRED, series_id: DCOILBRENTEU, priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
   - { country_iso: USA, indicator_code: COMM_BRENT, provider: YFINANCE, series_id: "BZ=F", priority_rank: 2, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
-  - { country_iso: USA, indicator_code: COMM_COPPER, provider: YFINANCE, series_id: "HG=F", priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
-  - { country_iso: USA, indicator_code: COMM_COPPER, provider: FRED, series_id: PCOPPUSDM, priority_rank: 2, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_COPPER, provider: YFINANCE, series_id: "HG=F", priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD_TONNE, currency: USD, scale_multiplier: 2204.6226, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_COPPER, provider: FRED, series_id: PCOPPUSDM, priority_rank: 2, frequency: M, seasonal_adj: NA, units: USD_TONNE, currency: USD, transform: YOY_PCT }
   - { country_iso: USA, indicator_code: COMM_IRON_ORE, provider: FRED, series_id: PIORECRUSDM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
   - { country_iso: USA, indicator_code: COMM_GOLD, provider: YFINANCE, series_id: "GC=F", priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
   - { country_iso: USA, indicator_code: COMM_NATGAS_EU, provider: FRED, series_id: PNGASEUUSDM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT, anomaly_mad_threshold: 12.0 }
   - { country_iso: USA, indicator_code: COMM_COAL_AU, provider: FRED, series_id: PCOALAUUSDM, priority_rank: 1, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT, anomaly_mad_threshold: 12.0 }
-  - { country_iso: USA, indicator_code: COMM_SOYBEANS, provider: YFINANCE, series_id: "ZS=F", priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
-  - { country_iso: USA, indicator_code: COMM_SOYBEANS, provider: FRED, series_id: PSOYBUSDM, priority_rank: 2, frequency: M, seasonal_adj: NA, units: USD, currency: USD, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_SOYBEANS, provider: YFINANCE, series_id: "ZS=F", priority_rank: 1, frequency: D, seasonal_adj: NA, units: USD_TONNE, currency: USD, scale_multiplier: 0.367437, transform: YOY_PCT }
+  - { country_iso: USA, indicator_code: COMM_SOYBEANS, provider: FRED, series_id: PSOYBUSDM, priority_rank: 2, frequency: M, seasonal_adj: NA, units: USD_TONNE, currency: USD, transform: YOY_PCT }

@@ -298,6 +298,8 @@ ordered AS (
             ORDER BY
                 CASE WHEN obs_count > 0 THEN 0 ELSE 1 END ASC,
                 CASE WHEN has_open_quarantine THEN 1 ELSE 0 END ASC,
+                -- Prevent broken 1-point rank-1 feeds from shadowing multi-year rank-2 peers
+                CASE WHEN obs_count >= 12 THEN 0 ELSE 1 END ASC,
                 -- Fail over automatically from a dead/frozen rank-1 series (>12 months staler than freshest peer)
                 CASE
                     WHEN max_fresh_obs_date IS NOT NULL

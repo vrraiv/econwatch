@@ -196,30 +196,6 @@ templates:
     metadata:
       note: "OECD Direct Quarterly Manufacturing Survey (BoJ Tankan, BoC BOS, NAB, NZIER, SSB)"
 
-  - indicator_code: BUSINESS_CONFIDENCE
-    provider: OECD_DIRECT
-    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_BTS"
-    series_id_pattern: "{oecd_code}.M.BCICP.PB.C.Y._Z._Z.N"
-    require_field: oecd_code
-    eligible_countries: [GBR, SWE, CHE, BRA, KOR, MEX]
-    priority_rank: 1
-    frequency: M
-    seasonal_adj: SA
-    units: INDEX
-    transform: LEVEL
-
-  - indicator_code: BUSINESS_CONFIDENCE
-    provider: OECD_DIRECT
-    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_BTS"
-    series_id_pattern: "{oecd_code}.Q.BCICP.PB.C.Y._Z._Z.N"
-    require_field: oecd_code
-    eligible_countries: [AUS, CAN, JPN, NOR, NZL]
-    priority_rank: 1
-    frequency: Q
-    seasonal_adj: SA
-    units: INDEX
-    transform: LEVEL
-
   - indicator_code: OECD_CLI
     provider: OECD_DIRECT
     provider_dataset: "OECD.SDD.STES,DSD_STES@DF_CLI"

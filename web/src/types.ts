@@ -448,6 +448,14 @@ export interface FxValuationEntry {
   isG10: boolean;
   regime: "G10_FLOAT" | "EM_FLOAT" | "MANAGED_OR_PEG";
   signal: string;
+  modelConfidence?: "HIGH" | "MODERATE" | "LOW";
+  stale?: boolean;
+  cpiAsOf?: string | null;
+  cpiGapMonths?: number;
+  valuationAsOf?: string;
+  driverAsOf?: Record<string, string | null>;
+  driverReferenceDate?: string | null;
+  activeDrivers?: string[];
   asOfDate: string;
   spot: number | null;
   beerModel?: string;
@@ -459,7 +467,7 @@ export interface FxValuationEntry {
   pppFairValue: number | null;
   pppMisalignmentPct: number;
   bsPppFairValue: number | null;
-  bsPppMisalignmentPct: number;
+  bsPppMisalignmentPct: number | null;
   compositeMisalignmentPct: number;
   stfvFairValue: number | null;
   stfvMisalignmentPct: number | null;
@@ -475,34 +483,41 @@ export interface FxValuationEntry {
   currentAccountPctGdp: number | null;
   commodityTot1yPct: number | null;
   beerDriversPct: {
-    realRateDiff: number;
-    commodityTot: number;
-    externalBalance: number;
-    productivity: number;
-    regimeDrift?: number;
+    realRateDiff: number | null;
+    commodityTot: number | null;
+    externalBalance: number | null;
+    productivity: number | null;
+    regimeDrift?: number | null;
   };
   beerDiagnostics: {
     r2: number | null;
     ecmSpeed: number | null;
     halfLifeQuarters: number | null;
+    adfTstat?: number | null;
+    isCointegrated?: boolean;
     nObs: number;
     staticR2?: number | null;
     staticEcmSpeed?: number | null;
+    staticHalfLifeQuarters?: number | null;
+    staticAdfTstat?: number | null;
+    staticIsCointegrated?: boolean;
+    staticBoundHits?: number;
     betas: {
-      realRateDiff: number;
-      commodityTot: number;
-      externalBalance: number;
-      productivity: number;
+      realRateDiff: number | null;
+      commodityTot: number | null;
+      externalBalance: number | null;
+      productivity: number | null;
     };
     staticBetas?: {
-      realRateDiff: number;
-      commodityTot: number;
-      externalBalance: number;
-      productivity: number;
+      realRateDiff: number | null;
+      commodityTot: number | null;
+      externalBalance: number | null;
+      productivity: number | null;
     };
   };
   stability?: {
     supF: number | null;
+    pValue?: number | null;
     breakDate: string | null;
     interceptShiftPct: number | null;
     regimeStatus: string;

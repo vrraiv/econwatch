@@ -95,6 +95,11 @@ def eval_fixed_tau_diebold_li(
     return level + slope * l2 + curv * l3
 
 
+def is_native_yoy(units: str | None, transform: str | None) -> bool:
+    """Return True when a series is stored natively as a YoY % growth rate rather than a level/index."""
+    return (transform == "LEVEL") and (units in {"PCT", "PCT_YOY"})
+
+
 @dataclass
 class CountryForecastPanel:
     """Clean aligned monthly, quarterly, expenditure, and Svensson-curve matrices for one economy."""
@@ -112,40 +117,43 @@ class CountryForecastPanel:
     monthly_indicators: pd.DataFrame
     # Latest Svensson decay constants (tau1, tau2) & beta3 for DNS reconstruction
     latest_curve_meta: dict[str, float] = field(default_factory=dict)
+    # True when GDP_REAL is published natively as YoY % (e.g. CHN OECD, TWN DGBAS) with no SA level/QoQ
+    gdp_is_native_yoy: bool = False
 
 
 def _fetch_series_map(
     conn: duckdb.DuckDBPyConnection,
     country_iso: str,
     indicator_codes: list[str],
-) -> dict[str, tuple[str, str, pd.Series]]:
-    """Fetch canonical Gold observations -> {indicator_code: (frequency, units, pd.Series)}."""
+) -> dict[str, tuple[str, str, str, pd.Series]]:
+    """Fetch canonical Gold observations -> {indicator_code: (frequency, units, transform, pd.Series)}."""
     ph = ",".join(["?"] * len(indicator_codes))
     rows = conn.execute(
         f"""
-        SELECT indicator_code, frequency, units, obs_date, value_canonical
-        FROM v_gold_observations
-        WHERE country_iso = ?
-          AND indicator_code IN ({ph})
-        ORDER BY indicator_code, obs_date ASC
+        SELECT o.indicator_code, o.frequency, o.units, r.transform, o.obs_date, o.value_canonical
+        FROM v_gold_observations o
+        JOIN series_registry r ON o.series_uid = r.series_uid
+        WHERE o.country_iso = ?
+          AND o.indicator_code IN ({ph})
+        ORDER BY o.indicator_code, o.obs_date ASC
         """,
         [country_iso, *indicator_codes],
     ).fetchall()
 
-    grouped: dict[str, tuple[str, str, list[pd.Timestamp], list[float]]] = {}
-    for code, freq, units, dt, val in rows:
+    grouped: dict[str, tuple[str, str, str, list[pd.Timestamp], list[float]]] = {}
+    for code, freq, units, transform, dt, val in rows:
         entry = grouped.get(code)
         if entry is None:
-            entry = (freq, units, [], [])
+            entry = (freq, units, transform, [], [])
             grouped[code] = entry
-        entry[2].append(pd.Timestamp(dt))
-        entry[3].append(float(val))
+        entry[3].append(pd.Timestamp(dt))
+        entry[4].append(float(val))
 
-    out: dict[str, tuple[str, str, pd.Series]] = {}
-    for code, (freq, units, dts, vals) in grouped.items():
+    out: dict[str, tuple[str, str, str, pd.Series]] = {}
+    for code, (freq, units, transform, dts, vals) in grouped.items():
         s = pd.Series(vals, index=pd.DatetimeIndex(dts), name=code, dtype=float)
         s = s[~s.index.duplicated(keep="last")].sort_index()
-        out[code] = (freq, units, s)
+        out[code] = (freq, units, transform, s)
     return out
 
 
@@ -212,52 +220,59 @@ def build_country_panel(
 
     # 1. Quarterly Macro Core
     q_cols: dict[str, pd.Series] = {}
+    gdp_native_yoy = False
 
     if "GDP_REAL" in smap:
-        _, _, s_gdp = smap["GDP_REAL"]
+        _, gdp_units, gdp_transform, s_gdp = smap["GDP_REAL"]
         s_gdp_q = _resample_to_quarter_end(s_gdp, "last")
-        q_cols["GDP_LEVEL"] = s_gdp_q
-        q_cols["GDP_YOY"] = _to_yoy_pct(s_gdp_q, 4)
-        q_cols["GDP_QOQ_SAAR"] = _to_qoq_saar(s_gdp_q)
-        q_cols["GDP_QOQ_LOG"] = _to_log_diff_pct(s_gdp_q, 1)
+        if is_native_yoy(gdp_units, gdp_transform):
+            # Native quarterly YoY % (e.g. CHN OECD, TWN DGBAS): emit GDP_YOY only so downstream
+            # models never fabricate QoQ SAAR, double-smooth YoY, or misapply Mariano-Murasawa tent weights.
+            gdp_native_yoy = True
+            q_cols["GDP_YOY"] = s_gdp_q
+        else:
+            q_cols["GDP_LEVEL"] = s_gdp_q
+            q_cols["GDP_YOY"] = _to_yoy_pct(s_gdp_q, 4)
+            q_cols["GDP_QOQ_SAAR"] = _to_qoq_saar(s_gdp_q)
+            q_cols["GDP_QOQ_LOG"] = _to_log_diff_pct(s_gdp_q, 1)
 
     for key, out_col in [("CPI_HEADLINE", "CPI_YOY"), ("CPI_CORE", "CORE_CPI_YOY")]:
         if key in smap:
-            freq, _, s_raw = smap[key]
+            _, cpi_units, cpi_transform, s_raw = smap[key]
             s_q = _resample_to_quarter_end(s_raw, "mean")
-            q_cols[out_col] = _to_yoy_pct(s_q, 4)
+            q_cols[out_col] = s_q if is_native_yoy(cpi_units, cpi_transform) else _to_yoy_pct(s_q, 4)
 
     if "CORE_CPI_YOY" not in q_cols and "CPI_YOY" in q_cols:
         q_cols["CORE_CPI_YOY"] = q_cols["CPI_YOY"].copy()
 
     if "UNEMPLOYMENT_RATE" in smap:
-        q_cols["UNEMP"] = _resample_to_quarter_end(smap["UNEMPLOYMENT_RATE"][2], "mean")
+        q_cols["UNEMP"] = _resample_to_quarter_end(smap["UNEMPLOYMENT_RATE"][3], "mean")
 
     if "POLICY_RATE" in smap:
-        q_cols["POLICY_RATE"] = _resample_to_quarter_end(smap["POLICY_RATE"][2], "last")
+        q_cols["POLICY_RATE"] = _resample_to_quarter_end(smap["POLICY_RATE"][3], "last")
 
     if "YIELD_10Y" in smap:
-        q_cols["YIELD_10Y"] = _resample_to_quarter_end(smap["YIELD_10Y"][2], "mean")
+        q_cols["YIELD_10Y"] = _resample_to_quarter_end(smap["YIELD_10Y"][3], "mean")
 
     if "YIELD_02Y" in smap:
-        q_cols["YIELD_02Y"] = _resample_to_quarter_end(smap["YIELD_02Y"][2], "mean")
+        q_cols["YIELD_02Y"] = _resample_to_quarter_end(smap["YIELD_02Y"][3], "mean")
 
     if "CREDIT_SPREAD_HY" in smap:
-        q_cols["HY_OAS"] = _resample_to_quarter_end(smap["CREDIT_SPREAD_HY"][2], "mean")
+        q_cols["HY_OAS"] = _resample_to_quarter_end(smap["CREDIT_SPREAD_HY"][3], "mean")
 
     if "EQUITY_INDEX" in smap:
-        eq_q = _resample_to_quarter_end(smap["EQUITY_INDEX"][2], "last")
+        eq_q = _resample_to_quarter_end(smap["EQUITY_INDEX"][3], "last")
         q_cols["EQUITY_YOY"] = _to_yoy_pct(eq_q, 4)
 
     if "FX_SPOT_USD" in smap:
-        fx_q = _resample_to_quarter_end(smap["FX_SPOT_USD"][2], "mean")
+        fx_q = _resample_to_quarter_end(smap["FX_SPOT_USD"][3], "mean")
         q_cols["FX_YOY"] = _to_yoy_pct(fx_q, 4)
 
     if "OECD_CLI" in smap:
-        q_cols["CLI"] = _resample_to_quarter_end(smap["OECD_CLI"][2], "mean")
+        q_cols["CLI"] = _resample_to_quarter_end(smap["OECD_CLI"][3], "mean")
 
     if "IND_PROD" in smap:
-        ip_q = _resample_to_quarter_end(smap["IND_PROD"][2], "mean")
+        ip_q = _resample_to_quarter_end(smap["IND_PROD"][3], "mean")
         q_cols["IND_PROD_YOY"] = _to_yoy_pct(ip_q, 4)
 
     # 2. Integrate Official / Fitted Yield Curve Parameters (Svensson beta0, beta1, beta2, y02, y10, y30)
@@ -354,8 +369,9 @@ def build_country_panel(
     if "YIELD_10Y" in q_cols and "YIELD_02Y" in q_cols:
         q_cols["SLOPE_2S10S"] = q_cols["YIELD_10Y"] - q_cols["YIELD_02Y"]
 
-    quarterly_core = pd.DataFrame(q_cols).sort_index()
-    quarterly_core = quarterly_core[quarterly_core.index >= min_ts]
+    quarterly_core = pd.DataFrame(q_cols).sort_index() if q_cols else pd.DataFrame(index=pd.DatetimeIndex([]))
+    if not quarterly_core.empty:
+        quarterly_core = quarterly_core[quarterly_core.index >= min_ts]
 
     # 3. Quarterly Real GDP Expenditure Components (Level & YoY %)
     comp_codes = [
@@ -372,7 +388,7 @@ def build_country_panel(
     comp_yoy: dict[str, pd.Series] = {}
     for code in comp_codes:
         if code in smap:
-            s_q = _resample_to_quarter_end(smap[code][2], "last")
+            s_q = _resample_to_quarter_end(smap[code][3], "last")
             comp_lvl[code] = s_q
 
     # Build a unit-consistent real GDP level denominator for GDP_INVENTORIES_REAL:
@@ -413,10 +429,20 @@ def build_country_panel(
         else:
             comp_yoy[code] = _to_yoy_pct(s_q, 4)
 
-    gdp_components_level = pd.DataFrame(comp_lvl).sort_index()
-    gdp_components_level = gdp_components_level[gdp_components_level.index >= min_ts]
-    gdp_components_yoy = pd.DataFrame(comp_yoy).sort_index()
-    gdp_components_yoy = gdp_components_yoy[gdp_components_yoy.index >= min_ts]
+    gdp_components_level = (
+        pd.DataFrame(comp_lvl).sort_index()
+        if comp_lvl
+        else pd.DataFrame(index=pd.DatetimeIndex([]))
+    )
+    if not gdp_components_level.empty:
+        gdp_components_level = gdp_components_level[gdp_components_level.index >= min_ts]
+    gdp_components_yoy = (
+        pd.DataFrame(comp_yoy).sort_index()
+        if comp_yoy
+        else pd.DataFrame(index=pd.DatetimeIndex([]))
+    )
+    if not gdp_components_yoy.empty:
+        gdp_components_yoy = gdp_components_yoy[gdp_components_yoy.index >= min_ts]
 
     # 4. Monthly Ragged-Edge Indicators Panel (for DFM Nowcast & Bottom-Up GDP Bridge)
     monthly_map: dict[str, pd.Series] = {}
@@ -449,26 +475,35 @@ def build_country_panel(
 
     for code in monthly_growth_codes:
         if code in smap and smap[code][0] in {"D", "W", "M"}:
-            s_m = _resample_to_month_end(smap[code][2], "mean" if code != "EQUITY_INDEX" else "last")
-            monthly_map[f"{code}_YOY"] = _to_yoy_pct(s_m, 12)
-            monthly_map[f"{code}_MOM"] = s_m.pct_change() * 100.0
-            monthly_map[f"{code}_LOG_MOM"] = _to_log_diff_pct(s_m, 1)
+            _, m_units, m_tfm, m_ser = smap[code]
+            s_m = _resample_to_month_end(m_ser, "mean" if code != "EQUITY_INDEX" else "last")
+            if is_native_yoy(m_units, m_tfm):
+                monthly_map[f"{code}_YOY"] = s_m
+            else:
+                monthly_map[f"{code}_YOY"] = _to_yoy_pct(s_m, 12)
+                monthly_map[f"{code}_MOM"] = s_m.pct_change() * 100.0
+                monthly_map[f"{code}_LOG_MOM"] = _to_log_diff_pct(s_m, 1)
 
     for code in monthly_level_codes:
         if code in smap and smap[code][0] in {"D", "W", "M"}:
-            s_m = _resample_to_month_end(smap[code][2], "mean")
+            s_m = _resample_to_month_end(smap[code][3], "mean")
             monthly_map[code] = s_m
 
-    monthly_indicators = pd.DataFrame(monthly_map).sort_index()
-    monthly_indicators = monthly_indicators[monthly_indicators.index >= min_ts]
+    monthly_indicators = (
+        pd.DataFrame(monthly_map).sort_index()
+        if monthly_map
+        else pd.DataFrame(index=pd.DatetimeIndex([]))
+    )
+    if not monthly_indicators.empty:
+        monthly_indicators = monthly_indicators[monthly_indicators.index >= min_ts]
 
-    latest_dates = [
-        d.date()
-        for df in (quarterly_core, monthly_indicators)
-        if not df.empty
-        for d in [df.index.max()]
+    raw_latest_dates = [
+        s.index.max().date()
+        for _, _, _, s in smap.values()
+        if not s.empty
     ]
-    as_of = max(latest_dates) if latest_dates else date.today()
+    today_dt = date.today()
+    as_of = min(max(raw_latest_dates), today_dt) if raw_latest_dates else today_dt
 
     return CountryForecastPanel(
         country_iso=country_iso,
@@ -478,4 +513,5 @@ def build_country_panel(
         gdp_components_yoy=gdp_components_yoy,
         monthly_indicators=monthly_indicators,
         latest_curve_meta=latest_curve_meta,
+        gdp_is_native_yoy=gdp_native_yoy,
     )

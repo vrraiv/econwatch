@@ -198,6 +198,8 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
     return s;
   }, [forecasts]);
 
+  const availableIsoSet = useMemo(() => new Set(availableIsos), [availableIsos]);
+
   // Fan-Chart Studio focus state
   const fanCardRef = useRef<HTMLDivElement | null>(null);
   const [fanIso, setFanIso] = useState<string>("USA");
@@ -594,7 +596,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
           <div className="text-[11px] font-medium text-slate-400">Forecast Universe</div>
           <div className="mt-1 font-mono text-lg font-bold text-white">
             {kpiStats.economiesCount}{" "}
-            <span className="text-xs font-normal text-cyan-300">G10 Economies</span>
+            <span className="text-xs font-normal text-cyan-300">Economies</span>
           </div>
         </div>
         <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-3">
@@ -1070,13 +1072,13 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                     weoOnlyG10 ? "bg-cyan-500/20 text-cyan-100" : "text-slate-300"
                   }`}
                 >
-                  G10 Forecasted (13)
+                  Forecasted ({availableIsos.length})
                 </button>
               </div>
               <button
                 onClick={() =>
                   exportWeoGdpCsv(
-                    shard.weoGdpTable!.rows.filter((r) => !weoOnlyG10 || r.isG10),
+                    shard.weoGdpTable!.rows.filter((r) => !weoOnlyG10 || availableIsoSet.has(r.countryIso)),
                     shard.weoGdpTable!.quarterHeaders,
                     weoQBasis,
                   )
@@ -1130,7 +1132,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   const rowByIso = new Map(shard.weoGdpTable!.rows.map((r) => [r.countryIso, r]));
                   const grpRows = grp.isos
                     .map((iso) => rowByIso.get(iso))
-                    .filter((r): r is WeoGdpRow => Boolean(r) && (!weoOnlyG10 || r!.isG10));
+                    .filter((r): r is WeoGdpRow => Boolean(r) && (!weoOnlyG10 || availableIsoSet.has(r!.countryIso)));
                   if (grpRows.length === 0) return null;
 
                   const avgCol = (vals: (number | null)[]) => {
@@ -1806,7 +1808,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 onChange={(e) => setBtIsoFilter(e.target.value)}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white sm:w-auto"
               >
-                <option value="ALL">All G10 Economies</option>
+                <option value="ALL">All Forecasted Economies ({availableIsos.length})</option>
                 {availableIsos.map((iso) => (
                   <option key={iso} value={iso}>
                     {iso} — {countryNameMap.get(iso) ?? iso}

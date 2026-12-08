@@ -23,12 +23,14 @@ THEME_LABELS: dict[str, str] = {
     "MONETARY_MARKETS": "Monetary Policy & Financial Markets",
 }
 
-G10_ORDER = [
+FORECAST_ORDER = [
     "USA",
     "EA20",
     "DEU",
     "FRA",
     "ITA",
+    "ESP",
+    "NLD",
     "GBR",
     "JPN",
     "CAN",
@@ -37,6 +39,14 @@ G10_ORDER = [
     "CHE",
     "SWE",
     "NOR",
+    "POL",
+    "CHN",
+    "IND",
+    "KOR",
+    "TWN",
+    "IDN",
+    "BRA",
+    "MEX",
 ]
 
 PRIORITY_INDICATORS: dict[str, int] = {
@@ -253,7 +263,8 @@ def generate_weekly_report(
     forecast_moves: list[dict[str, Any]] = []
     g10_up = 0
     g10_down = 0
-    for iso in G10_ORDER:
+    extra_isos = sorted({k[0] for k in fcst_map if k[0] not in FORECAST_ORDER})
+    for iso in [*FORECAST_ORDER, *extra_isos]:
         ens_yoy = fcst_map.get((iso, "GDP_REAL", "ENSEMBLE_STACKED", 0))
         ens_saar = fcst_map.get((iso, "GDP_REAL_QOQ_SAAR", "ENSEMBLE_STACKED", 0))
         dfm_saar = fcst_map.get((iso, "GDP_REAL_QOQ_SAAR", "DFM_NOWCAST", 0))
@@ -322,13 +333,13 @@ def generate_weekly_report(
         u = movers_up[0]
         drv_txt = f" led by {u['topDriverLabel']}" if u.get("topDriverLabel") else ""
         parts.append(
-            f"Largest 45D G10 Q0 upgrade: {u['countryIso']} ({u['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
+            f"Largest 45D Q0 upgrade: {u['countryIso']} ({u['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
         )
     if movers_dn:
         d = movers_dn[0]
         drv_txt = f" weighed down by {d['topDriverLabel']}" if d.get("topDriverLabel") else ""
         parts.append(
-            f"Largest 45D G10 Q0 downgrade: {d['countryIso']} ({d['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
+            f"Largest 45D Q0 downgrade: {d['countryIso']} ({d['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
         )
 
     report = {

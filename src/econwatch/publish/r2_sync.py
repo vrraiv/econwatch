@@ -1,7 +1,9 @@
-"""Upload compiled static JSON shards to Cloudflare R2 via Wrangler CLI."""
+"""Upload compiled static JSON shards to Cloudflare R2 via Wrangler CLI (content-hash incremental sync)."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 import subprocess
 import time
@@ -10,6 +12,14 @@ from pathlib import Path
 from typing import Any
 
 SHORT_TTL_REL_PATHS = {"manifest.json", "reports/weekly_index.json"}
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def _resolve_wrangler_cmd(repo_root: Path) -> list[str]:
@@ -78,8 +88,9 @@ def sync_shards_to_r2(
     bucket_name: str = "econwatch-data",
     prefix: str = "v1",
     max_workers: int = 6,
+    force: bool = False,
 ) -> dict[str, Any]:
-    """Upload all compiled JSON shards under `source_dir` to Cloudflare R2 (`manifest.json` last)."""
+    """Upload changed compiled JSON shards under `source_dir` to Cloudflare R2 (`manifest.json` last)."""
     if not source_dir.exists():
         raise FileNotFoundError(f"Shard directory does not exist: {source_dir}")
 
@@ -92,47 +103,74 @@ def sync_shards_to_r2(
     if not all_files:
         raise RuntimeError(f"No compiled JSON shards found under {source_dir}")
 
+    # Load previous SHA-256 sync state (stored under gitignored data/) to skip unchanged files
+    state_path = repo_root / "data" / f".r2_sync_{bucket_name}_{prefix.strip('/')}.json"
+    prev_hashes: dict[str, str] = {}
+    if not force and state_path.exists():
+        try:
+            prev_hashes = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            prev_hashes = {}
+
     # Upload manifest.json LAST so edge clients never see an updated manifest pointing to stale shards
     manifest_file: Path | None = None
-    data_files: list[Path] = []
+    data_files: list[tuple[Path, str, str]] = []
+    skipped = 0
+    new_hashes: dict[str, str] = dict(prev_hashes)
+
     for p in all_files:
         rel = p.relative_to(source_dir).as_posix()
+        digest = _sha256_file(p)
         if rel == "manifest.json":
             manifest_file = p
-        else:
-            data_files.append(p)
+            continue
+        if not force and prev_hashes.get(rel) == digest:
+            skipped += 1
+            continue
+        data_files.append((p, rel, digest))
 
     t0 = time.perf_counter()
     uploaded = 0
     total_bytes = 0
 
-    def _job(fp: Path) -> tuple[str, int]:
-        rel = fp.relative_to(source_dir).as_posix()
+    def _job(fp: Path, rel: str, digest: str) -> tuple[str, str, int]:
         key = f"{prefix.strip('/')}/{rel}" if prefix.strip("/") else rel
         cc = (
             "public, max-age=60, stale-while-revalidate=300"
             if rel in SHORT_TTL_REL_PATHS
             else "public, max-age=300, stale-while-revalidate=3600"
         )
-        return _upload_one(wrangler_cmd, cwd, bucket_name, key, fp, cc)
+        _, sz = _upload_one(wrangler_cmd, cwd, bucket_name, key, fp, cc)
+        return rel, digest, sz
 
     with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
-        futures = [pool.submit(_job, fp) for fp in data_files]
+        futures = [pool.submit(_job, fp, rel, dg) for fp, rel, dg in data_files]
         for fut in as_completed(futures):
-            _, sz = fut.result()
+            rel_done, dg_done, sz = fut.result()
+            new_hashes[rel_done] = dg_done
             uploaded += 1
             total_bytes += sz
 
     if manifest_file is not None:
-        _, sz = _job(manifest_file)
-        uploaded += 1
-        total_bytes += sz
+        m_digest = _sha256_file(manifest_file)
+        if force or uploaded > 0 or prev_hashes.get("manifest.json") != m_digest:
+            _, dg_done, sz = _job(manifest_file, "manifest.json", m_digest)
+            new_hashes["manifest.json"] = dg_done
+            uploaded += 1
+            total_bytes += sz
+        else:
+            skipped += 1
+
+    # Persist updated sync state only after all uploads succeeded cleanly
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(new_hashes, indent=2, sort_keys=True), encoding="utf-8")
 
     elapsed_s = round(time.perf_counter() - t0, 2)
     return {
         "bucket": bucket_name,
         "prefix": prefix,
         "files_uploaded": uploaded,
+        "files_skipped": skipped,
         "bytes_uploaded": total_bytes,
         "elapsed_seconds": elapsed_s,
     }

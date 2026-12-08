@@ -12,6 +12,7 @@ import numpy as np
 
 from econwatch.config import Settings, get_settings
 from econwatch.db.connection import connect_warehouse
+from econwatch.forecasting.panel import is_native_yoy
 from econwatch.fx.valuation import compile_fx_valuation_shard
 from econwatch.markets.curve_pipeline import compile_yield_curves_shard
 from econwatch.quality.transforms import compute_transformed_series, summarize_series
@@ -618,8 +619,8 @@ def compile_static_shards(
                 (s for s in economy_series.get(iso, []) if s["indicatorCode"] == "GDP_REAL"),
                 None,
             )
-            if gdp_src and gdp_src["frequency"] == "Q" and not (
-                gdp_src["transform"] == "LEVEL" and gdp_src["units"] in {"PCT", "PCT_YOY"}
+            if gdp_src and gdp_src["frequency"] == "Q" and not is_native_yoy(
+                gdp_src["units"], gdp_src["transform"]
             ):
                 q_pts: list[tuple[str, str, float]] = []
                 for d, lv in zip(gdp_src["dates"], gdp_src["levels"]):
@@ -654,10 +655,15 @@ def compile_static_shards(
         )
         if matching_s:
             use_mean = ind_code not in {"GDP_REAL", "POLICY_RATE"}
+            is_yoy_src = is_native_yoy(matching_s.get("units"), matching_s.get("transform"))
             vals_src = (
-                matching_s["yoyValues"]
-                if ind_code in {"GDP_REAL", "CPI_HEADLINE", "CPI_CORE"}
-                else matching_s["displayValues"]
+                matching_s["levels"]
+                if is_yoy_src
+                else (
+                    matching_s["yoyValues"]
+                    if ind_code in {"GDP_REAL", "CPI_HEADLINE", "CPI_CORE"}
+                    else matching_s["displayValues"]
+                )
             )
             by_q_lists: dict[str, list[tuple[str, float]]] = {}
             for d, v in zip(matching_s["dates"], vals_src):
@@ -720,7 +726,7 @@ def compile_static_shards(
             continue
 
         # Map quarterly levels and YoY values (handle pre-computed YoY% series like China OECD GY / Taiwan DGBAS)
-        is_precomputed_yoy = gdp_s["transform"] == "LEVEL" and gdp_s["units"] in {"PCT", "PCT_YOY"}
+        is_precomputed_yoy = is_native_yoy(gdp_s["units"], gdp_s["transform"])
         q_lvl: dict[str, float] = {}
         q_yoy: dict[str, float] = {}
         a_lvl: dict[int, float] = {}

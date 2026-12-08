@@ -254,7 +254,7 @@ def curves_ingest_cmd(
 
 @forecast_app.command("run")
 def forecast_run_cmd(
-    tier: str = typer.Option("G10", "--tier", help="Economy tier to forecast (G10 or ALL)"),
+    tier: str = typer.Option("CORE", "--tier", help="Economy tier to forecast (CORE=23 G10+Wave2, G10=13, WAVE2=10, or ALL)"),
     country: str | None = typer.Option(None, "--country", help="Optional single ISO3 override"),
     skip_backtest: bool = typer.Option(
         False, "--skip-backtest", help="Skip expanding-window backtest (faster smoke runs)"

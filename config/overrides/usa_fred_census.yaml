@@ -434,7 +434,6 @@ series:
     transform: LEVEL
     metadata:
       note: "NY Fed Empire State Manufacturing General Business Conditions Diffusion Index (live monthly PMI proxy)"
-    metadata: { note: "Philadelphia Fed Manufacturing Business Outlook General Activity Index" }
 
   - country_iso: USA
     indicator_code: CONSUMER_CONFIDENCE
