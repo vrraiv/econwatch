@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import time
 import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -165,11 +166,114 @@ def fetch_us_frb_gsw(start_date: date) -> CurveFetchResult:
 
 
 # =============================================================================
-# 2. EURO AREA — ECB Official AAA Zero-Coupon Curve & Svensson Parameters (YC)
+# 2. EURO AREA — ECB Official Zero-Coupon Curves (AAA `G_N_A`, All Govts `G_N_C`) & €STR Short Rate
 # =============================================================================
-def fetch_ecb_yc(start_date: date) -> CurveFetchResult:
-    """Fetch official ECB Euro Area AAA Zero-Coupon spot curve (3M-30Y) & Svensson weights."""
-    res = CurveFetchResult(country_iso="EA20", provider="ECB_YC")
+_ESTR_LAUNCH_DATE = date(2019, 10, 1)
+_EONIA_TO_ESTR_SPREAD_PCT = 0.085  # Official ECB fixed 8.5 bp EONIA - €STR calibration spread
+
+
+def _ecb_get_with_retry(
+    client: httpx.Client,
+    url: str,
+    *,
+    params: dict[str, str],
+    max_attempts: int = 4,
+) -> tuple[httpx.Response, int]:
+    """GET from ECB SDMX Data Portal with polite pacing and exponential backoff on transient 503/429s."""
+    reqs = 0
+    last_exc: Exception | None = None
+    for attempt in range(max_attempts):
+        if attempt > 0:
+            time.sleep(1.5 * (2 ** (attempt - 1)))
+        try:
+            resp = client.get(url, params=params)
+            reqs += 1
+            if resp.status_code in {429, 500, 502, 503, 504} and attempt + 1 < max_attempts:
+                continue
+            resp.raise_for_status()
+            return resp, reqs
+        except Exception as exc:
+            last_exc = exc
+            if attempt + 1 >= max_attempts:
+                raise
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError(f"ECB request failed: {url}")
+
+
+def fetch_ecb_estr_short_rate(
+    start_date: date,
+    *,
+    client: httpx.Client | None = None,
+) -> tuple[list[YieldCurvePoint], int]:
+    """Fetch daily euro overnight rate on a consistent €STR basis (`EONIA - 8.5bp` pre-2019-10, then `€STR`)."""
+    eff_start = max(start_date, date(1999, 1, 1))
+    by_dt: dict[date, float] = {}
+    reqs = 0
+    own_client = client is None
+    http = client or httpx.Client(timeout=45.0, follow_redirects=True, headers=_HEADERS)
+    try:
+        if eff_start < _ESTR_LAUNCH_DATE:
+            time.sleep(0.5)
+            r_eon, n_req = _ecb_get_with_retry(
+                http,
+                "https://data-api.ecb.europa.eu/service/data/EON/D.EONIA_TO.RATE",
+                params={
+                    "startPeriod": eff_start.isoformat(),
+                    "endPeriod": "2019-09-30",
+                    "format": "csvdata",
+                },
+            )
+            reqs += n_req
+            for row in csv.DictReader(io.StringIO(r_eon.text)):
+                odt = _parse_iso_or_slash_date(row.get("TIME_PERIOD", ""))
+                val = parse_clean_float(row.get("OBS_VALUE"))
+                if odt is not None and val is not None and eff_start <= odt < _ESTR_LAUNCH_DATE:
+                    by_dt[odt] = round(val - _EONIA_TO_ESTR_SPREAD_PCT, 5)
+
+        time.sleep(0.5)
+        r_est, n_req2 = _ecb_get_with_retry(
+            http,
+            "https://data-api.ecb.europa.eu/service/data/EST/B.EU000A2X2A25.WT",
+            params={
+                "startPeriod": max(eff_start, _ESTR_LAUNCH_DATE).isoformat(),
+                "format": "csvdata",
+            },
+        )
+        reqs += n_req2
+        for row in csv.DictReader(io.StringIO(r_est.text)):
+            odt = _parse_iso_or_slash_date(row.get("TIME_PERIOD", ""))
+            val = parse_clean_float(row.get("OBS_VALUE"))
+            if odt is not None and val is not None and odt >= max(eff_start, _ESTR_LAUNCH_DATE):
+                by_dt[odt] = round(val, 5)
+    finally:
+        if own_client:
+            http.close()
+
+    pts = [
+        YieldCurvePoint(
+            country_iso="EA20",
+            curve_type="SHORT_RATE_ESTR",
+            obs_date=odt,
+            tenor_years=round(1.0 / 365.0, 6),
+            yield_pct=rate,
+            source_method="OFFICIAL_OVERNIGHT",
+            provider="ECB_ESTR",
+        )
+        for odt, rate in sorted(by_dt.items())
+    ]
+    return pts, reqs
+
+
+def _fetch_ecb_yc_variant(
+    start_date: date,
+    *,
+    country_iso: str,
+    instrument_code: str,
+    include_estr_short_rate: bool = False,
+) -> CurveFetchResult:
+    """Fetch official ECB Euro Area Zero-Coupon spot curve (`G_N_A` AAA or `G_N_C` All Govts) & Svensson weights."""
+    res = CurveFetchResult(country_iso=country_iso, provider="ECB_YC")
     tenor_tokens = {
         "SR_3M": 0.25,
         "SR_6M": 0.5,
@@ -185,16 +289,17 @@ def fetch_ecb_yc(start_date: date) -> CurveFetchResult:
     }
     param_tokens = ("BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2")
     all_keys = "+".join([*tenor_tokens.keys(), *param_tokens])
-    url = f"https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.{all_keys}"
+    url = f"https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.{instrument_code}.SV_C_YM.{all_keys}"
 
     with httpx.Client(timeout=45.0, follow_redirects=True, headers=_HEADERS) as client:
         try:
-            resp = client.get(
+            time.sleep(0.5)
+            resp, n_reqs = _ecb_get_with_retry(
+                client,
                 url,
-                params={"startPeriod": start_date.isoformat(), "format": "csvdata"},
+                params={"startPeriod": max(start_date, date(2004, 9, 1)).isoformat(), "format": "csvdata"},
             )
-            res.http_requests += 1
-            resp.raise_for_status()
+            res.http_requests += n_reqs
 
             params_by_dt: dict[date, dict[str, float]] = {}
             reader = csv.DictReader(io.StringIO(resp.text))
@@ -209,7 +314,7 @@ def fetch_ecb_yc(start_date: date) -> CurveFetchResult:
                 if token in tenor_tokens:
                     res.points.append(
                         YieldCurvePoint(
-                            country_iso="EA20",
+                            country_iso=country_iso,
                             curve_type="NOMINAL_ZERO",
                             obs_date=obs_dt,
                             tenor_years=tenor_tokens[token],
@@ -225,7 +330,7 @@ def fetch_ecb_yc(start_date: date) -> CurveFetchResult:
                 if all(k in p for k in param_tokens):
                     res.official_params.append(
                         OfficialSvenssonRow(
-                            country_iso="EA20",
+                            country_iso=country_iso,
                             curve_type="NOMINAL_ZERO",
                             obs_date=obs_dt,
                             provider="ECB_YC",
@@ -241,10 +346,35 @@ def fetch_ecb_yc(start_date: date) -> CurveFetchResult:
                             ),
                         )
                     )
+
+            if include_estr_short_rate:
+                estr_pts, estr_reqs = fetch_ecb_estr_short_rate(start_date, client=client)
+                res.points.extend(estr_pts)
+                res.http_requests += estr_reqs
         except Exception as exc:
             res.error = str(exc)
 
     return res
+
+
+def fetch_ecb_yc(start_date: date) -> CurveFetchResult:
+    """Fetch official ECB Euro Area AAA Zero-Coupon spot curve (`G_N_A`) + spliced €STR short rate."""
+    return _fetch_ecb_yc_variant(
+        start_date,
+        country_iso="EA20",
+        instrument_code="G_N_A",
+        include_estr_short_rate=True,
+    )
+
+
+def fetch_ecb_yc_all(start_date: date) -> CurveFetchResult:
+    """Fetch official ECB All-Euro-Area-Sovereigns Zero-Coupon spot curve (`G_N_C`) & Svensson weights."""
+    return _fetch_ecb_yc_variant(
+        start_date,
+        country_iso="EA20_ALL",
+        instrument_code="G_N_C",
+        include_estr_short_rate=False,
+    )
 
 
 # =============================================================================
@@ -1009,6 +1139,111 @@ def fetch_swiss_snb(start_date: date) -> CurveFetchResult:
                         provider="SNB",
                     )
                 )
+        except Exception as exc:
+            res.error = str(exc)
+    return res
+
+
+# =============================================================================
+# 11. SPAIN — Banco de España Official Secondary-Market Letras & Bonos/Obligaciones (TI_1_3 3M-15Y)
+# =============================================================================
+_BDE_SPANISH_MONTHS: dict[str, int] = {
+    "ENE": 1,
+    "FEB": 2,
+    "MAR": 3,
+    "ABR": 4,
+    "MAY": 5,
+    "JUN": 6,
+    "JUL": 7,
+    "AGO": 8,
+    "SEP": 9,
+    "OCT": 10,
+    "NOV": 11,
+    "DIC": 12,
+}
+_BDE_TENOR_BY_SERIES_CODE: dict[str, float] = {
+    "D_DTES00B7": 0.25,  # Letras del Tesoro 3M
+    "D_DTES00S7": 0.5,   # Letras del Tesoro 6M
+    "D_DTES00U7": 1.0,   # Letras del Tesoro 1Y
+    "D_G0B1F0ZD": 2.0,   # Bonos del Estado 1-2Y
+    "D_G0B1F0ZN": 3.0,   # Bonos del Estado 3Y
+    "D_G0B1F0ZO": 5.0,   # Bonos del Estado 5Y
+    "D_G0B1F0ZP": 10.0,  # Obligaciones del Estado 10Y
+    "D_G0B1F0ZQ": 15.0,  # Obligaciones del Estado 15Y
+}
+
+
+def _parse_spanish_bde_date(raw: str) -> date | None:
+    parts = raw.strip().strip('"').split()
+    if len(parts) != 3:
+        return _parse_iso_or_slash_date(raw)
+    try:
+        day = int(parts[0])
+        month = _BDE_SPANISH_MONTHS.get(parts[1].upper())
+        year = int(parts[2])
+        if month is None:
+            return None
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _parse_bde_ti_1_3_csv(csv_text: str, *, start_date: date) -> list[YieldCurvePoint]:
+    """Parse Banco de España `ti_1_3.csv` daily secondary-market Letras & Bonos/Obligaciones table."""
+    points: list[YieldCurvePoint] = []
+    rows = list(csv.reader(io.StringIO(csv_text)))
+    if not rows:
+        return points
+
+    col_tenors: dict[int, float] = {}
+    for idx, code in enumerate(rows[0]):
+        tenor = _BDE_TENOR_BY_SERIES_CODE.get(code.strip().strip('"'))
+        if tenor is not None:
+            col_tenors[idx] = tenor
+    if not col_tenors:
+        return points
+
+    for row in rows[1:]:
+        if not row:
+            continue
+        obs_dt = _parse_spanish_bde_date(row[0])
+        if obs_dt is None or obs_dt < start_date:
+            continue
+        for col_i, tenor in col_tenors.items():
+            if col_i < len(row):
+                cell = row[col_i].strip().strip('"')
+                if not cell or cell == "_":
+                    continue
+                val = parse_clean_float(cell)
+                if val is not None:
+                    points.append(
+                        YieldCurvePoint(
+                            country_iso="ESP",
+                            curve_type="BENCHMARK_PAR",
+                            obs_date=obs_dt,
+                            tenor_years=tenor,
+                            yield_pct=round(val, 5),
+                            source_method="OFFICIAL_BENCHMARK",
+                            provider="BDE_TI_1_3",
+                        )
+                    )
+    return points
+
+
+def fetch_spain_bde(start_date: date) -> CurveFetchResult:
+    """Fetch official Banco de España daily Letras & Bonos/Obligaciones curve (3M-15Y)."""
+    res = CurveFetchResult(country_iso="ESP", provider="BDE_TI_1_3")
+    with httpx.Client(timeout=45.0, follow_redirects=True, headers=_HEADERS) as client:
+        try:
+            resp = client.get(
+                "https://www.bde.es/webbe/es/estadisticas/compartido/datos/csv/ti_1_3.csv"
+            )
+            res.http_requests += 1
+            resp.raise_for_status()
+            res.points = _parse_bde_ti_1_3_csv(
+                resp.content.decode("latin-1", errors="ignore"),
+                start_date=start_date,
+            )
         except Exception as exc:
             res.error = str(exc)
     return res

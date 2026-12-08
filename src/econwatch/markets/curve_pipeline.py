@@ -21,10 +21,12 @@ from econwatch.markets.curve_connectors import (
     fetch_bundesbank_bbsis,
     fetch_canada_boc,
     fetch_ecb_yc,
+    fetch_ecb_yc_all,
     fetch_france_oat,
     fetch_japan_mof,
     fetch_norway_norges,
     fetch_rba_f17,
+    fetch_spain_bde,
     fetch_swiss_snb,
     fetch_us_frb_gsw,
 )
@@ -87,10 +89,12 @@ def run_yield_curve_ingestion(
     fetchers: list[tuple[str, Any]] = [
         ("USA", lambda: fetch_us_frb_gsw(start_date)),
         ("EA20", lambda: fetch_ecb_yc(start_date)),
+        ("EA20_ALL", lambda: fetch_ecb_yc_all(start_date)),
         ("DEU", lambda: fetch_bundesbank_bbsis(start_date)),
         ("GBR", lambda: fetch_boe_glc(cfg, start_date)),
         ("AUS", lambda: fetch_rba_f17(start_date)),
         ("FRA", lambda: fetch_france_oat(start_date)),
+        ("ESP", lambda: fetch_spain_bde(start_date)),
         ("JPN", lambda: fetch_japan_mof(start_date)),
         ("CAN", lambda: fetch_canada_boc(cfg, start_date)),
         ("NOR", lambda: fetch_norway_norges(start_date)),
@@ -328,6 +332,8 @@ def compile_yield_curves_shard(
         country_names = dict(
             conn.execute("SELECT country_iso, name FROM dim_countries").fetchall()
         )
+        country_names["EA20"] = "Euro Area (AAA)"
+        country_names["EA20_ALL"] = "Euro Area (All Govts)"
         curve_keys = conn.execute(
             """
             SELECT
@@ -461,12 +467,24 @@ def compile_yield_curves_shard(
                 > 0
             )
             if has_tp_table:
+                tp_cols = {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name = 'yield_curve_term_premium'"
+                    ).fetchall()
+                }
+                extra_sel = (
+                    "core_term_premium_10y_bps, sovereign_spread_10y_bps"
+                    if "core_term_premium_10y_bps" in tp_cols
+                    else "NULL AS core_term_premium_10y_bps, NULL AS sovereign_spread_10y_bps"
+                )
                 tp_rows = conn.execute(
-                    """
+                    f"""
                     SELECT
                         obs_date, model_id, n_factors, y10_observed_pct, y10_fitted_pct,
                         y10_expected_rate_pct, term_premium_10y_pct, term_premium_10y_bps,
-                        fit_rmse_bps, sample_start_date, sample_obs_days
+                        fit_rmse_bps, sample_start_date, sample_obs_days,
+                        {extra_sel}
                     FROM yield_curve_term_premium
                     WHERE country_iso = ? AND curve_type = ?
                     ORDER BY obs_date ASC
@@ -484,15 +502,21 @@ def compile_yield_curves_shard(
                 )
                 for r in param_rows
             }
-            tp_by_dt: dict[date, tuple[float, float, float, float]] = {
+            tp_by_dt: dict[
+                date,
+                tuple[float, float, float, float, float | None, float | None],
+            ] = {
                 r[0]: (
                     round(float(r[7]), 1),  # term_premium_10y_bps
                     round(float(r[6]), 3),  # term_premium_10y_pct
                     round(float(r[5]), 3),  # y10_expected_rate_pct
                     round(float(r[3]), 3),  # y10_observed_pct
+                    round(float(r[11]) / 100.0, 3) if r[11] is not None else None,  # core_tp_pct
+                    round(float(r[12]) / 100.0, 3) if r[12] is not None else None,  # spread_pct
                 )
                 for r in tp_rows
             }
+            has_ez_split = any(r[11] is not None for r in tp_rows)
             all_hist_dates = sorted(set(param_by_dt.keys()) | set(tp_by_dt.keys()))
             hist_dates: list[str] = []
             hist_y02: list[float | None] = []
@@ -501,19 +525,38 @@ def compile_yield_curves_shard(
             hist_tp_bps: list[float | None] = []
             hist_tp_pct: list[float | None] = []
             hist_eh_pct: list[float | None] = []
+            hist_core_tp_pct: list[float | None] = []
+            hist_sprd_pct: list[float | None] = []
             for r_dt in all_hist_dates:
                 p_tup = param_by_dt.get(r_dt)
                 tp_tup = tp_by_dt.get(r_dt)
                 hist_dates.append(r_dt.isoformat())
                 hist_y02.append(p_tup[0] if p_tup else None)
-                y10_v = (p_tup[1] if p_tup and p_tup[1] is not None else None) or (
-                    tp_tup[3] if tp_tup else None
+                # Prefer consistent zero-coupon 10Y yield from tp_tup when available so y10 == EH + TP
+                y10_v = (tp_tup[3] if tp_tup is not None else None) or (
+                    p_tup[1] if p_tup and p_tup[1] is not None else None
                 )
                 hist_y10.append(y10_v)
                 hist_s210.append(p_tup[2] if p_tup else None)
                 hist_tp_bps.append(tp_tup[0] if tp_tup else None)
                 hist_tp_pct.append(tp_tup[1] if tp_tup else None)
                 hist_eh_pct.append(tp_tup[2] if tp_tup else None)
+                if has_ez_split:
+                    hist_core_tp_pct.append(tp_tup[4] if tp_tup else None)
+                    hist_sprd_pct.append(tp_tup[5] if tp_tup else None)
+
+            history_obj: dict[str, Any] = {
+                "dates": hist_dates,
+                "y02": hist_y02,
+                "y10": hist_y10,
+                "slope2s10sBps": hist_s210,
+                "termPremium10yBps": hist_tp_bps,
+                "termPremium10yPct": hist_tp_pct,
+                "expectedRate10yPct": hist_eh_pct,
+            }
+            if has_ez_split:
+                history_obj["coreTermPremium10yPct"] = hist_core_tp_pct
+                history_obj["sovereignSpread10yPct"] = hist_sprd_pct
 
             curves_out.append(
                 {
@@ -526,15 +569,7 @@ def compile_yield_curves_shard(
                     "forwardCurve": forward_curve,
                     "latestMetrics": latest_params_obj,
                     "termPremium": tp_summary,
-                    "history": {
-                        "dates": hist_dates,
-                        "y02": hist_y02,
-                        "y10": hist_y10,
-                        "slope2s10sBps": hist_s210,
-                        "termPremium10yBps": hist_tp_bps,
-                        "termPremium10yPct": hist_tp_pct,
-                        "expectedRate10yPct": hist_eh_pct,
-                    },
+                    "history": history_obj,
                 }
             )
 

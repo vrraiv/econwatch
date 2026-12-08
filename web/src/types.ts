@@ -329,12 +329,15 @@ export interface YieldCurveMetrics {
 
 export interface YieldCurveTermPremium {
   supported: boolean;
-  modelId: "ACM_5F" | "NS_3F";
+  modelId: "ACM_5F" | "EZ_JOINT_5F" | "NS_3F";
   modelLabel: string;
   nFactors: number;
   asOfDate: string;
   termPremium10yPct: number;
   termPremium10yBps: number;
+  coreTermPremium10yBps?: number | null;
+  sovereignSpread10yBps?: number | null;
+  rStarPct?: number | null;
   expectedRate10yPct: number;
   y10FittedPct: number;
   y10ObservedPct: number;
@@ -364,6 +367,8 @@ export interface YieldCurveEntry {
     termPremium10yBps?: (number | null)[];
     termPremium10yPct?: (number | null)[];
     expectedRate10yPct?: (number | null)[];
+    coreTermPremium10yPct?: (number | null)[];
+    sovereignSpread10yPct?: (number | null)[];
   };
 }
 

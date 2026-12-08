@@ -245,18 +245,20 @@ CREATE TABLE IF NOT EXISTS yield_curve_params (
     PRIMARY KEY (country_iso, curve_type, obs_date)
 );
 
--- 8B. DAILY SOVEREIGN TERM PREMIUM DECOMPOSITION (5-FACTOR ACM & 3-FACTOR NELSON-SIEGEL)
+-- 8B. DAILY SOVEREIGN TERM PREMIUM DECOMPOSITION (5-FACTOR ACM, EZ JOINT 5F, & 3-FACTOR NS)
 CREATE TABLE IF NOT EXISTS yield_curve_term_premium (
     country_iso                 VARCHAR NOT NULL,
     curve_type                  VARCHAR NOT NULL,           -- 'NOMINAL_ZERO'
     obs_date                    DATE NOT NULL,
-    model_id                    VARCHAR NOT NULL,           -- 'ACM_5F' | 'NS_3F'
+    model_id                    VARCHAR NOT NULL,           -- 'ACM_5F' | 'EZ_JOINT_5F' | 'NS_3F'
     n_factors                   SMALLINT NOT NULL,          -- 5 | 3
     y10_observed_pct            DOUBLE NOT NULL,
     y10_fitted_pct              DOUBLE NOT NULL,
     y10_expected_rate_pct       DOUBLE NOT NULL,
     term_premium_10y_pct        DOUBLE NOT NULL,
     term_premium_10y_bps        DOUBLE NOT NULL,
+    core_term_premium_10y_bps   DOUBLE,
+    sovereign_spread_10y_bps    DOUBLE,
     fit_rmse_bps                DOUBLE NOT NULL,
     sample_start_date           DATE NOT NULL,
     sample_obs_days             INTEGER NOT NULL,

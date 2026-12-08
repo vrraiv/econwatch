@@ -313,9 +313,9 @@ export default function App() {
     "DEU",
     "GBR",
     "FRA",
+    "ESP",
     "JPN",
     "CAN",
-    "AUS",
   ]);
   const [ycReplayIso, setYcReplayIso] = useState<string>("USA");
   const [ycShowForward, setYcShowForward] = useState<boolean>(true);
@@ -711,7 +711,9 @@ export default function App() {
           c.history.termPremium10yBps ?? [],
           ycRange,
         );
-        const tag = c.termPremium?.modelId === "ACM_5F" ? "ACM-5F" : "NS-3F";
+        const mid = c.termPremium?.modelId;
+        const tag =
+          mid === "ACM_5F" ? "ACM-5F" : mid === "EZ_JOINT_5F" ? "EZ-5F" : "NS-3F";
         return {
           name: `${c.countryIso} (${tag})`,
           dates: sl.dates,
@@ -722,11 +724,18 @@ export default function App() {
 
   const ycDecompLines = useMemo<PlotLine[]>(() => {
     if (!ycReplayEntry || !ycReplayEntry.termPremium?.supported) return [];
+    const tpMeta = ycReplayEntry.termPremium;
     const dts = ycReplayEntry.history.dates;
     const slY10 = sliceByRange(dts, ycReplayEntry.history.y10, ycRange);
     const slEh = sliceByRange(dts, ycReplayEntry.history.expectedRate10yPct ?? [], ycRange);
     const slTp = sliceByRange(dts, ycReplayEntry.history.termPremium10yPct ?? [], ycRange);
-    return [
+    const isEzNonBund =
+      tpMeta.modelId === "EZ_JOINT_5F" &&
+      ycReplayEntry.countryIso !== "DEU" &&
+      (ycReplayEntry.history.coreTermPremium10yPct?.length ?? 0) > 0 &&
+      (ycReplayEntry.history.sovereignSpread10yPct?.length ?? 0) > 0;
+
+    const lines: PlotLine[] = [
       {
         name: "10Y Zero Yield",
         dates: slY10.dates,
@@ -734,19 +743,54 @@ export default function App() {
         color: "#22d3ee",
       },
       {
-        name: "10Y Expected Short Rate (EH)",
+        name:
+          tpMeta.modelId === "EZ_JOINT_5F"
+            ? "Common EZ Expected Rate (EH)"
+            : "10Y Expected Short Rate (EH)",
         dates: slEh.dates,
         values: slEh.values,
         color: "#fbbf24",
         dashed: true,
       },
       {
-        name: "10Y Term Premium",
+        name:
+          tpMeta.modelId === "EZ_JOINT_5F" && ycReplayEntry.countryIso !== "DEU"
+            ? "Total 10Y Risk Premium"
+            : "10Y Term Premium",
         dates: slTp.dates,
         values: slTp.values,
         color: "#34d399",
       },
     ];
+
+    if (isEzNonBund) {
+      const slCore = sliceByRange(
+        dts,
+        ycReplayEntry.history.coreTermPremium10yPct ?? [],
+        ycRange,
+      );
+      const slSprd = sliceByRange(
+        dts,
+        ycReplayEntry.history.sovereignSpread10yPct ?? [],
+        ycRange,
+      );
+      lines.push(
+        {
+          name: "Core Bund Term Premium",
+          dates: slCore.dates,
+          values: slCore.values,
+          color: "#a78bfa",
+          dashed: true,
+        },
+        {
+          name: "Sovereign Spread vs. Bund",
+          dates: slSprd.dates,
+          values: slSprd.values,
+          color: "#f472b6",
+        },
+      );
+    }
+    return lines;
   }, [ycReplayEntry, ycRange]);
 
   const ycTpSummaryStats = useMemo(() => {
@@ -756,13 +800,17 @@ export default function App() {
       (a, b) => (b.termPremium?.termPremium10yBps ?? 0) - (a.termPremium?.termPremium10yBps ?? 0),
     );
     const acmCount = supported.filter((c) => c.termPremium?.modelId === "ACM_5F").length;
-    const nsCount = supported.length - acmCount;
+    const ezCount = supported.filter((c) => c.termPremium?.modelId === "EZ_JOINT_5F").length;
+    const nsCount = supported.length - acmCount - ezCount;
     const usEntry = supported.find((c) => c.countryIso === "USA") ?? sorted[0];
+    const ezEntry = supported.find((c) => c.termPremium?.modelId === "EZ_JOINT_5F") ?? null;
     return {
       totalCount: supported.length,
       acmCount,
+      ezCount,
       nsCount,
       usEntry,
+      ezEntry,
       highest: sorted[0],
       lowest: sorted[sorted.length - 1],
     };
@@ -1444,23 +1492,31 @@ export default function App() {
                         {ycTpSummaryStats.totalCount} Curves
                       </div>
                       <div className="truncate font-mono text-[11px] text-slate-400">
-                        {ycTpSummaryStats.acmCount} ACM-5F · {ycTpSummaryStats.nsCount} NS-3F
+                        {ycTpSummaryStats.acmCount} ACM · {ycTpSummaryStats.ezCount} EZ-Joint ·{" "}
+                        {ycTpSummaryStats.nsCount} NS
                       </div>
                     </div>
 
                     <div className="min-w-0">
                       <div className="truncate text-[11px] font-medium text-slate-400">
-                        {ycTpSummaryStats.usEntry.countryIso} 10Y Term Prem.
+                        US TP / EZ Common EH
                       </div>
                       <div className="mt-0.5 font-mono text-sm font-bold text-cyan-200 sm:text-base">
                         {(ycTpSummaryStats.usEntry.termPremium?.termPremium10yBps ?? 0) >= 0
                           ? "+"
                           : ""}
-                        {ycTpSummaryStats.usEntry.termPremium?.termPremium10yBps.toFixed(0)}bp
+                        {ycTpSummaryStats.usEntry.termPremium?.termPremium10yBps.toFixed(0)}bp{" "}
+                        {ycTpSummaryStats.ezEntry?.termPremium && (
+                          <span className="text-xs font-semibold text-amber-200">
+                            · {ycTpSummaryStats.ezEntry.termPremium.expectedRate10yPct.toFixed(2)}%
+                          </span>
+                        )}
                       </div>
                       <div className="truncate font-mono text-[11px] text-slate-400">
-                        EH {ycTpSummaryStats.usEntry.termPremium?.expectedRate10yPct.toFixed(2)}% ·
-                        ACM-5F
+                        US EH {ycTpSummaryStats.usEntry.termPremium?.expectedRate10yPct.toFixed(2)}%
+                        {ycTpSummaryStats.ezEntry?.termPremium
+                          ? ` · Bund +${ycTpSummaryStats.ezEntry.termPremium.coreTermPremium10yBps?.toFixed(0) ?? "0"}bp`
+                          : ""}
                       </div>
                     </div>
 
@@ -1479,7 +1535,9 @@ export default function App() {
                         10Y {ycTpSummaryStats.highest.termPremium?.y10ObservedPct.toFixed(2)}% (
                         {ycTpSummaryStats.highest.termPremium?.modelId === "ACM_5F"
                           ? "ACM-5F"
-                          : "NS-3F"}
+                          : ycTpSummaryStats.highest.termPremium?.modelId === "EZ_JOINT_5F"
+                            ? "EZ-5F"
+                            : "NS-3F"}
                         )
                       </div>
                     </div>
@@ -1499,7 +1557,9 @@ export default function App() {
                         10Y {ycTpSummaryStats.lowest.termPremium?.y10ObservedPct.toFixed(2)}% (
                         {ycTpSummaryStats.lowest.termPremium?.modelId === "ACM_5F"
                           ? "ACM-5F"
-                          : "NS-3F"}
+                          : ycTpSummaryStats.lowest.termPremium?.modelId === "EZ_JOINT_5F"
+                            ? "EZ-5F"
+                            : "NS-3F"}
                         )
                       </div>
                     </div>
@@ -1614,7 +1674,15 @@ export default function App() {
                           .filter((c) => c.termPremium?.supported)
                           .map((c) => {
                             const on = ycSelectedIsos.includes(c.countryIso);
-                            const isAcm = c.termPremium?.modelId === "ACM_5F";
+                            const mid = c.termPremium?.modelId;
+                            const pillCls =
+                              mid === "ACM_5F"
+                                ? "text-emerald-300"
+                                : mid === "EZ_JOINT_5F"
+                                  ? "text-amber-300"
+                                  : "text-indigo-300";
+                            const pillTxt =
+                              mid === "ACM_5F" ? "ACM5" : mid === "EZ_JOINT_5F" ? "EZ5" : "NS3";
                             return (
                               <button
                                 key={c.countryIso}
@@ -1633,13 +1701,7 @@ export default function App() {
                                 }`}
                               >
                                 {c.countryIso}{" "}
-                                <span
-                                  className={`text-[10px] ${
-                                    isAcm ? "text-emerald-300" : "text-indigo-300"
-                                  }`}
-                                >
-                                  {isAcm ? "ACM5" : "NS3"}
-                                </span>
+                                <span className={`text-[10px] ${pillCls}`}>{pillTxt}</span>
                               </button>
                             );
                           })}
@@ -1647,8 +1709,8 @@ export default function App() {
 
                       <CardSection>
                         <TimeSeriesChart
-                          title="Daily 10-Year Sovereign Term Premium Comparison (bps)"
-                          subtitle="5-Factor Adrian–Crump–Moench (USA, GBR, DEU) & 3-Factor Affine Nelson–Siegel elsewhere · Pope (1990) bias-corrected daily dynamics"
+                          title="Daily 10-Year Sovereign Term & Risk Premium Comparison (bps)"
+                          subtitle="5F ACM (USA, GBR) · Joint €STR+Bund 5F (Eurozone, r*=2%) · 3F Affine Nelson–Siegel elsewhere"
                           unitLabel="bps"
                           lines={ycCrossTpLines}
                           height={400}
@@ -1663,7 +1725,15 @@ export default function App() {
                           .filter((c) => c.termPremium?.supported)
                           .map((c) => {
                             const active = ycReplayEntry?.countryIso === c.countryIso;
-                            const isAcm = c.termPremium?.modelId === "ACM_5F";
+                            const mid = c.termPremium?.modelId;
+                            const pillCls =
+                              mid === "ACM_5F"
+                                ? "text-emerald-300"
+                                : mid === "EZ_JOINT_5F"
+                                  ? "text-amber-300"
+                                  : "text-indigo-300";
+                            const pillTxt =
+                              mid === "ACM_5F" ? "ACM5" : mid === "EZ_JOINT_5F" ? "EZ5" : "NS3";
                             return (
                               <button
                                 key={c.countryIso}
@@ -1680,13 +1750,7 @@ export default function App() {
                                   {" "}
                                   · {c.countryName}
                                 </span>{" "}
-                                <span
-                                  className={`text-[10px] ${
-                                    isAcm ? "text-emerald-300" : "text-indigo-300"
-                                  }`}
-                                >
-                                  {isAcm ? "ACM5" : "NS3"}
-                                </span>
+                                <span className={`text-[10px] ${pillCls}`}>{pillTxt}</span>
                               </button>
                             );
                           })}
@@ -1705,22 +1769,45 @@ export default function App() {
                             </div>
                             <div className="min-w-0">
                               <div className="truncate text-[11px] text-slate-400">
-                                10Y Expected Rate
+                                {ycReplayEntry.termPremium.modelId === "EZ_JOINT_5F"
+                                  ? "Common EZ 10Y EH"
+                                  : "10Y Expected Rate"}
                               </div>
                               <div className="font-mono text-sm font-bold text-amber-300">
                                 {ycReplayEntry.termPremium.expectedRate10yPct.toFixed(2)}%
                               </div>
+                              {ycReplayEntry.termPremium.rStarPct != null && (
+                                <div className="truncate font-mono text-[11px] text-slate-400">
+                                  €STR r* = {ycReplayEntry.termPremium.rStarPct.toFixed(2)}%
+                                </div>
+                              )}
                             </div>
                             <div className="min-w-0">
                               <div className="truncate text-[11px] text-slate-400">
-                                10Y Term Premium
+                                {ycReplayEntry.termPremium.modelId === "EZ_JOINT_5F" &&
+                                ycReplayEntry.countryIso !== "DEU"
+                                  ? "Total 10Y Risk Prem."
+                                  : "10Y Term Premium"}
                               </div>
                               <div className="font-mono text-sm font-bold text-emerald-300">
                                 {ycReplayEntry.termPremium.termPremium10yBps >= 0 ? "+" : ""}
-                                {ycReplayEntry.termPremium.termPremium10yBps.toFixed(1)}bp (
-                                {ycReplayEntry.termPremium.termPremium10yPct >= 0 ? "+" : ""}
-                                {ycReplayEntry.termPremium.termPremium10yPct.toFixed(2)}%)
+                                {ycReplayEntry.termPremium.termPremium10yBps.toFixed(1)}bp
                               </div>
+                              {ycReplayEntry.termPremium.coreTermPremium10yBps != null &&
+                                ycReplayEntry.termPremium.sovereignSpread10yBps != null && (
+                                  <div className="truncate font-mono text-[11px] text-slate-300">
+                                    Core{" "}
+                                    {ycReplayEntry.termPremium.coreTermPremium10yBps >= 0
+                                      ? "+"
+                                      : ""}
+                                    {ycReplayEntry.termPremium.coreTermPremium10yBps.toFixed(0)}bp ·
+                                    Sprd{" "}
+                                    {ycReplayEntry.termPremium.sovereignSpread10yBps >= 0
+                                      ? "+"
+                                      : ""}
+                                    {ycReplayEntry.termPremium.sovereignSpread10yBps.toFixed(0)}bp
+                                  </div>
+                                )}
                             </div>
                             <div className="min-w-0">
                               <div className="truncate text-[11px] text-slate-400">
@@ -1740,7 +1827,12 @@ export default function App() {
 
                           <TimeSeriesChart
                             title={`${ycReplayEntry.countryName} — Daily 10Y Yield Decomposition (%)`}
-                            subtitle={`${ycReplayEntry.termPremium.modelLabel} · As of ${ycReplayEntry.termPremium.asOfDate} · 10Y Yield = Expected 10Y Short-Rate Path + 10Y Term Premium`}
+                            subtitle={
+                              ycReplayEntry.termPremium.modelId === "EZ_JOINT_5F" &&
+                              ycReplayEntry.countryIso !== "DEU"
+                                ? `${ycReplayEntry.termPremium.modelLabel} · 10Y Zero = Common EZ Expected Rate + Core Bund TP + Sovereign Spread`
+                                : `${ycReplayEntry.termPremium.modelLabel} · As of ${ycReplayEntry.termPremium.asOfDate} · 10Y Zero = Expected 10Y Short-Rate Path + 10Y Term Premium`
+                            }
                             unitLabel="%"
                             lines={ycDecompLines}
                             height={390}
@@ -1882,7 +1974,7 @@ export default function App() {
                       <tr>
                         <th className="w-[26%] px-3 py-2.5">Economy</th>
                         <th className="w-[24%] px-1.5 py-2.5 text-right">10Y / Exp.</th>
-                        <th className="w-[26%] px-1.5 py-2.5 text-right">10Y TP / 1M</th>
+                        <th className="w-[26%] px-1.5 py-2.5 text-right">10Y TP / Split</th>
                         <th className="w-[24%] px-2.5 py-2.5 text-right">Model / 5Y Z</th>
                       </tr>
                     )}
@@ -1942,8 +2034,16 @@ export default function App() {
                       const tpBadge = tp?.supported
                         ? tp.modelId === "ACM_5F"
                           ? "ACM-5F"
-                          : "NS-3F"
+                          : tp.modelId === "EZ_JOINT_5F"
+                            ? "EZ-5F"
+                            : "NS-3F"
                         : null;
+                      const hasEzSplit =
+                        tp?.supported &&
+                        tp.modelId === "EZ_JOINT_5F" &&
+                        tp.coreTermPremium10yBps != null &&
+                        tp.sovereignSpread10yBps != null &&
+                        c.countryIso !== "DEU";
 
                       const fmtBp = (val: number | null | undefined, digits = 0, signed = true) =>
                         val !== null && val !== undefined
@@ -2034,9 +2134,23 @@ export default function App() {
                                       >
                                         {fmtBp(tp.termPremium10yBps, 0)}
                                       </div>
-                                      <div className="text-[11px] text-slate-400">
-                                        1M {fmtBp(tp.change1mBps, 0)}
-                                      </div>
+                                      {hasEzSplit ? (
+                                        <div className="text-[11px] text-slate-300">
+                                          <span className="sm:hidden">
+                                            {tp.coreTermPremium10yBps?.toFixed(0)}/
+                                            {(tp.sovereignSpread10yBps ?? 0) >= 0 ? "+" : ""}
+                                            {tp.sovereignSpread10yBps?.toFixed(0)}
+                                          </span>
+                                          <span className="hidden sm:inline">
+                                            C {fmtBp(tp.coreTermPremium10yBps, 0)} · S{" "}
+                                            {fmtBp(tp.sovereignSpread10yBps, 0)}
+                                          </span>
+                                        </div>
+                                      ) : (
+                                        <div className="text-[11px] text-slate-400">
+                                          1M {fmtBp(tp.change1mBps, 0)}
+                                        </div>
+                                      )}
                                     </>
                                   ) : (
                                     <span className="text-slate-500">—</span>
@@ -2050,7 +2164,9 @@ export default function App() {
                                           className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                                             tp.modelId === "ACM_5F"
                                               ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                                              : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
+                                              : tp.modelId === "EZ_JOINT_5F"
+                                                ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                                                : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
                                           }`}
                                         >
                                           {tpBadge}
@@ -2253,7 +2369,10 @@ export default function App() {
                               }
                               metrics={[
                                 {
-                                  label: "10Y Term Premium",
+                                  label:
+                                    tp?.modelId === "EZ_JOINT_5F" && c.countryIso !== "DEU"
+                                      ? "10Y Risk Prem. (Total)"
+                                      : "10Y Term Premium",
                                   value: tp?.supported
                                     ? `${fmtBp(tp.termPremium10yBps, 1)} (${
                                         tp.termPremium10yPct >= 0 ? "+" : ""
@@ -2261,11 +2380,29 @@ export default function App() {
                                     : "—",
                                 },
                                 {
-                                  label: "10Y Expected Rate",
+                                  label:
+                                    tp?.modelId === "EZ_JOINT_5F"
+                                      ? "Common EZ 10Y EH"
+                                      : "10Y Expected Rate",
                                   value: tp?.supported
-                                    ? `${tp.expectedRate10yPct.toFixed(2)}%`
+                                    ? `${tp.expectedRate10yPct.toFixed(2)}%${
+                                        tp.rStarPct != null ? ` (r*=${tp.rStarPct.toFixed(1)}%)` : ""
+                                      }`
                                     : "—",
                                 },
+                                ...(tp?.modelId === "EZ_JOINT_5F" &&
+                                tp.coreTermPremium10yBps != null &&
+                                tp.sovereignSpread10yBps != null
+                                  ? [
+                                      {
+                                        label: "Core Bund TP / Spread",
+                                        value: `${fmtBp(tp.coreTermPremium10yBps, 1)} / ${fmtBp(
+                                          tp.sovereignSpread10yBps,
+                                          1,
+                                        )}`,
+                                      },
+                                    ]
+                                  : []),
                                 {
                                   label: "TP Model",
                                   value: tp?.supported ? tp.modelLabel : "Unsupported (Real Curve)",
