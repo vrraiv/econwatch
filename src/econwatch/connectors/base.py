@@ -15,7 +15,7 @@ import polars as pl
 from econwatch.config import CompiledRegistryRow, FrequencyType, Settings
 
 _QUARTER_RE = re.compile(r"^(\d{4})-?Q([1-4])$", re.IGNORECASE)
-_MONTH_RE = re.compile(r"^(\d{4})-(\d{2})$")
+_MONTH_RE = re.compile(r"^(\d{4})-?M?(\d{2})$", re.IGNORECASE)
 _YEAR_RE = re.compile(r"^(\d{4})$")
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 

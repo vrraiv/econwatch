@@ -148,7 +148,7 @@ templates:
     provider_dataset: "OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL"
     series_id_pattern: "{oecd_code}.M.N.CPI.IX._T.N."
     require_field: oecd_code
-    eligible_countries: [CAN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, ZAF]
+    eligible_countries: [CAN, KOR, IND, IDN, BRA, COL, ISR]
     priority_rank: 1
     frequency: M
     seasonal_adj: NSA

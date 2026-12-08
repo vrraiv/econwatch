@@ -411,7 +411,15 @@ def compile_static_shards(
                 if not is_last_pt and odt_i >= recent_90 and (i_pt % 5 != 0):
                     continue
                 last_ym = ym
-            if vdt_i is not None and vdt_i.year >= 2000:
+            if freq == "D":
+                # Daily market prices (FX, equities, sovereign yields) are real-time: market close IS the release date.
+                rel_d = odt_i
+            elif (
+                vdt_i is not None
+                and vdt_i.year >= 2000
+                and vdt_i <= odt_i + timedelta(days=max(int(lag_days or 0) * 3, 120))
+            ):
+                # Only trust stored vintage_date when it reflects actual publication timing, not a late ingestion backfill.
                 rel_d = vdt_i
             else:
                 rel_d = min(odt_i + timedelta(days=int(lag_days or 0)), today_dt)
@@ -671,7 +679,8 @@ def compile_static_shards(
         if gdp_s is None:
             continue
 
-        # Map quarterly levels and YoY values
+        # Map quarterly levels and YoY values (handle pre-computed YoY% series like China OECD GY / Taiwan DGBAS)
+        is_precomputed_yoy = gdp_s["transform"] == "LEVEL" and gdp_s["units"] in {"PCT", "PCT_YOY"}
         q_lvl: dict[str, float] = {}
         q_yoy: dict[str, float] = {}
         a_lvl: dict[int, float] = {}
@@ -681,15 +690,23 @@ def compile_static_shards(
             if gdp_s["frequency"] == "Q":
                 mo = int(d[5:7])
                 ql = f"{yr}-Q{(mo - 1) // 3 + 1}"
-                if lv is not None:
-                    q_lvl[ql] = float(lv)
-                if yv is not None:
-                    q_yoy[ql] = float(yv)
+                if is_precomputed_yoy:
+                    if lv is not None:
+                        q_yoy[ql] = float(lv)
+                else:
+                    if lv is not None:
+                        q_lvl[ql] = float(lv)
+                    if yv is not None:
+                        q_yoy[ql] = float(yv)
             else:
-                if lv is not None:
-                    a_lvl[yr] = float(lv)
-                if yv is not None:
-                    a_yoy[yr] = float(yv)
+                if is_precomputed_yoy:
+                    if lv is not None:
+                        a_yoy[yr] = float(lv)
+                else:
+                    if lv is not None:
+                        a_lvl[yr] = float(lv)
+                    if yv is not None:
+                        a_yoy[yr] = float(yv)
 
         def _annual_avg_yoy(target_yr: int) -> tuple[float | None, bool]:
             """Compute annual-average Real GDP growth % using actual levels + forecast fills where available."""

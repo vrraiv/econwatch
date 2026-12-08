@@ -286,30 +286,39 @@ export function ChangeHeatmap({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-400">Basis:</span>
-            <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
-              <button
-                onClick={() => setDateBasis("release")}
-                className={`rounded-md px-2.5 py-1 text-[11px] ${
-                  dateBasis === "release"
-                    ? "bg-indigo-500/25 text-indigo-200"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Release / Vintage Date
-              </button>
-              <button
-                onClick={() => setDateBasis("obs")}
-                className={`rounded-md px-2.5 py-1 text-[11px] ${
-                  dateBasis === "obs"
-                    ? "bg-indigo-500/25 text-indigo-200"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Reference Period
-              </button>
+          <div className="flex flex-col items-end gap-1 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="text-slate-400">Basis:</span>
+              <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                <button
+                  onClick={() => setDateBasis("release")}
+                  title="Filter by when data was published (or estimated release date) — captures lagged Q2/Q3 macro prints released after the chosen date"
+                  className={`rounded-md px-2.5 py-1 text-[11px] ${
+                    dateBasis === "release"
+                      ? "bg-indigo-500/25 text-indigo-200"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Release / Vintage Date
+                </button>
+                <button
+                  onClick={() => setDateBasis("obs")}
+                  title="Filter by the calendar period the data covers (e.g. Q3 ends Sep 30) — excludes earlier periods even if released after the chosen date"
+                  className={`rounded-md px-2.5 py-1 text-[11px] ${
+                    dateBasis === "obs"
+                      ? "bg-indigo-500/25 text-indigo-200"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Reference Period
+                </button>
+              </div>
             </div>
+            <p className="max-w-md text-right text-[10px] leading-snug text-slate-400">
+              {dateBasis === "release"
+                ? "Release / Vintage Date: tracks news published after the chosen date (includes lagged Q2/Q3 prints released later; markets use trade date)."
+                : "Reference Period: tracks only observations whose calendar period ended after the chosen date (excludes earlier periods released later)."}
+            </p>
           </div>
         </div>
 

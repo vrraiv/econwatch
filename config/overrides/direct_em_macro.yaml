@@ -1,0 +1,308 @@
+# Direct Official Macro Overrides for China, Peru, Argentina, and Taiwan (Live 2026-Q3 / 2026-10/11)
+# Replaces lagging DBnomics & annual World Bank/IMF DataMapper baselines with direct official APIs.
+series:
+  # =========================================================================
+  # CHINA (CHN) — Direct OECD SDMX 3.0 Dissemination API (Live 2026-Q3 / 2026-10/11)
+  # =========================================================================
+  - country_iso: CHN
+    indicator_code: GDP_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id: "Q.Y.CHN.S1.S1.B1GQ._Z._Z._Z.PC.L.GY.T0102.._Z"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "OECD Direct QNA: China Quarterly Real GDP YoY Growth Rate (%)"
+
+  - country_iso: CHN
+    indicator_code: GDP_NOMINAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id: "Q.N.CHN.S1.S1.B1GQ._Z._Z._Z.XDC.V.N.T0102..CNY"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: LCU_BN
+    currency: CNY
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      note: "OECD Direct QNA: China Quarterly Nominal GDP (CNY Mn -> Bn)"
+
+  - country_iso: CHN
+    indicator_code: OECD_CLI
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_CLI"
+    series_id: "CHN.M.LI.IX._Z.AA.IX._Z.H"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      note: "OECD Direct CLI: China Composite Leading Indicator (Amplitude Adjusted)"
+
+  - country_iso: CHN
+    indicator_code: BUSINESS_CONFIDENCE
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_BTS"
+    series_id: "CHN.M.BCICP.PB.C.Y._Z._Z.N"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      note: "OECD Direct BTS: China Manufacturing Business Confidence"
+
+  - country_iso: CHN
+    indicator_code: CONSUMER_CONFIDENCE
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_CS"
+    series_id: "CHN.M.CCICP.PB._Z.Y._Z._Z.N"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      note: "OECD Direct CS: China Consumer Confidence Index"
+
+  - country_iso: CHN
+    indicator_code: YIELD_10Y
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_FINMARK"
+    series_id: "CHN.M.IRLT.PA._Z._Z._Z._Z.N"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "OECD Direct FINMARK: China 10-Year Government Bond Yield (%)"
+
+  # =========================================================================
+  # PERU (PER) — Official Central Bank of Peru (BCRP) REST JSON API (Live 2026-Q3 / 2026-11)
+  # =========================================================================
+  - country_iso: PER
+    indicator_code: GDP_REAL
+    provider: BCRP_PERU
+    provider_dataset: "BCRPData"
+    series_id: "PN02538AQ"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: LCU_BN
+    currency: PEN
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      note: "BCRP PN02538AQ: Real Quarterly GDP (constant 2007 PEN Mn -> Bn)"
+
+  - country_iso: PER
+    indicator_code: CPI_HEADLINE
+    provider: BCRP_PERU
+    provider_dataset: "BCRPData"
+    series_id: "PN38705PM"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      note: "BCRP PN38705PM: Metropolitan Lima CPI Index (Dec 2021 = 100)"
+
+  - country_iso: PER
+    indicator_code: IND_PROD
+    provider: BCRP_PERU
+    provider_dataset: "BCRPData"
+    series_id: "PN01770AM"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      note: "BCRP PN01770AM: Monthly Real GDP Activity Index (2007 = 100)"
+
+  - country_iso: PER
+    indicator_code: POLICY_RATE
+    provider: BCRP_PERU
+    provider_dataset: "BCRPData"
+    series_id: "PD04722MM"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "BCRP PD04722MM: BCRP Monetary Policy Reference Rate (%)"
+
+  # =========================================================================
+  # ARGENTINA (ARG) — Official Central Bank of Argentina (BCRA v4.0) REST JSON API
+  # =========================================================================
+  - country_iso: ARG
+    indicator_code: POLICY_RATE
+    provider: BCRA_ARG
+    provider_dataset: "monetarias_v4"
+    series_id: "44"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "BCRA v4.0 id=44: TAMAR Private Banks Benchmark Interest Rate (% TNA)"
+
+  # =========================================================================
+  # TAIWAN (TWN) — Official DGBAS Statistical Database JSON API (Live 2026-Q3 / 2026-10)
+  # =========================================================================
+  - country_iso: TWN
+    indicator_code: GDP_REAL
+    provider: DGBAS_TAIWAN
+    provider_dataset: "A018101010"
+    series_id: "A018101010:col2"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      col_idx: 2
+      query_params:
+        funid: "A018101010"
+        cycle: "42"
+        outkind: "11"
+        fldlst: "111111111111111"
+      note: "DGBAS A018101010: Taiwan Quarterly Real GDP YoY Growth Rate (%)"
+
+  - country_iso: TWN
+    indicator_code: GDP_NOMINAL
+    provider: DGBAS_TAIWAN
+    provider_dataset: "A018101010"
+    series_id: "A018101010:col3"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: LCU_BN
+    currency: TWD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      col_idx: 3
+      query_params:
+        funid: "A018101010"
+        cycle: "42"
+        outkind: "11"
+        fldlst: "111111111111111"
+      note: "DGBAS A018101010: Taiwan Quarterly Nominal GDP (TWD Mn -> Bn)"
+
+  - country_iso: TWN
+    indicator_code: CPI_HEADLINE
+    provider: DGBAS_TAIWAN
+    provider_dataset: "A030101015"
+    series_id: "A030101015:col0"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      col_idx: 0
+      query_params:
+        funid: "A030101015"
+        cycle: "41"
+        outkind: "11"
+        fldlst: "10000000000000000000000000000"
+      note: "DGBAS A030101015: Taiwan Monthly Headline CPI Index (2021 = 100)"
+
+  - country_iso: TWN
+    indicator_code: UNEMPLOYMENT_RATE
+    provider: DGBAS_TAIWAN
+    provider_dataset: "A040107010"
+    series_id: "A040107010:col0"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      col_idx: 0
+      query_params:
+        funid: "A040107010"
+        cycle: "41"
+        outkind: "1"
+        fldlst: "000000000001"
+        codlst0: "100"
+      note: "DGBAS A040107010: Taiwan Monthly Unemployment Rate (%)"
+
+  - country_iso: TWN
+    indicator_code: IND_PROD
+    provider: DGBAS_TAIWAN
+    provider_dataset: "A050104010"
+    series_id: "A050104010:col0"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      col_idx: 0
+      query_params:
+        funid: "A050104010"
+        cycle: "41"
+        outkind: "11"
+        fldlst: "100000000"
+      note: "DGBAS A050104010: Taiwan Monthly Industrial Production Index (2021 = 100)"
+
+  - country_iso: TWN
+    indicator_code: EXPORTS_GOODS
+    provider: DGBAS_TAIWAN
+    provider_dataset: "A081201010"
+    series_id: "A081201010:exp_usd"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      col_idx: 1
+      query_params:
+        funid: "A081201010"
+        cycle: "41"
+        outkind: "4"
+        fldlst: "11"
+        codlst0: "10"
+      note: "DGBAS A081201010: Taiwan Monthly Merchandise Exports (USD Mn -> Bn)"
+
+  - country_iso: TWN
+    indicator_code: IMPORTS_GOODS
+    provider: DGBAS_TAIWAN
+    provider_dataset: "A081201010"
+    series_id: "A081201010:imp_usd"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      col_idx: 1
+      query_params:
+        funid: "A081201010"
+        cycle: "41"
+        outkind: "4"
+        fldlst: "11"
+        codlst0: "01"
+      note: "DGBAS A081201010: Taiwan Monthly Merchandise Imports (USD Mn -> Bn)"

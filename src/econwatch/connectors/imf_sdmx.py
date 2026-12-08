@@ -80,16 +80,18 @@ class IMFSDMXConnector(BaseConnector):
         with httpx.Client(timeout=35.0, follow_redirects=True) as client:
             for row in series_rows:
                 ds = row.provider_dataset or "IMF.STA,QNEA"
-                since_str = (
-                    f"{min_dt.year}-Q{(min_dt.month - 1) // 3 + 1}"
-                    if row.frequency == "Q"
-                    else min_dt.strftime("%Y-%m")
-                )
+                if row.frequency == "Q":
+                    since_str = f"{min_dt.year}-Q{(min_dt.month - 1) // 3 + 1}"
+                elif row.frequency == "M":
+                    since_str = f"{min_dt.year}-M{min_dt.month:02d}"
+                else:
+                    since_str = str(min_dt.year)
                 url = f"{IMF_SDMX_URL}/{ds}/{row.series_id}"
                 try:
                     text = self._fetch_csv(client, url, {"startPeriod": since_str})
                     res.http_requests_count += 1
                     count = 0
+                    seen_dates: set[date] = set()
                     if text.strip():
                         for rec in csv.DictReader(io.StringIO(text)):
                             if not rec.get("COUNTRY"):
@@ -102,8 +104,9 @@ class IMFSDMXConnector(BaseConnector):
                                 obs_dt, label = normalize_period(raw_t, row.frequency)
                             except ValueError:
                                 continue
-                            if obs_dt < min_dt:
+                            if obs_dt < min_dt or obs_dt in seen_dates:
                                 continue
+                            seen_dates.add(obs_dt)
                             res.observations.append(
                                 RawObservation(
                                     series_uid=row.series_uid,

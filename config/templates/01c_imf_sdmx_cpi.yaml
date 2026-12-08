@@ -1,0 +1,50 @@
+# Direct IMF Statistics Department SDMX 3.0 Monthly CPI Template (IMF.STA,CPI)
+# Supersedes stale 2024-2025 DBnomics OECD/IFS CPI mirrors across 35 economies with live 2026-08/09/10 official CPI.
+templates:
+  - indicator_code: CPI_HEADLINE
+    provider: IMF_SDMX
+    provider_dataset: "IMF.STA,CPI"
+    series_id_pattern: "{iso3}.CPI._T.IX.M"
+    eligible_countries:
+      - ARG
+      - AUT
+      - BEL
+      - CHE
+      - CHL
+      - CHN
+      - CZE
+      - DEU
+      - DNK
+      - EGY
+      - ESP
+      - FIN
+      - FRA
+      - GBR
+      - HKG
+      - HUN
+      - IRL
+      - ITA
+      - JPN
+      - MEX
+      - MYS
+      - NGA
+      - NLD
+      - NOR
+      - PHL
+      - POL
+      - PRT
+      - ROU
+      - SAU
+      - SGP
+      - SWE
+      - THA
+      - TUR
+      - VNM
+      - ZAF
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      note: "IMF STA Direct SDMX CPI All-Items Index (live 2026 monthly)"

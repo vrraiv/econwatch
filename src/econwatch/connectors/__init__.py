@@ -5,9 +5,12 @@ from __future__ import annotations
 from econwatch.config import Settings
 from econwatch.connectors.abs_direct import ABSDirectConnector
 from econwatch.connectors.base import BaseConnector
+from econwatch.connectors.bcra_argentina import BCRAArgentinaConnector
+from econwatch.connectors.bcrp_peru import BCRPPeruConnector
 from econwatch.connectors.bis_sdmx import BISSDMXConnector
 from econwatch.connectors.boc_valet import BoCValetConnector
 from econwatch.connectors.dbnomics import DBnomicsConnector
+from econwatch.connectors.dgbas_taiwan import DGBASTaiwanConnector
 from econwatch.connectors.eurostat_direct import EurostatDirectConnector
 from econwatch.connectors.fred_alfred import FREDConnector
 from econwatch.connectors.hk_censtatd import HKCenstatdConnector
@@ -32,6 +35,9 @@ CONNECTOR_CLASSES: dict[str, type[BaseConnector]] = {
     "HK_CENSTATD": HKCenstatdConnector,
     "OPENDOSM": OpenDOSMConnector,
     "SINGSTAT": SingStatConnector,
+    "BCRP_PERU": BCRPPeruConnector,
+    "BCRA_ARG": BCRAArgentinaConnector,
+    "DGBAS_TAIWAN": DGBASTaiwanConnector,
     "BIS_SDMX": BISSDMXConnector,
     "BOC_VALET": BoCValetConnector,
     "WORLD_BANK": WorldBankConnector,
