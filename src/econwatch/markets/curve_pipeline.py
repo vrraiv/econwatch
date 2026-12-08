@@ -36,6 +36,10 @@ from econwatch.markets.nss import (
     eval_svensson_zero,
     fit_nss_curve,
 )
+from econwatch.markets.term_premium import (
+    estimate_and_persist_term_premia,
+    summarize_term_premium_rows,
+)
 
 
 @dataclass
@@ -48,6 +52,8 @@ class CurveIngestSummary:
     latest_date: str | None
     param_source: str
     duration_ms: int
+    term_premium_model: str | None = None
+    term_premium_10y_bps: float | None = None
     error: str | None = None
 
 
@@ -72,7 +78,7 @@ def _select_calibration_dates(all_dates: list[date]) -> set[date]:
 def run_yield_curve_ingestion(
     settings: Settings | None = None,
     *,
-    start_date: date = date(2016, 1, 1),
+    start_date: date = date(1990, 1, 1),
     countries_filter: set[str] | None = None,
 ) -> list[CurveIngestSummary]:
     """Fetch official G10 zero-coupon & benchmark curves, calibrate NSS where needed, and persist to DuckDB."""
@@ -227,7 +233,29 @@ def run_yield_curve_ingestion(
                         cur.unregister("_yc_pts")
 
                 if param_rows:
-                    p_df = pl.DataFrame(param_rows).unique(
+                    param_schema = {
+                        "country_iso": pl.Utf8,
+                        "curve_type": pl.Utf8,
+                        "obs_date": pl.Date,
+                        "param_source": pl.Utf8,
+                        "provider": pl.Utf8,
+                        "beta0": pl.Float64,
+                        "beta1": pl.Float64,
+                        "beta2": pl.Float64,
+                        "beta3": pl.Float64,
+                        "tau1": pl.Float64,
+                        "tau2": pl.Float64,
+                        "fit_rmse_bps": pl.Float64,
+                        "y02": pl.Float64,
+                        "y05": pl.Float64,
+                        "y10": pl.Float64,
+                        "y30": pl.Float64,
+                        "slope_2s10s_bps": pl.Float64,
+                        "slope_5s30s_bps": pl.Float64,
+                        "fly_2s5s10s_bps": pl.Float64,
+                        "carry_roll_3m_10y_bps": pl.Float64,
+                    }
+                    p_df = pl.DataFrame(param_rows, schema=param_schema).unique(
                         subset=["country_iso", "curve_type", "obs_date"], keep="last"
                     )
                     cur.register("_yc_params", p_df)
@@ -273,6 +301,13 @@ def run_yield_curve_ingestion(
                     error=res.error,
                 )
             )
+
+    tp_results = estimate_and_persist_term_premia(cfg, countries_filter=countries_filter)
+    for s in summaries:
+        tp_r = tp_results.get(s.country_iso)
+        if tp_r is not None and len(tp_r.term_premium_10y_bps) > 0:
+            s.term_premium_model = tp_r.model_id
+            s.term_premium_10y_bps = round(float(tp_r.term_premium_10y_bps[-1]), 1)
 
     export_gold_parquet(cfg)
     return summaries
@@ -356,13 +391,16 @@ def compile_yield_curves_shard(
                     [iso, ctype, chosen_dt],
                 ).fetchall()
                 if pts:
+                    std_set = set(STANDARD_GRID_TENORS)
+                    std_pts = [p for p in pts if round(float(p[0]), 2) in std_set]
+                    chosen_pts = std_pts if len(std_pts) >= min(5, len(pts)) else pts
                     snapshots.append(
                         {
                             "label": lbl,
                             "date": chosen_dt.isoformat(),
-                            "sourceMethod": pts[0][2],
-                            "tenors": [float(p[0]) for p in pts],
-                            "yields": [round(float(p[1]), 4) for p in pts],
+                            "sourceMethod": chosen_pts[0][2],
+                            "tenors": [float(p[0]) for p in chosen_pts],
+                            "yields": [round(float(p[1]), 4) for p in chosen_pts],
                         }
                     )
 
@@ -414,24 +452,68 @@ def compile_yield_curves_shard(
                         "yields": [round(float(v), 4) for v in fwd_vals],
                     }
 
-            # Compact historical time series of 2Y, 10Y, 2s10s (weekly + last 120 daily points)
-            tail_cutoff = latest_dt - timedelta(days=180)
+            # Daily term premium decomposition rows (ACM_5F / NS_3F where supported)
+            tp_rows: list[tuple[Any, ...]] = []
+            has_tp_table = (
+                conn.execute(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'yield_curve_term_premium'"
+                ).fetchone()[0]
+                > 0
+            )
+            if has_tp_table:
+                tp_rows = conn.execute(
+                    """
+                    SELECT
+                        obs_date, model_id, n_factors, y10_observed_pct, y10_fitted_pct,
+                        y10_expected_rate_pct, term_premium_10y_pct, term_premium_10y_bps,
+                        fit_rmse_bps, sample_start_date, sample_obs_days
+                    FROM yield_curve_term_premium
+                    WHERE country_iso = ? AND curve_type = ?
+                    ORDER BY obs_date ASC
+                    """,
+                    [iso, ctype],
+                ).fetchall()
+            tp_summary = summarize_term_premium_rows(tp_rows)
+
+            # Daily historical time series of 2Y, 10Y, 2s10s, 10Y Term Premium, & 10Y Expected Short Rate
+            param_by_dt: dict[date, tuple[float | None, float | None, float | None]] = {
+                r[0]: (
+                    round(float(r[9]), 3) if r[9] is not None else None,
+                    round(float(r[11]), 3) if r[11] is not None else None,
+                    round(float(r[13]), 1) if r[13] is not None else None,
+                )
+                for r in param_rows
+            }
+            tp_by_dt: dict[date, tuple[float, float, float, float]] = {
+                r[0]: (
+                    round(float(r[7]), 1),  # term_premium_10y_bps
+                    round(float(r[6]), 3),  # term_premium_10y_pct
+                    round(float(r[5]), 3),  # y10_expected_rate_pct
+                    round(float(r[3]), 3),  # y10_observed_pct
+                )
+                for r in tp_rows
+            }
+            all_hist_dates = sorted(set(param_by_dt.keys()) | set(tp_by_dt.keys()))
             hist_dates: list[str] = []
             hist_y02: list[float | None] = []
             hist_y10: list[float | None] = []
             hist_s210: list[float | None] = []
-            seen_wk: set[tuple[int, int]] = set()
-            for r in param_rows:
-                r_dt = r[0]
-                if r_dt < tail_cutoff:
-                    wk = (r_dt.isocalendar()[0], r_dt.isocalendar()[1])
-                    if wk in seen_wk:
-                        continue
-                    seen_wk.add(wk)
+            hist_tp_bps: list[float | None] = []
+            hist_tp_pct: list[float | None] = []
+            hist_eh_pct: list[float | None] = []
+            for r_dt in all_hist_dates:
+                p_tup = param_by_dt.get(r_dt)
+                tp_tup = tp_by_dt.get(r_dt)
                 hist_dates.append(r_dt.isoformat())
-                hist_y02.append(round(float(r[9]), 3) if r[9] is not None else None)
-                hist_y10.append(round(float(r[11]), 3) if r[11] is not None else None)
-                hist_s210.append(round(float(r[13]), 1) if r[13] is not None else None)
+                hist_y02.append(p_tup[0] if p_tup else None)
+                y10_v = (p_tup[1] if p_tup and p_tup[1] is not None else None) or (
+                    tp_tup[3] if tp_tup else None
+                )
+                hist_y10.append(y10_v)
+                hist_s210.append(p_tup[2] if p_tup else None)
+                hist_tp_bps.append(tp_tup[0] if tp_tup else None)
+                hist_tp_pct.append(tp_tup[1] if tp_tup else None)
+                hist_eh_pct.append(tp_tup[2] if tp_tup else None)
 
             curves_out.append(
                 {
@@ -443,11 +525,15 @@ def compile_yield_curves_shard(
                     "snapshots": snapshots,
                     "forwardCurve": forward_curve,
                     "latestMetrics": latest_params_obj,
+                    "termPremium": tp_summary,
                     "history": {
                         "dates": hist_dates,
                         "y02": hist_y02,
                         "y10": hist_y10,
                         "slope2s10sBps": hist_s210,
+                        "termPremium10yBps": hist_tp_bps,
+                        "termPremium10yPct": hist_tp_pct,
+                        "expectedRate10yPct": hist_eh_pct,
                     },
                 }
             )

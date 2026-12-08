@@ -327,6 +327,25 @@ export interface YieldCurveMetrics {
   carryRoll3m10yBps: number | null;
 }
 
+export interface YieldCurveTermPremium {
+  supported: boolean;
+  modelId: "ACM_5F" | "NS_3F";
+  modelLabel: string;
+  nFactors: number;
+  asOfDate: string;
+  termPremium10yPct: number;
+  termPremium10yBps: number;
+  expectedRate10yPct: number;
+  y10FittedPct: number;
+  y10ObservedPct: number;
+  change1mBps: number | null;
+  change1yBps: number | null;
+  zscore5y: number | null;
+  fitRmseBps: number;
+  sampleStartDate: string;
+  sampleObsDays: number;
+}
+
 export interface YieldCurveEntry {
   countryIso: string;
   countryName: string;
@@ -336,11 +355,15 @@ export interface YieldCurveEntry {
   snapshots: YieldCurveSnapshot[];
   forwardCurve: { tenors: number[]; yields: number[] } | null;
   latestMetrics: YieldCurveMetrics | null;
+  termPremium?: YieldCurveTermPremium | null;
   history: {
     dates: string[];
     y02: (number | null)[];
     y10: (number | null)[];
     slope2s10sBps: (number | null)[];
+    termPremium10yBps?: (number | null)[];
+    termPremium10yPct?: (number | null)[];
+    expectedRate10yPct?: (number | null)[];
   };
 }
 

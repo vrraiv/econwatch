@@ -354,78 +354,117 @@ def _parse_boe_spot_workbook(
     out: list[YieldCurvePoint] = []
     wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes), read_only=True, data_only=True)
     try:
-        spot_sheet = next((s for s in wb.sheetnames if "4. spot curve" in s.lower()), None)
-        if spot_sheet is None:
-            return out
-        ws = wb[spot_sheet]
-        col_tenors: dict[int, float] = {}
-        for row in ws.iter_rows(values_only=True):
-            if not row:
+        # Match both 1979-2015 ('3. nominal spot, short end' / '4. nominal spot curve')
+        # and 2016-present ('3. spot, short end' / '4. spot curve') sheet names.
+        candidate_sheets = [
+            s
+            for s in wb.sheetnames
+            if "spot" in s.lower() and (s.strip().startswith("3.") or s.strip().startswith("4."))
+        ]
+        for sheet_name in candidate_sheets:
+            is_short_sheet = sheet_name.strip().startswith("3.")
+            if is_short_sheet and 0.25 not in target_tenors:
                 continue
-            first = row[0]
-            if isinstance(first, str) and first.strip().lower().startswith("years"):
-                for col_i, cell in enumerate(row[1:], start=1):
-                    t = parse_clean_float(cell)
-                    if t is not None:
-                        rounded_t = round(t, 2)
-                        if rounded_t in target_tenors:
-                            col_tenors[col_i] = rounded_t
-                continue
+            ws = wb[sheet_name]
+            col_tenors: dict[int, float] = {}
+            for row in ws.iter_rows(values_only=True):
+                if not row:
+                    continue
+                first = row[0]
+                if isinstance(first, str) and first.strip().lower().startswith("years"):
+                    for col_i, cell in enumerate(row[1:], start=1):
+                        t = parse_clean_float(cell)
+                        if t is not None:
+                            rounded_t = round(t, 2)
+                            # Short-end sheet only contributes <0.5Y (e.g. 0.25Y) so 0.5Y+ comes from sheet 4
+                            if is_short_sheet and rounded_t >= 0.5:
+                                continue
+                            if rounded_t in target_tenors:
+                                col_tenors[col_i] = rounded_t
+                    continue
 
-            if not col_tenors:
-                continue
+                if not col_tenors:
+                    continue
 
-            obs_dt: date | None = None
-            if isinstance(first, datetime):
-                obs_dt = first.date()
-            elif isinstance(first, date):
-                obs_dt = first
-            elif isinstance(first, str):
-                obs_dt = _parse_iso_or_slash_date(first)
+                obs_dt: date | None = None
+                if isinstance(first, datetime):
+                    obs_dt = first.date()
+                elif isinstance(first, date):
+                    obs_dt = first
+                elif isinstance(first, str):
+                    obs_dt = _parse_iso_or_slash_date(first)
 
-            if obs_dt is None or obs_dt < start_date:
-                continue
+                if obs_dt is None or obs_dt < start_date:
+                    continue
 
-            for col_i, tenor in col_tenors.items():
-                if col_i < len(row):
-                    val = parse_clean_float(row[col_i])
-                    if val is not None:
-                        out.append(
-                            YieldCurvePoint(
-                                country_iso="GBR",
-                                curve_type=curve_type,
-                                obs_date=obs_dt,
-                                tenor_years=tenor,
-                                yield_pct=round(val, 5),
-                                source_method="OFFICIAL_ZERO_COUPON",
-                                provider="BOE_GLC",
+                for col_i, tenor in col_tenors.items():
+                    if col_i < len(row):
+                        val = parse_clean_float(row[col_i])
+                        if val is not None:
+                            out.append(
+                                YieldCurvePoint(
+                                    country_iso="GBR",
+                                    curve_type=curve_type,
+                                    obs_date=obs_dt,
+                                    tenor_years=tenor,
+                                    yield_pct=round(val, 5),
+                                    source_method="OFFICIAL_ZERO_COUPON",
+                                    provider="BOE_GLC",
+                                )
                             )
-                        )
     finally:
         wb.close()
     return out
 
 
 def fetch_boe_glc(settings: Settings, start_date: date) -> CurveFetchResult:
-    """Fetch official Bank of England GLC Nominal & Real Zero-Coupon Gilt curves (0.5Y-30Y)."""
+    """Fetch official Bank of England GLC Nominal & Real Zero-Coupon Gilt curves (0.25Y-30Y)."""
+    import polars as pl
+
     res = CurveFetchResult(country_iso="GBR", provider="BOE_GLC")
     cache_dir = settings.bronze_dir / "provider=BOE_GLC"
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    nom_tenors = {0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0}
+    # Dense official BoE VRP zero-coupon maturities <=10Y preserve all 5 principal components for ACM_5F
+    nom_tenors = {
+        0.25,
+        0.5,
+        1.0,
+        1.5,
+        2.0,
+        2.5,
+        3.0,
+        3.5,
+        4.0,
+        4.5,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        10.0,
+        15.0,
+        20.0,
+        30.0,
+    }
     real_tenors = {3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0}
     dedup: dict[tuple[str, date, float], YieldCurvePoint] = {}
 
     with httpx.Client(timeout=60.0, follow_redirects=True, headers=_HEADERS) as client:
-        # 1. Historical ZIPs (cached locally in data/bronze/provider=BOE_GLC for fast incremental runs)
+        # 1. Historical ZIPs (cached locally in data/bronze/provider=BOE_GLC with parsed Parquet cache)
         hist_sources = [
-            ("glcnominalddata.zip", "NOMINAL_ZERO", nom_tenors, "2016"),
-            ("glcrealddata.zip", "REAL_ZERO", real_tenors, "2016"),
+            ("glcnominalddata.zip", "NOMINAL_ZERO", nom_tenors),
+            ("glcrealddata.zip", "REAL_ZERO", real_tenors),
         ]
-        for fname, ctype, tenors, year_hint in hist_sources:
+        for fname, ctype, tenors in hist_sources:
             local_zip = cache_dir / fname
+            parsed_cache = cache_dir / f"{fname}.parsed_v2.parquet"
             try:
-                if not local_zip.exists() or (datetime.now().timestamp() - local_zip.stat().st_mtime) > 86400 * 7:
+                need_download = (
+                    not local_zip.exists()
+                    or (datetime.now().timestamp() - local_zip.stat().st_mtime) > 86400 * 7
+                )
+                if need_download:
                     r = client.get(
                         f"https://www.bankofengland.co.uk/-/media/boe/files/statistics/yield-curves/{fname}"
                     )
@@ -433,23 +472,48 @@ def fetch_boe_glc(settings: Settings, start_date: date) -> CurveFetchResult:
                     r.raise_for_status()
                     local_zip.write_bytes(r.content)
 
-                with zipfile.ZipFile(local_zip, "r") as zf:
-                    # Pick the 2016-present workbook(s) to avoid loading 1970s legacy sheets
-                    target_files = [
-                        n
-                        for n in zf.namelist()
-                        if n.lower().endswith(".xlsx")
-                        and (year_hint in n or "present" in n.lower() or "202" in n)
-                    ]
-                    if not target_files:
-                        target_files = [n for n in zf.namelist() if n.lower().endswith(".xlsx")][-1:]
-                    for xlsx_name in target_files:
-                        for pt in _parse_boe_spot_workbook(
-                            zf.read(xlsx_name),
+                if (
+                    not need_download
+                    and parsed_cache.exists()
+                    and parsed_cache.stat().st_mtime >= local_zip.stat().st_mtime
+                ):
+                    cached_df = pl.read_parquet(parsed_cache).filter(pl.col("obs_date") >= start_date)
+                    for odt, t_yr, y_pct in cached_df.select(["obs_date", "tenor_years", "yield_pct"]).iter_rows():
+                        dedup[(ctype, odt, float(t_yr))] = YieldCurvePoint(
+                            country_iso="GBR",
                             curve_type=ctype,
-                            start_date=start_date,
-                            target_tenors=tenors,
-                        ):
+                            obs_date=odt,
+                            tenor_years=float(t_yr),
+                            yield_pct=float(y_pct),
+                            source_method="OFFICIAL_ZERO_COUPON",
+                            provider="BOE_GLC",
+                        )
+                else:
+                    parsed_all: list[YieldCurvePoint] = []
+                    with zipfile.ZipFile(local_zip, "r") as zf:
+                        xlsx_files = sorted(n for n in zf.namelist() if n.lower().endswith(".xlsx"))
+                        for xlsx_name in xlsx_files:
+                            # Skip pre-1990 legacy sheets unless explicitly requested via start_date < 1990
+                            if ("1979" in xlsx_name or "1985" in xlsx_name) and start_date >= date(1990, 1, 1):
+                                continue
+                            parsed_all.extend(
+                                _parse_boe_spot_workbook(
+                                    zf.read(xlsx_name),
+                                    curve_type=ctype,
+                                    start_date=min(start_date, date(1990, 1, 1)),
+                                    target_tenors=tenors,
+                                )
+                            )
+                    if parsed_all and start_date >= date(1990, 1, 1):
+                        pl.DataFrame(
+                            {
+                                "obs_date": [p.obs_date for p in parsed_all],
+                                "tenor_years": [p.tenor_years for p in parsed_all],
+                                "yield_pct": [p.yield_pct for p in parsed_all],
+                            }
+                        ).write_parquet(parsed_cache)
+                    for pt in parsed_all:
+                        if pt.obs_date >= start_date:
                             dedup[(pt.curve_type, pt.obs_date, pt.tenor_years)] = pt
             except Exception as exc:
                 res.error = str(exc)
@@ -741,16 +805,24 @@ def fetch_canada_boc(settings: Settings, start_date: date) -> CurveFetchResult:
 
 
 # =============================================================================
-# 9. NORWAY — Norges Bank Daily Sovereign Bond Yields (3Y, 5Y, 10Y)
+# 9. NORWAY — Norges Bank Daily Sovereign T-Bills & Bond Yields (3M-10Y)
 # =============================================================================
 def fetch_norway_norges(start_date: date) -> CurveFetchResult:
-    """Fetch official Norges Bank daily Government Bond yields (3Y, 5Y, 10Y)."""
+    """Fetch official Norges Bank daily Treasury Bill (3M, 6M, 12M) & Govt Bond (3Y, 5Y, 7Y, 10Y) yields."""
     res = CurveFetchResult(country_iso="NOR", provider="NORGES_BANK")
-    tenor_map = {"3Y": 3.0, "5Y": 5.0, "10Y": 10.0}
+    tenor_map = {
+        "3M": 0.25,
+        "6M": 0.5,
+        "12M": 1.0,
+        "3Y": 3.0,
+        "5Y": 5.0,
+        "7Y": 7.0,
+        "10Y": 10.0,
+    }
     with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
         try:
             resp = client.get(
-                "https://data.norges-bank.no/api/data/GOVT_GENERIC_RATES/B..GBON.",
+                "https://data.norges-bank.no/api/data/GOVT_GENERIC_RATES/B...",
                 params={"startPeriod": start_date.isoformat(), "format": "csv-ts"},
             )
             res.http_requests += 1
@@ -803,9 +875,14 @@ def fetch_swiss_snb(start_date: date) -> CurveFetchResult:
         "1J": 1.0,
         "2J": 2.0,
         "3J": 3.0,
+        "4J": 4.0,
         "5J": 5.0,
+        "6J": 6.0,
         "7J": 7.0,
+        "8J": 8.0,
+        "9J": 9.0,
         "10J": 10.0,
+        "10J0": 10.0,
         "15J": 15.0,
         "20J": 20.0,
         "30J": 30.0,

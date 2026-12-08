@@ -51,7 +51,8 @@ import type {
 
 type ChartTransformMode = "default" | "yoy" | "seq" | "level";
 type RangeWindow = "3Y" | "5Y" | "10Y" | "MAX";
-type YieldTableLens = "tenors" | "spreads" | "nss" | "all";
+type YcRangeWindow = "1Y" | "3Y" | "5Y" | "10Y" | "MAX";
+type YieldTableLens = "tenors" | "term_premium" | "spreads" | "nss" | "all";
 type ReleaseSortId =
   | "releaseDate"
   | "countryIso"
@@ -143,10 +144,19 @@ const THEME_BASKETS: Record<string, { label: string; isos: string[] }> = {
 };
 
 const YIELD_LENSES: readonly TableLensOption<YieldTableLens>[] = [
-  { id: "tenors", label: "Tenor Yields (2Y–30Y)", shortLabel: "Tenors" },
+  { id: "tenors", label: "Tenors & 10Y TP", shortLabel: "Tenors" },
+  { id: "term_premium", label: "10Y Term Premium", shortLabel: "10Y TP" },
   { id: "spreads", label: "Spreads & Carry", shortLabel: "Spreads" },
-  { id: "nss", label: "NSS Fit & Source", shortLabel: "NSS/Src" },
+  { id: "nss", label: "Model & Source", shortLabel: "Model" },
 ];
+
+const YC_RANGE_OPTIONS = [
+  { value: "1Y", label: "1Y" },
+  { value: "3Y", label: "3Y" },
+  { value: "5Y", label: "5Y" },
+  { value: "10Y", label: "10Y" },
+  { value: "MAX", label: "MAX" },
+] as const;
 
 const RELEASE_SORT_OPTIONS: readonly { id: ReleaseSortId; label: string }[] = [
   { id: "releaseDate", label: "Release Date" },
@@ -194,10 +204,10 @@ function zscoreBadgeClass(z: number | null, higherIsExpansionary: boolean | null
 function sliceByRange(
   dates: string[],
   values: (number | null)[],
-  range: RangeWindow,
+  range: RangeWindow | YcRangeWindow,
 ): { dates: string[]; values: (number | null)[] } {
   if (range === "MAX" || dates.length === 0) return { dates, values };
-  const years = range === "3Y" ? 3 : range === "5Y" ? 5 : 10;
+  const years = range === "1Y" ? 1 : range === "3Y" ? 3 : range === "5Y" ? 5 : 10;
   const lastDate = new Date(dates[dates.length - 1]);
   const cutoffIso = new Date(
     lastDate.getFullYear() - years,
@@ -291,7 +301,12 @@ export default function App() {
 
   // Yield Curves Studio state
   const [yieldCurves, setYieldCurves] = useState<YieldCurveEntry[]>([]);
-  const [ycMode, setYcMode] = useState<"cross_country" | "replay">("cross_country");
+  const [ycMode, setYcMode] = useState<"cross_country" | "term_premium" | "replay">(
+    "cross_country",
+  );
+  const [ycTpView, setYcTpView] = useState<"compare" | "decompose">("compare");
+  const [ycCompanionMetric, setYcCompanionMetric] = useState<"tp10" | "slope2s10s">("tp10");
+  const [ycRange, setYcRange] = useState<YcRangeWindow>("10Y");
   const [ycType, setYcType] = useState<"NOMINAL_ZERO" | "REAL_ZERO">("NOMINAL_ZERO");
   const [ycSelectedIsos, setYcSelectedIsos] = useState<string[]>([
     "USA",
@@ -304,7 +319,7 @@ export default function App() {
   ]);
   const [ycReplayIso, setYcReplayIso] = useState<string>("USA");
   const [ycShowForward, setYcShowForward] = useState<boolean>(true);
-  const [ycLens, setYcLens] = useResponsiveLens<YieldTableLens>("tenors", "all", 1024);
+  const [ycLens, setYcLens] = useResponsiveLens<YieldTableLens>("tenors", "all", 1280);
   const [expandedYcKey, setExpandedYcKey] = useState<string | null>(null);
   const { detailRef: ycDetailRef, revealDetail: revealYcDetail } = useRevealDetail();
 
@@ -650,15 +665,108 @@ export default function App() {
 
   const ycHistorySlopeLines = useMemo<PlotLine[]>(() => {
     if (!ycReplayEntry) return [];
+    const sl = sliceByRange(
+      ycReplayEntry.history.dates,
+      ycReplayEntry.history.slope2s10sBps,
+      ycRange,
+    );
     return [
       {
         name: `${ycReplayEntry.countryIso} 2s10s Slope`,
-        dates: ycReplayEntry.history.dates,
-        values: ycReplayEntry.history.slope2s10sBps,
+        dates: sl.dates,
+        values: sl.values,
         color: "#22d3ee",
       },
     ];
-  }, [ycReplayEntry]);
+  }, [ycReplayEntry, ycRange]);
+
+  const ycHistorySingleTpLines = useMemo<PlotLine[]>(() => {
+    if (!ycReplayEntry || !ycReplayEntry.history.termPremium10yBps) return [];
+    const sl = sliceByRange(
+      ycReplayEntry.history.dates,
+      ycReplayEntry.history.termPremium10yBps,
+      ycRange,
+    );
+    return [
+      {
+        name: `${ycReplayEntry.countryIso} 10Y Term Premium`,
+        dates: sl.dates,
+        values: sl.values,
+        color: "#34d399",
+      },
+    ];
+  }, [ycReplayEntry, ycRange]);
+
+  const ycCrossTpLines = useMemo<PlotLine[]>(() => {
+    return filteredCurves
+      .filter(
+        (c) =>
+          ycSelectedIsos.includes(c.countryIso) &&
+          c.termPremium?.supported &&
+          (c.history.termPremium10yBps?.length ?? 0) > 0,
+      )
+      .map((c) => {
+        const sl = sliceByRange(
+          c.history.dates,
+          c.history.termPremium10yBps ?? [],
+          ycRange,
+        );
+        const tag = c.termPremium?.modelId === "ACM_5F" ? "ACM-5F" : "NS-3F";
+        return {
+          name: `${c.countryIso} (${tag})`,
+          dates: sl.dates,
+          values: sl.values,
+        };
+      });
+  }, [filteredCurves, ycSelectedIsos, ycRange]);
+
+  const ycDecompLines = useMemo<PlotLine[]>(() => {
+    if (!ycReplayEntry || !ycReplayEntry.termPremium?.supported) return [];
+    const dts = ycReplayEntry.history.dates;
+    const slY10 = sliceByRange(dts, ycReplayEntry.history.y10, ycRange);
+    const slEh = sliceByRange(dts, ycReplayEntry.history.expectedRate10yPct ?? [], ycRange);
+    const slTp = sliceByRange(dts, ycReplayEntry.history.termPremium10yPct ?? [], ycRange);
+    return [
+      {
+        name: "10Y Zero Yield",
+        dates: slY10.dates,
+        values: slY10.values,
+        color: "#22d3ee",
+      },
+      {
+        name: "10Y Expected Short Rate (EH)",
+        dates: slEh.dates,
+        values: slEh.values,
+        color: "#fbbf24",
+        dashed: true,
+      },
+      {
+        name: "10Y Term Premium",
+        dates: slTp.dates,
+        values: slTp.values,
+        color: "#34d399",
+      },
+    ];
+  }, [ycReplayEntry, ycRange]);
+
+  const ycTpSummaryStats = useMemo(() => {
+    const supported = filteredCurves.filter((c) => c.termPremium?.supported && c.termPremium);
+    if (supported.length === 0) return null;
+    const sorted = [...supported].sort(
+      (a, b) => (b.termPremium?.termPremium10yBps ?? 0) - (a.termPremium?.termPremium10yBps ?? 0),
+    );
+    const acmCount = supported.filter((c) => c.termPremium?.modelId === "ACM_5F").length;
+    const nsCount = supported.length - acmCount;
+    const usEntry = supported.find((c) => c.countryIso === "USA") ?? sorted[0];
+    return {
+      totalCount: supported.length,
+      acmCount,
+      nsCount,
+      usEntry,
+      highest: sorted[0],
+      lowest: sorted[sorted.length - 1],
+    };
+  }, [filteredCurves]);
 
   // Releases filtered & sorted list
   const sortedReleases = useMemo(() => {
@@ -1274,48 +1382,130 @@ export default function App() {
           </section>
         )}
 
-        {/* 4. SOVEREIGN YIELD CURVE STUDIO (Table #3 — 3-Lens Matrix + InlineDetailRow) */}
+        {/* 4. SOVEREIGN YIELD CURVE STUDIO (Table #3 — 4-Lens Matrix + Daily Term Premium Studio) */}
         {tab === "yield_curves" && (
           <section className="space-y-4">
-            <Card className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
-              <Segmented
-                options={[
-                  {
-                    value: "cross_country",
-                    shortLabel: "Overlay",
-                    label: "Cross-Country Curve Overlay",
-                  },
-                  {
-                    value: "replay",
-                    shortLabel: "Replay & Fwd",
-                    label: "Historical Replay & Forward Curve",
-                  },
-                ]}
-                value={ycMode}
-                onChange={setYcMode}
-                ariaLabel="Yield curve view mode"
-                className="w-full sm:w-auto"
-              />
+            <Card className="space-y-3">
+              <div className="grid min-w-0 grid-cols-1 gap-2 lg:flex lg:flex-wrap lg:items-center lg:justify-between">
+                <Segmented
+                  options={[
+                    {
+                      value: "cross_country",
+                      shortLabel: "Curves",
+                      label: "Zero-Coupon Curves",
+                    },
+                    {
+                      value: "term_premium",
+                      shortLabel: "Term Prem.",
+                      label: "10Y Term Premium (Daily)",
+                    },
+                    {
+                      value: "replay",
+                      shortLabel: "Replay",
+                      label: "Curve Replay & Forward",
+                    },
+                  ]}
+                  value={ycMode}
+                  onChange={setYcMode}
+                  ariaLabel="Yield curve view mode"
+                  className="w-full lg:w-auto"
+                />
 
-              <Segmented
-                options={[
-                  {
-                    value: "NOMINAL_ZERO",
-                    shortLabel: `Nominal (${yieldCurves.filter((c) => c.curveType === "NOMINAL_ZERO").length})`,
-                    label: `Nominal Zero-Coupon (${yieldCurves.filter((c) => c.curveType === "NOMINAL_ZERO").length})`,
-                  },
-                  {
-                    value: "REAL_ZERO",
-                    shortLabel: `Real TIPS (${yieldCurves.filter((c) => c.curveType === "REAL_ZERO").length})`,
-                    label: `Real / TIPS Zero-Coupon (${yieldCurves.filter((c) => c.curveType === "REAL_ZERO").length})`,
-                  },
-                ]}
-                value={ycType}
-                onChange={setYcType}
-                accent="indigo"
-                ariaLabel="Yield curve coupon basis"
-                className="w-full sm:w-auto"
-              />
+                <Segmented
+                  options={[
+                    {
+                      value: "NOMINAL_ZERO",
+                      shortLabel: `Nominal (${yieldCurves.filter((c) => c.curveType === "NOMINAL_ZERO").length})`,
+                      label: `Nominal Zero-Coupon (${yieldCurves.filter((c) => c.curveType === "NOMINAL_ZERO").length})`,
+                    },
+                    {
+                      value: "REAL_ZERO",
+                      shortLabel: `Real TIPS (${yieldCurves.filter((c) => c.curveType === "REAL_ZERO").length})`,
+                      label: `Real / TIPS Zero-Coupon (${yieldCurves.filter((c) => c.curveType === "REAL_ZERO").length})`,
+                    },
+                  ]}
+                  value={ycType}
+                  onChange={setYcType}
+                  accent="indigo"
+                  ariaLabel="Yield curve coupon basis"
+                  className="w-full lg:w-auto"
+                />
+              </div>
+
+              {/* Always-visible 10Y Term Premium Executive Strip across supported nominal curves */}
+              {ycTpSummaryStats && (
+                <CardSection>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="min-w-0">
+                      <div className="truncate text-[11px] font-medium text-slate-400">
+                        Daily TP Coverage
+                      </div>
+                      <div className="mt-0.5 font-mono text-sm font-bold text-white sm:text-base">
+                        {ycTpSummaryStats.totalCount} Curves
+                      </div>
+                      <div className="truncate font-mono text-[11px] text-slate-400">
+                        {ycTpSummaryStats.acmCount} ACM-5F · {ycTpSummaryStats.nsCount} NS-3F
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="truncate text-[11px] font-medium text-slate-400">
+                        {ycTpSummaryStats.usEntry.countryIso} 10Y Term Prem.
+                      </div>
+                      <div className="mt-0.5 font-mono text-sm font-bold text-cyan-200 sm:text-base">
+                        {(ycTpSummaryStats.usEntry.termPremium?.termPremium10yBps ?? 0) >= 0
+                          ? "+"
+                          : ""}
+                        {ycTpSummaryStats.usEntry.termPremium?.termPremium10yBps.toFixed(0)}bp
+                      </div>
+                      <div className="truncate font-mono text-[11px] text-slate-400">
+                        EH {ycTpSummaryStats.usEntry.termPremium?.expectedRate10yPct.toFixed(2)}% ·
+                        ACM-5F
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="truncate text-[11px] font-medium text-slate-400">
+                        Highest 10Y TP
+                      </div>
+                      <div className="mt-0.5 font-mono text-sm font-bold text-amber-300 sm:text-base">
+                        {ycTpSummaryStats.highest.countryIso}{" "}
+                        {(ycTpSummaryStats.highest.termPremium?.termPremium10yBps ?? 0) >= 0
+                          ? "+"
+                          : ""}
+                        {ycTpSummaryStats.highest.termPremium?.termPremium10yBps.toFixed(0)}bp
+                      </div>
+                      <div className="truncate font-mono text-[11px] text-slate-400">
+                        10Y {ycTpSummaryStats.highest.termPremium?.y10ObservedPct.toFixed(2)}% (
+                        {ycTpSummaryStats.highest.termPremium?.modelId === "ACM_5F"
+                          ? "ACM-5F"
+                          : "NS-3F"}
+                        )
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="truncate text-[11px] font-medium text-slate-400">
+                        Lowest 10Y TP
+                      </div>
+                      <div className="mt-0.5 font-mono text-sm font-bold text-emerald-300 sm:text-base">
+                        {ycTpSummaryStats.lowest.countryIso}{" "}
+                        {(ycTpSummaryStats.lowest.termPremium?.termPremium10yBps ?? 0) >= 0
+                          ? "+"
+                          : ""}
+                        {ycTpSummaryStats.lowest.termPremium?.termPremium10yBps.toFixed(0)}bp
+                      </div>
+                      <div className="truncate font-mono text-[11px] text-slate-400">
+                        10Y {ycTpSummaryStats.lowest.termPremium?.y10ObservedPct.toFixed(2)}% (
+                        {ycTpSummaryStats.lowest.termPremium?.modelId === "ACM_5F"
+                          ? "ACM-5F"
+                          : "NS-3F"}
+                        )
+                      </div>
+                    </div>
+                  </div>
+                </CardSection>
+              )}
             </Card>
 
             <div
@@ -1328,6 +1518,7 @@ export default function App() {
                     <span className="text-[11px] font-semibold text-slate-400">Curves:</span>
                     {filteredCurves.map((c) => {
                       const on = ycSelectedIsos.includes(c.countryIso);
+                      const tp = c.termPremium;
                       return (
                         <button
                           key={`${c.countryIso}-${c.curveType}`}
@@ -1347,6 +1538,12 @@ export default function App() {
                         >
                           {c.countryIso}
                           <span className="hidden font-sans sm:inline"> · {c.countryName}</span>
+                          {tp?.supported && (
+                            <span className="ml-1 hidden text-[11px] text-emerald-300 md:inline">
+                              ({tp.termPremium10yBps >= 0 ? "+" : ""}
+                              {tp.termPremium10yBps.toFixed(0)}bp)
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -1363,6 +1560,195 @@ export default function App() {
                       height={410}
                     />
                   </CardSection>
+                </Card>
+              ) : ycMode === "term_premium" ? (
+                <Card className="space-y-3">
+                  <div className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
+                    <Segmented
+                      options={[
+                        {
+                          value: "compare",
+                          shortLabel: "Multi-Country TP",
+                          label: "Cross-Country Daily 10Y TP",
+                        },
+                        {
+                          value: "decompose",
+                          shortLabel: "10Y Decomp.",
+                          label: "10Y Yield = Expected Rate + TP",
+                        },
+                      ]}
+                      value={ycTpView}
+                      onChange={setYcTpView}
+                      ariaLabel="Term premium chart mode"
+                      className="w-full sm:w-auto"
+                    />
+
+                    <Segmented
+                      options={YC_RANGE_OPTIONS}
+                      value={ycRange}
+                      onChange={setYcRange}
+                      ariaLabel="Daily history window"
+                      className="w-full sm:w-auto"
+                    />
+                  </div>
+
+                  {ycType === "REAL_ZERO" ? (
+                    <CardSection className="text-xs text-slate-300">
+                      10-year term premium decomposition requires an observed short-rate anchor
+                      (&le;1Y) and is supported on all{" "}
+                      <button
+                        type="button"
+                        onClick={() => setYcType("NOMINAL_ZERO")}
+                        className="font-semibold text-cyan-300 underline hover:text-cyan-200"
+                      >
+                        10 Nominal Zero-Coupon G10 curves
+                      </button>{" "}
+                      (FRB TIPS and BoE Real Gilt curves begin at 2Y–3Y due to indexation-lag
+                      seasonality).
+                    </CardSection>
+                  ) : ycTpView === "compare" ? (
+                    <>
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-slate-400">Economies:</span>
+                        {filteredCurves
+                          .filter((c) => c.termPremium?.supported)
+                          .map((c) => {
+                            const on = ycSelectedIsos.includes(c.countryIso);
+                            const isAcm = c.termPremium?.modelId === "ACM_5F";
+                            return (
+                              <button
+                                key={c.countryIso}
+                                type="button"
+                                onClick={() =>
+                                  setYcSelectedIsos((prev) =>
+                                    prev.includes(c.countryIso)
+                                      ? prev.filter((x) => x !== c.countryIso)
+                                      : [...prev, c.countryIso],
+                                  )
+                                }
+                                className={`min-h-7 rounded-md px-2 py-1 font-mono text-xs transition ${
+                                  on
+                                    ? "bg-cyan-500/25 text-cyan-100 ring-1 ring-cyan-500/50"
+                                    : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                                }`}
+                              >
+                                {c.countryIso}{" "}
+                                <span
+                                  className={`text-[10px] ${
+                                    isAcm ? "text-emerald-300" : "text-indigo-300"
+                                  }`}
+                                >
+                                  {isAcm ? "ACM5" : "NS3"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                      </div>
+
+                      <CardSection>
+                        <TimeSeriesChart
+                          title="Daily 10-Year Sovereign Term Premium Comparison (bps)"
+                          subtitle="5-Factor Adrian–Crump–Moench (USA, GBR, DEU) & 3-Factor Affine Nelson–Siegel elsewhere · Pope (1990) bias-corrected daily dynamics"
+                          unitLabel="bps"
+                          lines={ycCrossTpLines}
+                          height={400}
+                        />
+                      </CardSection>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-slate-400">Economy:</span>
+                        {filteredCurves
+                          .filter((c) => c.termPremium?.supported)
+                          .map((c) => {
+                            const active = ycReplayEntry?.countryIso === c.countryIso;
+                            const isAcm = c.termPremium?.modelId === "ACM_5F";
+                            return (
+                              <button
+                                key={c.countryIso}
+                                type="button"
+                                onClick={() => setYcReplayIso(c.countryIso)}
+                                className={`min-h-7 rounded-md px-2 py-1 font-mono text-xs transition ${
+                                  active
+                                    ? "bg-cyan-500/25 text-cyan-100 ring-1 ring-cyan-500/50"
+                                    : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                                }`}
+                              >
+                                {c.countryIso}
+                                <span className="hidden font-sans sm:inline">
+                                  {" "}
+                                  · {c.countryName}
+                                </span>{" "}
+                                <span
+                                  className={`text-[10px] ${
+                                    isAcm ? "text-emerald-300" : "text-indigo-300"
+                                  }`}
+                                >
+                                  {isAcm ? "ACM5" : "NS3"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                      </div>
+
+                      {ycReplayEntry?.termPremium && (
+                        <CardSection>
+                          <div className="mb-3 grid grid-cols-2 gap-3 border-b border-slate-800/80 pb-3 sm:grid-cols-4">
+                            <div className="min-w-0">
+                              <div className="truncate text-[11px] text-slate-400">
+                                10Y Zero Yield
+                              </div>
+                              <div className="font-mono text-sm font-bold text-cyan-200">
+                                {ycReplayEntry.termPremium.y10ObservedPct.toFixed(2)}%
+                              </div>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="truncate text-[11px] text-slate-400">
+                                10Y Expected Rate
+                              </div>
+                              <div className="font-mono text-sm font-bold text-amber-300">
+                                {ycReplayEntry.termPremium.expectedRate10yPct.toFixed(2)}%
+                              </div>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="truncate text-[11px] text-slate-400">
+                                10Y Term Premium
+                              </div>
+                              <div className="font-mono text-sm font-bold text-emerald-300">
+                                {ycReplayEntry.termPremium.termPremium10yBps >= 0 ? "+" : ""}
+                                {ycReplayEntry.termPremium.termPremium10yBps.toFixed(1)}bp (
+                                {ycReplayEntry.termPremium.termPremium10yPct >= 0 ? "+" : ""}
+                                {ycReplayEntry.termPremium.termPremium10yPct.toFixed(2)}%)
+                              </div>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="truncate text-[11px] text-slate-400">
+                                Model &amp; Daily Sample
+                              </div>
+                              <div className="truncate font-mono text-xs font-semibold text-slate-100">
+                                {ycReplayEntry.termPremium.modelLabel}
+                              </div>
+                              <div className="truncate font-mono text-[11px] text-slate-400">
+                                {ycReplayEntry.termPremium.sampleStartDate.slice(0, 4)}–
+                                {ycReplayEntry.termPremium.asOfDate.slice(0, 4)} (
+                                {ycReplayEntry.termPremium.sampleObsDays.toLocaleString()}d · RMSE{" "}
+                                {ycReplayEntry.termPremium.fitRmseBps.toFixed(1)}bp)
+                              </div>
+                            </div>
+                          </div>
+
+                          <TimeSeriesChart
+                            title={`${ycReplayEntry.countryName} — Daily 10Y Yield Decomposition (%)`}
+                            subtitle={`${ycReplayEntry.termPremium.modelLabel} · As of ${ycReplayEntry.termPremium.asOfDate} · 10Y Yield = Expected 10Y Short-Rate Path + 10Y Term Premium`}
+                            unitLabel="%"
+                            lines={ycDecompLines}
+                            height={390}
+                          />
+                        </CardSection>
+                      )}
+                    </>
+                  )}
                 </Card>
               ) : (
                 <div className="space-y-4">
@@ -1384,15 +1770,23 @@ export default function App() {
                         </button>
                       ))}
                     </div>
-                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
-                      <input
-                        type="checkbox"
-                        checked={ycShowForward}
-                        onChange={(e) => setYcShowForward(e.target.checked)}
-                        className="rounded border-slate-700 bg-slate-950"
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Segmented
+                        options={YC_RANGE_OPTIONS}
+                        value={ycRange}
+                        onChange={setYcRange}
+                        ariaLabel="Daily history window"
                       />
-                      Show Instantaneous Forward Curve
-                    </label>
+                      <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={ycShowForward}
+                          onChange={(e) => setYcShowForward(e.target.checked)}
+                          className="rounded border-slate-700 bg-slate-950"
+                        />
+                        Show Forward Curve
+                      </label>
+                    </div>
                   </Card>
 
                   {ycReplayEntry && (
@@ -1400,19 +1794,57 @@ export default function App() {
                       <Card className="xl:col-span-7">
                         <YieldCurveChart
                           title={`${ycReplayEntry.countryName} — Historical Curve Replay`}
-                          subtitle={`Provider: ${ycReplayEntry.provider} · Svensson: ${ycReplayEntry.latestMetrics?.paramSource ?? "—"} · Latest: ${ycReplayEntry.latestDate}`}
+                          subtitle={`Provider: ${ycReplayEntry.provider}${
+                            ycReplayEntry.termPremium?.supported
+                              ? ` · 10Y TP: ${
+                                  ycReplayEntry.termPremium.termPremium10yBps >= 0 ? "+" : ""
+                                }${ycReplayEntry.termPremium.termPremium10yBps.toFixed(0)}bp (${
+                                  ycReplayEntry.termPremium.modelLabel
+                                })`
+                              : ""
+                          } · Latest: ${ycReplayEntry.latestDate}`}
                           lines={ycReplayLines}
                           height={380}
                         />
                       </Card>
-                      <Card className="xl:col-span-5">
-                        <TimeSeriesChart
-                          title={`${ycReplayEntry.countryIso} 2s10s Curve Slope History`}
-                          subtitle="10Y minus 2Y Sovereign Yield Spread (basis points)"
-                          unitLabel="bps"
-                          lines={ycHistorySlopeLines}
-                          height={380}
-                        />
+                      <Card className="space-y-2.5 xl:col-span-5">
+                        {ycReplayEntry.termPremium?.supported && (
+                          <Segmented
+                            options={[
+                              {
+                                value: "tp10",
+                                shortLabel: "10Y Term Prem.",
+                                label: "10Y Term Premium (Daily)",
+                              },
+                              {
+                                value: "slope2s10s",
+                                shortLabel: "2s10s Slope",
+                                label: "2s10s Slope (Daily)",
+                              },
+                            ]}
+                            value={ycCompanionMetric}
+                            onChange={setYcCompanionMetric}
+                            ariaLabel="Companion daily history series"
+                            className="w-full"
+                          />
+                        )}
+                        {ycReplayEntry.termPremium?.supported && ycCompanionMetric === "tp10" ? (
+                          <TimeSeriesChart
+                            title={`${ycReplayEntry.countryIso} Daily 10Y Term Premium`}
+                            subtitle={`${ycReplayEntry.termPremium.modelLabel} · Expected 10Y Short Rate: ${ycReplayEntry.termPremium.expectedRate10yPct.toFixed(2)}%`}
+                            unitLabel="bps"
+                            lines={ycHistorySingleTpLines}
+                            height={340}
+                          />
+                        ) : (
+                          <TimeSeriesChart
+                            title={`${ycReplayEntry.countryIso} Daily 2s10s Curve Slope`}
+                            subtitle="10Y minus 2Y Sovereign Yield Spread (basis points)"
+                            unitLabel="bps"
+                            lines={ycHistorySlopeLines}
+                            height={ycReplayEntry.termPremium?.supported ? 340 : 380}
+                          />
+                        )}
                       </Card>
                     </div>
                   )}
@@ -1420,17 +1852,17 @@ export default function App() {
               )}
             </div>
 
-            {/* Table #3: Zero-Scroll Sovereign Curve Metrics & Svensson Parameters Matrix */}
+            {/* Table #3: Zero-Scroll Sovereign Curve Metrics, 10Y Term Premium & Svensson Matrix */}
             <Card className="space-y-2.5">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <LensSwitcherBar
                   lenses={YIELD_LENSES}
                   activeLens={ycLens}
                   onChange={setYcLens}
-                  allLens={{ id: "all", label: "All (12)", minScreen: "lg" }}
+                  allLens={{ id: "all", label: "All (14)", minScreen: "xl" }}
                 />
                 <span className="text-[11px] text-slate-400">
-                  Tap any row to expand full NSS scorecard or replay curve
+                  Tap any row for full 10Y Term Premium &amp; NSS scorecard
                 </span>
               </div>
 
@@ -1439,11 +1871,19 @@ export default function App() {
                   <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
                     {ycLens === "tenors" && (
                       <tr>
+                        <th className="w-[25%] px-3 py-2.5">Economy</th>
+                        <th className="w-[17%] px-1.5 py-2.5 text-right">2Y</th>
+                        <th className="w-[17%] px-1.5 py-2.5 text-right">5Y</th>
+                        <th className="w-[22%] px-1.5 py-2.5 text-right">10Y / TP</th>
+                        <th className="w-[19%] px-2.5 py-2.5 text-right">30Y</th>
+                      </tr>
+                    )}
+                    {ycLens === "term_premium" && (
+                      <tr>
                         <th className="w-[26%] px-3 py-2.5">Economy</th>
-                        <th className="w-[18.5%] px-1.5 py-2.5 text-right">2Y</th>
-                        <th className="w-[18.5%] px-1.5 py-2.5 text-right">5Y</th>
-                        <th className="w-[18.5%] px-1.5 py-2.5 text-right">10Y</th>
-                        <th className="w-[18.5%] px-2.5 py-2.5 text-right">30Y</th>
+                        <th className="w-[24%] px-1.5 py-2.5 text-right">10Y / Exp.</th>
+                        <th className="w-[26%] px-1.5 py-2.5 text-right">10Y TP / 1M</th>
+                        <th className="w-[24%] px-2.5 py-2.5 text-right">Model / 5Y Z</th>
                       </tr>
                     )}
                     {ycLens === "spreads" && (
@@ -1458,24 +1898,26 @@ export default function App() {
                     {ycLens === "nss" && (
                       <tr>
                         <th className="w-[24%] px-3 py-2.5">Economy</th>
-                        <th className="w-[38%] px-2 py-2.5">Source &amp; Method</th>
-                        <th className="w-[38%] px-3 py-2.5 text-right">β0 / β1 (RMSE)</th>
+                        <th className="w-[40%] px-2 py-2.5">Source &amp; TP Model</th>
+                        <th className="w-[36%] px-3 py-2.5 text-right">β0 / β1 (RMSE)</th>
                       </tr>
                     )}
                     {ycLens === "all" && (
                       <tr>
-                        <th className="w-[11%] px-3 py-2.5">Economy</th>
-                        <th className="w-[16%] px-2 py-2.5">Source</th>
-                        <th className="w-[8%] px-1.5 py-2.5">As-Of</th>
-                        <th className="w-[6%] px-1.5 py-2.5 text-right">2Y</th>
-                        <th className="w-[6%] px-1.5 py-2.5 text-right">5Y</th>
-                        <th className="w-[6%] px-1.5 py-2.5 text-right">10Y</th>
-                        <th className="w-[6%] px-1.5 py-2.5 text-right">30Y</th>
-                        <th className="w-[7%] px-1.5 py-2.5 text-right">2s10s</th>
-                        <th className="w-[7%] px-1.5 py-2.5 text-right">5s30s</th>
-                        <th className="w-[7%] px-1.5 py-2.5 text-right">2s5s10s</th>
-                        <th className="w-[8%] px-1.5 py-2.5 text-right">3M C+R</th>
-                        <th className="w-[12%] px-3 py-2.5 text-right">β0 / β1 (RMSE)</th>
+                        <th className="w-[10%] px-3 py-2.5">Economy</th>
+                        <th className="w-[14%] px-1.5 py-2.5">Source / TP</th>
+                        <th className="w-[7%] px-1 py-2.5">As-Of</th>
+                        <th className="w-[5.5%] px-1 py-2.5 text-right">2Y</th>
+                        <th className="w-[5.5%] px-1 py-2.5 text-right">5Y</th>
+                        <th className="w-[5.5%] px-1 py-2.5 text-right">10Y</th>
+                        <th className="w-[5.5%] px-1 py-2.5 text-right">30Y</th>
+                        <th className="w-[6.5%] px-1 py-2.5 text-right text-amber-200">10Y EH</th>
+                        <th className="w-[7.5%] px-1 py-2.5 text-right text-emerald-300">10Y TP</th>
+                        <th className="w-[6%] px-1 py-2.5 text-right">2s10s</th>
+                        <th className="w-[6%] px-1 py-2.5 text-right">5s30s</th>
+                        <th className="w-[6%] px-1 py-2.5 text-right">2s5s10s</th>
+                        <th className="w-[6.5%] px-1 py-2.5 text-right">3M C+R</th>
+                        <th className="w-[8.5%] px-2.5 py-2.5 text-right">β0 / β1</th>
                       </tr>
                     )}
                   </thead>
@@ -1484,8 +1926,11 @@ export default function App() {
                       const rowKey = `${c.countryIso}-${c.curveType}`;
                       const isExpanded = expandedYcKey === rowKey;
                       const isReplayActive =
-                        ycMode === "replay" && ycReplayEntry?.countryIso === c.countryIso;
+                        (ycMode === "replay" ||
+                          (ycMode === "term_premium" && ycTpView === "decompose")) &&
+                        ycReplayEntry?.countryIso === c.countryIso;
                       const m = c.latestMetrics;
+                      const tp = c.termPremium;
                       const isOfficialSvensson = m?.paramSource === "OFFICIAL_CENTRAL_BANK";
                       const isOfficialZero =
                         c.snapshots[0]?.sourceMethod === "OFFICIAL_ZERO_COUPON";
@@ -1494,6 +1939,11 @@ export default function App() {
                         : isOfficialZero
                           ? "CB ZERO"
                           : "NSS FIT";
+                      const tpBadge = tp?.supported
+                        ? tp.modelId === "ACM_5F"
+                          ? "ACM-5F"
+                          : "NS-3F"
+                        : null;
 
                       const fmtBp = (val: number | null | undefined, digits = 0, signed = true) =>
                         val !== null && val !== undefined
@@ -1540,10 +1990,82 @@ export default function App() {
                               <>
                                 <td className="px-1.5 py-2 text-right">{formatVal(m?.y02)}</td>
                                 <td className="px-1.5 py-2 text-right">{formatVal(m?.y05)}</td>
-                                <td className="px-1.5 py-2 text-right font-semibold text-white">
-                                  {formatVal(m?.y10)}
+                                <td className="px-1.5 py-2 text-right">
+                                  <div className="font-semibold text-white">
+                                    {formatVal(m?.y10)}
+                                  </div>
+                                  {tp?.supported && (
+                                    <div
+                                      className={`text-[11px] ${
+                                        tp.termPremium10yBps >= 0
+                                          ? "text-emerald-300"
+                                          : "text-amber-300"
+                                      }`}
+                                    >
+                                      {fmtBp(tp.termPremium10yBps, 0)}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="px-2.5 py-2 text-right">{formatVal(m?.y30)}</td>
+                              </>
+                            )}
+
+                            {ycLens === "term_premium" && (
+                              <>
+                                <td className="px-1.5 py-2 text-right">
+                                  <div className="font-semibold text-white">
+                                    {formatVal(tp?.y10ObservedPct ?? m?.y10)}%
+                                  </div>
+                                  <div className="text-[11px] text-amber-200/90">
+                                    {tp?.supported
+                                      ? `EH ${tp.expectedRate10yPct.toFixed(2)}%`
+                                      : "—"}
+                                  </div>
+                                </td>
+                                <td className="px-1.5 py-2 text-right">
+                                  {tp?.supported ? (
+                                    <>
+                                      <div
+                                        className={`font-semibold ${
+                                          tp.termPremium10yBps >= 0
+                                            ? "text-emerald-300"
+                                            : "text-amber-300"
+                                        }`}
+                                      >
+                                        {fmtBp(tp.termPremium10yBps, 0)}
+                                      </div>
+                                      <div className="text-[11px] text-slate-400">
+                                        1M {fmtBp(tp.change1mBps, 0)}
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <span className="text-slate-500">—</span>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2 text-right">
+                                  {tp?.supported ? (
+                                    <>
+                                      <div>
+                                        <span
+                                          className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                            tp.modelId === "ACM_5F"
+                                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                                              : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
+                                          }`}
+                                        >
+                                          {tpBadge}
+                                        </span>
+                                      </div>
+                                      <div className="mt-0.5 text-[11px] text-slate-400">
+                                        {tp.zscore5y !== null
+                                          ? `${tp.zscore5y >= 0 ? "+" : ""}${tp.zscore5y.toFixed(2)}σ`
+                                          : "—"}
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-500">N/A</span>
+                                  )}
+                                </td>
                               </>
                             )}
 
@@ -1574,17 +2096,24 @@ export default function App() {
                               <>
                                 <td className="px-2 py-2 font-sans">
                                   <div className="truncate text-slate-100">{c.provider}</div>
-                                  <span
-                                    className={`mt-0.5 inline-block rounded border px-1.5 py-0.5 font-mono text-[11px] ${
-                                      isOfficialSvensson
-                                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                                        : isOfficialZero
-                                          ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
-                                          : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
-                                    }`}
-                                  >
-                                    {methodShort}
-                                  </span>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                    <span
+                                      className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                                        isOfficialSvensson
+                                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                                          : isOfficialZero
+                                            ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                                            : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
+                                      }`}
+                                    >
+                                      {methodShort}
+                                    </span>
+                                    {tpBadge && (
+                                      <span className="inline-block rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                                        {tpBadge}
+                                      </span>
+                                    )}
+                                  </div>
                                 </td>
                                 <td className="px-3 py-2 text-right text-[11px] text-slate-200">
                                   {m?.beta0 !== null && m?.beta0 !== undefined ? (
@@ -1605,31 +2134,52 @@ export default function App() {
 
                             {ycLens === "all" && (
                               <>
-                                <td className="truncate px-2 py-2 font-sans">
-                                  <span className="text-slate-100">{c.provider}</span>{" "}
-                                  <span
-                                    className={`rounded border px-1 py-0.5 font-mono text-[11px] ${
-                                      isOfficialSvensson
-                                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                                        : isOfficialZero
-                                          ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
-                                          : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
-                                    }`}
-                                  >
-                                    {methodShort}
-                                  </span>
+                                <td className="truncate px-1.5 py-2 font-sans">
+                                  <div className="truncate text-slate-100">{c.provider}</div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                    <span
+                                      className={`rounded border px-1 py-0.5 font-mono text-[10px] ${
+                                        isOfficialSvensson
+                                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                                          : isOfficialZero
+                                            ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                                            : "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
+                                      }`}
+                                    >
+                                      {methodShort}
+                                    </span>
+                                    {tpBadge && (
+                                      <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 font-mono text-[10px] text-amber-200">
+                                        {tpBadge}
+                                      </span>
+                                    )}
+                                  </div>
                                 </td>
-                                <td className="truncate px-1.5 py-2 text-slate-400">
+                                <td className="truncate px-1 py-2 text-slate-400">
                                   {compactPeriod(c.latestDate)}
                                 </td>
-                                <td className="px-1.5 py-2 text-right">{formatVal(m?.y02)}</td>
-                                <td className="px-1.5 py-2 text-right">{formatVal(m?.y05)}</td>
-                                <td className="px-1.5 py-2 text-right font-semibold text-white">
+                                <td className="px-1 py-2 text-right">{formatVal(m?.y02)}</td>
+                                <td className="px-1 py-2 text-right">{formatVal(m?.y05)}</td>
+                                <td className="px-1 py-2 text-right font-semibold text-white">
                                   {formatVal(m?.y10)}
                                 </td>
-                                <td className="px-1.5 py-2 text-right">{formatVal(m?.y30)}</td>
+                                <td className="px-1 py-2 text-right">{formatVal(m?.y30)}</td>
+                                <td className="px-1 py-2 text-right text-amber-200">
+                                  {tp?.supported ? `${tp.expectedRate10yPct.toFixed(2)}` : "—"}
+                                </td>
                                 <td
-                                  className={`px-1.5 py-2 text-right ${
+                                  className={`px-1 py-2 text-right font-semibold ${
+                                    tp?.supported
+                                      ? tp.termPremium10yBps >= 0
+                                        ? "text-emerald-300"
+                                        : "text-amber-300"
+                                      : "text-slate-500"
+                                  }`}
+                                >
+                                  {tp?.supported ? fmtBp(tp.termPremium10yBps, 0) : "—"}
+                                </td>
+                                <td
+                                  className={`px-1 py-2 text-right ${
                                     (m?.slope2s10sBps ?? 0) < 0
                                       ? "text-rose-400"
                                       : "text-emerald-400"
@@ -1637,18 +2187,18 @@ export default function App() {
                                 >
                                   {fmtBp(m?.slope2s10sBps)}
                                 </td>
-                                <td className="px-1.5 py-2 text-right text-slate-300">
+                                <td className="px-1 py-2 text-right text-slate-300">
                                   {fmtBp(m?.slope5s30sBps)}
                                 </td>
-                                <td className="px-1.5 py-2 text-right text-slate-400">
+                                <td className="px-1 py-2 text-right text-slate-400">
                                   {fmtBp(m?.fly2s5s10sBps, 0, false)}
                                 </td>
-                                <td className="px-1.5 py-2 text-right text-cyan-300">
+                                <td className="px-1 py-2 text-right text-cyan-300">
                                   {fmtBp(m?.carryRoll3m10yBps, 1)}
                                 </td>
-                                <td className="truncate px-3 py-2 text-right text-[11px] text-slate-300">
+                                <td className="truncate px-2.5 py-2 text-right text-[11px] text-slate-300">
                                   {m?.beta0 !== null && m?.beta0 !== undefined
-                                    ? `${m.beta0.toFixed(2)}/${m.beta1?.toFixed(2)} (${m.fitRmseBps?.toFixed(1) ?? "0"}bp)`
+                                    ? `${m.beta0.toFixed(2)}/${m.beta1?.toFixed(2)}`
                                     : "—"}
                                 </td>
                               </>
@@ -1658,33 +2208,91 @@ export default function App() {
                           {isExpanded && (
                             <InlineDetailRow
                               colSpan={
-                                ycLens === "all" ? 12 : ycLens === "nss" ? 3 : 5
+                                ycLens === "all"
+                                  ? 14
+                                  : ycLens === "term_premium"
+                                    ? 4
+                                    : ycLens === "nss"
+                                      ? 3
+                                      : 5
                               }
                               title={`${c.countryIso} — ${c.countryName} (${c.provider})`}
-                              subtitle={`As of ${c.latestDate} · ${methodShort}`}
+                              subtitle={`As of ${c.latestDate} · ${methodShort}${
+                                tp?.supported ? ` · ${tp.modelLabel}` : ""
+                              }`}
                               actions={
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setYcReplayIso(c.countryIso);
-                                    setYcMode("replay");
-                                    revealYcDetail();
-                                  }}
-                                  className="inline-flex min-h-7 items-center gap-1 rounded-md border border-cyan-500/50 bg-cyan-500/20 px-2.5 py-1 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/30"
-                                >
-                                  Open Historical Replay <ArrowUpRight className="h-3.5 w-3.5" />
-                                </button>
+                                <>
+                                  {tp?.supported && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setYcReplayIso(c.countryIso);
+                                        setYcTpView("decompose");
+                                        setYcMode("term_premium");
+                                        revealYcDetail();
+                                      }}
+                                      className="inline-flex min-h-7 items-center gap-1 rounded-md border border-emerald-500/50 bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                                    >
+                                      10Y Decomposition <ArrowUpRight className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setYcReplayIso(c.countryIso);
+                                      setYcMode("replay");
+                                      revealYcDetail();
+                                    }}
+                                    className="inline-flex min-h-7 items-center gap-1 rounded-md border border-cyan-500/50 bg-cyan-500/20 px-2.5 py-1 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/30"
+                                  >
+                                    Historical Replay <ArrowUpRight className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
                               }
                               metrics={[
-                                { label: "2Y Zero", value: `${formatVal(m?.y02)}%` },
-                                { label: "5Y Zero", value: `${formatVal(m?.y05)}%` },
-                                { label: "10Y Zero", value: `${formatVal(m?.y10)}%` },
-                                { label: "30Y Zero", value: `${formatVal(m?.y30)}%` },
-                                { label: "2s10s Slope", value: fmtBp(m?.slope2s10sBps) },
-                                { label: "5s30s Slope", value: fmtBp(m?.slope5s30sBps) },
-                                { label: "2s5s10s Fly", value: fmtBp(m?.fly2s5s10sBps, 0, false) },
-                                { label: "3M Carry+Roll", value: fmtBp(m?.carryRoll3m10yBps, 1) },
+                                {
+                                  label: "10Y Term Premium",
+                                  value: tp?.supported
+                                    ? `${fmtBp(tp.termPremium10yBps, 1)} (${
+                                        tp.termPremium10yPct >= 0 ? "+" : ""
+                                      }${tp.termPremium10yPct.toFixed(2)}%)`
+                                    : "—",
+                                },
+                                {
+                                  label: "10Y Expected Rate",
+                                  value: tp?.supported
+                                    ? `${tp.expectedRate10yPct.toFixed(2)}%`
+                                    : "—",
+                                },
+                                {
+                                  label: "TP Model",
+                                  value: tp?.supported ? tp.modelLabel : "Unsupported (Real Curve)",
+                                },
+                                {
+                                  label: "TP 1M / 1Y Δ",
+                                  value: tp?.supported
+                                    ? `${fmtBp(tp.change1mBps, 0)} / ${fmtBp(tp.change1yBps, 0)}`
+                                    : "—",
+                                },
+                                {
+                                  label: "TP 5Y Z-Score",
+                                  value:
+                                    tp?.supported && tp.zscore5y !== null
+                                      ? `${tp.zscore5y >= 0 ? "+" : ""}${tp.zscore5y.toFixed(2)}σ`
+                                      : "—",
+                                },
+                                {
+                                  label: "TP Daily Sample",
+                                  value: tp?.supported
+                                    ? `${tp.sampleStartDate.slice(0, 4)}–${tp.asOfDate.slice(0, 4)} (${tp.sampleObsDays.toLocaleString()}d)`
+                                    : "—",
+                                },
+                                { label: "2Y / 5Y Zero", value: `${formatVal(m?.y02)}% / ${formatVal(m?.y05)}%` },
+                                { label: "10Y / 30Y Zero", value: `${formatVal(m?.y10)}% / ${formatVal(m?.y30)}%` },
+                                { label: "2s10s / 5s30s", value: `${fmtBp(m?.slope2s10sBps)} / ${fmtBp(m?.slope5s30sBps)}` },
+                                { label: "2s5s10s / 3M C+R", value: `${fmtBp(m?.fly2s5s10sBps, 0, false)} / ${fmtBp(m?.carryRoll3m10yBps, 1)}` },
                                 {
                                   label: "Svensson β0 / β1",
                                   value:
@@ -1693,25 +2301,14 @@ export default function App() {
                                       : "—",
                                 },
                                 {
-                                  label: "Svensson β2 / β3",
-                                  value:
-                                    m?.beta2 !== null && m?.beta2 !== undefined
-                                      ? `${m.beta2.toFixed(2)} / ${m.beta3?.toFixed(2) ?? "—"}`
-                                      : "—",
-                                },
-                                {
-                                  label: "τ1 / τ2",
-                                  value:
-                                    m?.tau1 !== null && m?.tau1 !== undefined
-                                      ? `${m.tau1.toFixed(2)} / ${m.tau2?.toFixed(2) ?? "—"}`
-                                      : "—",
-                                },
-                                {
-                                  label: "Fit RMSE",
-                                  value:
+                                  label: "TP / Curve RMSE",
+                                  value: `${
+                                    tp?.supported ? `${tp.fitRmseBps.toFixed(1)}bp` : "—"
+                                  } / ${
                                     m?.fitRmseBps !== null && m?.fitRmseBps !== undefined
-                                      ? `${m.fitRmseBps.toFixed(2)} bps`
-                                      : "—",
+                                      ? `${m.fitRmseBps.toFixed(1)}bp`
+                                      : "0.0bp"
+                                  }`,
                                 },
                               ]}
                             />

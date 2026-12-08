@@ -218,34 +218,41 @@ def quality_check_cmd(
 
 @curves_app.command("ingest")
 def curves_ingest_cmd(
-    start_date: str = typer.Option("2016-01-01", "--start-date", help="ISO start date for curves"),
+    start_date: str = typer.Option("1990-01-01", "--start-date", help="ISO start date for daily curves & term premia"),
     country: str | None = typer.Option(None, "--country", help="Optional single ISO3 filter"),
 ) -> None:
-    """Ingest official G10 zero-coupon & benchmark curves and fit NSS parameters."""
+    """Ingest official G10 zero-coupon & benchmark curves, fit NSS parameters, and estimate daily 10Y term premia."""
     cfg = get_settings()
     min_dt = date.fromisoformat(start_date)
     c_filter = {country.upper()} if country else None
     summaries = run_yield_curve_ingestion(cfg, start_date=min_dt, countries_filter=c_filter)
 
-    table = Table(title="EconWatch Sovereign Yield Curve Ingestion Summary")
+    table = Table(title="EconWatch Sovereign Yield Curve & 10Y Term Premium Summary")
     table.add_column("ISO", style="bold cyan")
     table.add_column("Provider")
     table.add_column("Status")
     table.add_column("Points", justify="right")
-    table.add_column("Param Dates", justify="right")
     table.add_column("Latest Date")
+    table.add_column("TP Model")
+    table.add_column("10Y TP", justify="right", style="cyan")
     table.add_column("Svensson Source")
     table.add_column("Time (s)", justify="right")
 
     for s in summaries:
         st_color = "green" if s.status == "SUCCESS" else "red"
+        tp_txt = (
+            f"{s.term_premium_10y_bps:+.1f}bp"
+            if s.term_premium_10y_bps is not None
+            else "-"
+        )
         table.add_row(
             s.country_iso,
             s.provider,
             f"[{st_color}]{s.status}[/{st_color}]",
             f"{s.points_upserted:,}",
-            f"{s.params_upserted:,}",
             s.latest_date or "-",
+            s.term_premium_model or "-",
+            tp_txt,
             s.param_source,
             f"{s.duration_ms / 1000.0:.1f}",
         )

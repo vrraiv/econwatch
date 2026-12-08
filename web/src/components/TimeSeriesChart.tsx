@@ -18,6 +18,7 @@ export interface PlotLine {
   dates: string[];
   values: (number | null)[];
   color?: string;
+  dashed?: boolean;
 }
 
 interface TimeSeriesChartProps {
@@ -45,7 +46,7 @@ export function TimeSeriesChart({
       name: ln.name,
       shortLabel: ln.name.includes(" (") ? ln.name.split(" (")[0] : ln.name,
       color: ln.color ?? PALETTE[idx % PALETTE.length],
-      kind: "line",
+      kind: ln.dashed ? "dashed" : "line",
     }));
   }, [lines]);
 
@@ -75,7 +76,11 @@ export function TimeSeriesChart({
           connectNulls: true,
           smooth: false,
           emphasis: { focus: "series" },
-          lineStyle: { width: lines.length === 1 ? 2.4 : 2.0, color },
+          lineStyle: {
+            width: lines.length === 1 ? 2.4 : 2.0,
+            type: ln.dashed ? "dashed" : "solid",
+            color,
+          },
           itemStyle: { color },
           areaStyle:
             lines.length === 1
@@ -158,7 +163,8 @@ export function TimeSeriesChart({
                 const rawName = p.seriesName ?? "";
                 const shortName =
                   ctx.isNarrow && rawName.includes(" (") ? rawName.split(" (")[0] : rawName;
-                return `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;font-size:11px"><span style="color:${p.color ?? "#e2e8f0"}">${shortName}</span><b>${(p.value as number).toFixed(2)} ${unitLabel}</b></div>`;
+                const valDigits = unitLabel === "bps" ? 1 : 2;
+                return `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;font-size:11px"><span style="color:${p.color ?? "#e2e8f0"}">${shortName}</span><b>${(p.value as number).toFixed(valDigits)} ${unitLabel}</b></div>`;
               }),
             ];
             if (sorted.length > shown.length) {

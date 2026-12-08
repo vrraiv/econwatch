@@ -76,6 +76,10 @@ def export_gold_parquet(settings: Settings | None = None) -> dict[str, Path]:
             "SELECT * FROM yield_curve_params ORDER BY country_iso, curve_type, obs_date",
             out_dir / "yield_curve_params.parquet",
         ),
+        "yield_curve_term_premium": (
+            "SELECT * FROM yield_curve_term_premium ORDER BY country_iso, curve_type, obs_date",
+            out_dir / "yield_curve_term_premium.parquet",
+        ),
     }
 
     written: dict[str, Path] = {}
