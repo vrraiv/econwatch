@@ -36,6 +36,36 @@ def compute_derived_observations(
 
         cur = conn.cursor()
         try:
+            # Verify LHS and RHS selected series share compatible units, currency, frequency, and provider
+            meta_check = cur.execute(
+                """
+                SELECT r.canonical_id, r.provider, r.frequency, r.units, r.currency
+                FROM v_selected_series s
+                JOIN series_registry r ON s.series_uid = r.series_uid
+                WHERE r.canonical_id IN (?, ?)
+                """,
+                [lhs_cid, rhs_cid],
+            ).fetchall()
+            meta_by_cid = {r[0]: (r[1], r[2], r[3], r[4]) for r in meta_check}
+            if lhs_cid not in meta_by_cid or rhs_cid not in meta_by_cid:
+                failed[row.series_uid] = f"Missing active selected source for {lhs_cid} or {rhs_cid}"
+                continue
+            l_prov, l_freq, l_units, l_curr = meta_by_cid[lhs_cid]
+            r_prov, r_freq, r_units, r_curr = meta_by_cid[rhs_cid]
+            if formula in {"subtract", "add"}:
+                if l_freq != r_freq or l_units != r_units or l_curr != r_curr:
+                    failed[row.series_uid] = (
+                        f"Incompatible units/currency/freq for {formula}: "
+                        f"{lhs_cid}=({l_freq},{l_units},{l_curr}) vs {rhs_cid}=({r_freq},{r_units},{r_curr})"
+                    )
+                    continue
+                if l_prov != r_prov:
+                    failed[row.series_uid] = (
+                        f"Provider mismatch on {formula} ({lhs_cid}={l_prov} vs {rhs_cid}={r_prov}); "
+                        "refusing to subtract across potentially different base years."
+                    )
+                    continue
+
             joined = cur.execute(
                 """
                 SELECT

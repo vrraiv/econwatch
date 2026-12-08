@@ -1,9 +1,10 @@
-"""Expanding-window pseudo-out-of-sample backtester, convex stacked ensemble, and conformalized bands."""
+"""Publication-lag-aware expanding-window OOS backtester, nested stacked ensemble & split-conformal bands."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -20,7 +21,7 @@ from econwatch.forecasting.models.bvar_glp import fit_glp_bvar_forecast
 from econwatch.forecasting.models.dfm_nowcast import fit_dfm_nowcast
 from econwatch.forecasting.models.dra_macro_dns import fit_dra_macro_dns_forecast
 from econwatch.forecasting.models.local_projections import fit_nonlinear_lp_forecast
-from econwatch.forecasting.panel import CountryForecastPanel
+from econwatch.forecasting.panel import CountryForecastPanel, add_quarters
 
 _COL_FOR_INDICATOR: dict[str, str] = {
     "GDP_REAL": "GDP_YOY",
@@ -33,6 +34,33 @@ _COL_FOR_INDICATOR: dict[str, str] = {
     "YIELD_10Y": "YIELD_10Y",
     "YIELD_30Y": "YC_Y30",
     "SLOPE_2S10S": "SLOPE_2S10S",
+}
+
+# Real-time financial/market columns known immediately at quarter-end origin;
+# National accounts (GDP) lag by 1 full quarter; monthly real/price indicators lag by ~1 month.
+_NATIONAL_ACCOUNTS_COLS = {"GDP_LEVEL", "GDP_YOY", "GDP_QOQ_SAAR", "GDP_QOQ_LOG"}
+_LAGGED_QUARTERLY_MACRO_COLS = {
+    "GDP_LEVEL",
+    "GDP_YOY",
+    "GDP_QOQ_SAAR",
+    "GDP_QOQ_LOG",
+    "CPI_YOY",
+    "CORE_CPI_YOY",
+    "UNEMP",
+    "IND_PROD_YOY",
+    "CLI",
+}
+_REALTIME_MARKET_MONTHLY_COLS = {
+    "POLICY_RATE",
+    "YIELD_02Y",
+    "YIELD_10Y",
+    "CREDIT_SPREAD_HY",
+    "EQUITY_INDEX_YOY",
+    "EQUITY_INDEX_MOM",
+    "EQUITY_INDEX_LOG_MOM",
+    "FX_SPOT_USD_YOY",
+    "FX_SPOT_USD_MOM",
+    "FX_SPOT_USD_LOG_MOM",
 }
 
 
@@ -59,17 +87,46 @@ def _gaussian_crps(y_true: float, mu: float, sigma: float) -> float:
     return float(s * (z * (2.0 * norm.cdf(z) - 1.0) + 2.0 * norm.pdf(z) - 1.0 / np.sqrt(np.pi)))
 
 
-def _truncate_panel(panel: CountryForecastPanel, cutoff_dt: date) -> CountryForecastPanel:
-    cut_ts = pd.Timestamp(cutoff_dt)
+def _truncate_panel(
+    panel: CountryForecastPanel,
+    origin_dt: date,
+    *,
+    simulate_pub_lags: bool = True,
+) -> CountryForecastPanel:
+    """Strictly truncate panel at historical `origin_dt` enforcing realistic publication lags.
+
+    Matches the live information set at quarter-end `origin_dt`:
+    - Real GDP & National Accounts components are observed only through `origin_dt - 1Q` (GDP nowcast lag).
+    - Non-market monthly activity/CPI series are observed through `origin_dt - 1 month`.
+    - Financial market & policy rate series are observed through `origin_dt`.
+    """
+    cut_ts = pd.Timestamp(origin_dt)
+    q_core = panel.quarterly_core[panel.quarterly_core.index <= cut_ts].copy()
+    comp_lvl = panel.gdp_components_level[panel.gdp_components_level.index <= cut_ts].copy()
+    comp_yoy = panel.gdp_components_yoy[panel.gdp_components_yoy.index <= cut_ts].copy()
+    m_ind = panel.monthly_indicators[panel.monthly_indicators.index <= cut_ts].copy()
+
+    if simulate_pub_lags:
+        gdp_cut_ts = pd.Timestamp(add_quarters(origin_dt, -1))
+        for col in _LAGGED_QUARTERLY_MACRO_COLS:
+            if col in q_core.columns:
+                q_core.loc[q_core.index > gdp_cut_ts, col] = np.nan
+        comp_lvl = comp_lvl[comp_lvl.index <= gdp_cut_ts]
+        comp_yoy = comp_yoy[comp_yoy.index <= gdp_cut_ts]
+
+        # Monthly activity & price releases lag ~1 month behind quarter-end
+        m_lag_ts = pd.Timestamp(origin_dt - timedelta(days=28))
+        for col in m_ind.columns:
+            if col not in _REALTIME_MARKET_MONTHLY_COLS:
+                m_ind.loc[m_ind.index > m_lag_ts, col] = np.nan
+
     return CountryForecastPanel(
         country_iso=panel.country_iso,
-        as_of_date=cutoff_dt,
-        quarterly_core=panel.quarterly_core[panel.quarterly_core.index <= cut_ts].copy(),
-        gdp_components_level=panel.gdp_components_level[
-            panel.gdp_components_level.index <= cut_ts
-        ].copy(),
-        gdp_components_yoy=panel.gdp_components_yoy[panel.gdp_components_yoy.index <= cut_ts].copy(),
-        monthly_indicators=panel.monthly_indicators[panel.monthly_indicators.index <= cut_ts].copy(),
+        as_of_date=origin_dt,
+        quarterly_core=q_core,
+        gdp_components_level=comp_lvl,
+        gdp_components_yoy=comp_yoy,
+        monthly_indicators=m_ind,
         latest_curve_meta=dict(panel.latest_curve_meta),
     )
 
@@ -77,7 +134,7 @@ def _truncate_panel(panel: CountryForecastPanel, cutoff_dt: date) -> CountryFore
 def _solve_convex_stacking_weights(
     err_matrix: np.ndarray,
     *,
-    ridge_shrink: float = 0.03,
+    ridge_shrink: float = 0.04,
 ) -> np.ndarray:
     """Solve min_{w>=0, sum(w)=1} mean((E @ w)^2) + ridge * ||w - 1/M||^2 with scale-normalized fallback."""
     n_obs, m = err_matrix.shape
@@ -87,7 +144,6 @@ def _solve_convex_stacking_weights(
     if n_obs < 3:
         return w_eq
 
-    # Scale-normalize E by median column RMSE so SLSQP gradients stay well-conditioned
     col_rmses = np.sqrt(np.mean(err_matrix**2, axis=0))
     scale = max(float(np.median(col_rmses)), 1e-4)
     E_s = err_matrix / scale
@@ -108,9 +164,72 @@ def _solve_convex_stacking_weights(
         if w.sum() > 0:
             return w / w.sum()
 
-    # Safe inverse-RMSE^2 fallback (never equal-weight an exploded model!)
     inv_sq = 1.0 / np.maximum(col_rmses, 1e-3) ** 2
     return inv_sq / inv_sq.sum()
+
+
+_LAGGED_MACRO_INDS = {"GDP_REAL", "CPI_HEADLINE", "CPI_CORE", "UNEMPLOYMENT_RATE"}
+
+
+def _obs_cutoff_for_indicator(cid: str, origin_dt: date) -> date:
+    """Return latest target_date whose realized actual is known at `origin_dt` under publication lags."""
+    ind_code = cid.split(".", 1)[-1]
+    return add_quarters(origin_dt, -1) if ind_code in _LAGGED_MACRO_INDS else origin_dt
+
+
+def _split_conformal_quantiles(
+    pt_forecast: float,
+    oos_signed_resids: np.ndarray,
+    se_fallback: float,
+    *,
+    horizon_scale: float = 1.0,
+) -> tuple[float, float, float, float, float, bool]:
+    """Compute finite-sample split-conformal [q10, q25, q50, q75, q90] strictly from OOS residuals.
+
+    Residual convention: r_k = actual_k - pred_k, so future actual lies in pt + [q_lo, q_hi].
+    `horizon_scale` (>= 1.0) widens bands by sqrt(h / nh) when extrapolating beyond the longest
+    evaluated backtest horizon (e.g. h=6, 8 borrowing nh=4 residuals).
+    """
+    r = oos_signed_resids[np.isfinite(oos_signed_resids)] * max(horizon_scale, 1.0)
+    n = len(r)
+    if n < 5:
+        q10 = pt_forecast - 1.2816 * se_fallback
+        q25 = pt_forecast - 0.6745 * se_fallback
+        q75 = pt_forecast + 0.6745 * se_fallback
+        q90 = pt_forecast + 1.2816 * se_fallback
+        return (round(q10, 4), round(q25, 4), round(pt_forecast, 4), round(q75, 4), round(q90, 4), False)
+
+    if n >= 8:
+        # Exact finite-sample order-statistic levels for asymmetric two-sided split conformal
+        lvl_10 = max(0.0, min(1.0, math.floor((n + 1) * 0.10) / n))
+        lvl_25 = max(0.0, min(1.0, math.floor((n + 1) * 0.25) / n))
+        lvl_75 = max(0.0, min(1.0, math.ceil((n + 1) * 0.75) / n))
+        lvl_90 = max(0.0, min(1.0, math.ceil((n + 1) * 0.90) / n))
+        q10 = pt_forecast + float(np.quantile(r, lvl_10, method="lower"))
+        q25 = pt_forecast + float(np.quantile(r, lvl_25, method="lower"))
+        q75 = pt_forecast + float(np.quantile(r, lvl_75, method="higher"))
+        q90 = pt_forecast + float(np.quantile(r, lvl_90, method="higher"))
+        # Guarantee monotonic ordering around point_forecast
+        q10 = min(q10, q25, pt_forecast)
+        q25 = min(q25, pt_forecast)
+        q75 = max(q75, pt_forecast)
+        q90 = max(q90, q75, pt_forecast)
+        return (round(q10, 4), round(q25, 4), round(pt_forecast, 4), round(q75, 4), round(q90, 4), True)
+
+    # 5 <= n < 8: exact finite-sample symmetric split conformal (no coverage-breaking parametric blend!)
+    abs_r = np.abs(r)
+    lvl_80 = min(1.0, math.ceil((n + 1) * 0.80) / n)
+    lvl_50 = min(1.0, math.ceil((n + 1) * 0.50) / n)
+    half_80 = float(np.quantile(abs_r, lvl_80, method="higher"))
+    half_50 = min(half_80, float(np.quantile(abs_r, lvl_50, method="higher")))
+    return (
+        round(pt_forecast - half_80, 4),
+        round(pt_forecast - half_50, 4),
+        round(pt_forecast, 4),
+        round(pt_forecast + half_50, 4),
+        round(pt_forecast + half_80, 4),
+        True,
+    )
 
 
 def run_country_backtest_and_stack(
@@ -118,14 +237,19 @@ def run_country_backtest_and_stack(
     live_forecasts: list[ForecastOutput],
     *,
     us_exog_history: pd.DataFrame | None = None,
-    n_origins: int = 12,
-    eval_horizons: tuple[int, ...] = (1, 2, 4),
+    us_panel_full: CountryForecastPanel | None = None,
+    us_bvar_cache: dict[date, pd.DataFrame] | None = None,
+    n_origins: int = 16,
+    eval_horizons: tuple[int, ...] = (0, 1, 2, 4),
     include_dfm_backtest: bool = True,
 ) -> tuple[list[ForecastOutput], list[BacktestMetricRow]]:
-    """Run expanding-window out-of-sample backtest, attach RMSE ratios, and compute ENSEMBLE_STACKED.
+    """Run publication-lag-aware expanding backtest, nested OOS stacking, and finite-sample conformal bands.
 
-    Zero lookahead: at every historical origin `o_dt`, panels and US exogenous series are strictly
-    truncated at `<= o_dt`.
+    Zero lookahead:
+    - At every origin `o_dt`, national accounts lag 1Q and non-market monthly series lag 1M (matching live!).
+    - For `ENSEMBLE_STACKED`, leaderboard metrics and split-conformal bands are computed strictly on
+      **nested out-of-sample** errors where stacking weights at origin `o_k` are fit ONLY on errors
+      whose targets were already realized by `o_k` (`target_dt <= o_k`).
     """
     q_core = panel.quarterly_core
     if q_core.empty or "GDP_YOY" not in q_core.columns:
@@ -135,15 +259,17 @@ def run_country_backtest_and_stack(
     if len(gdp_dates) < 36:
         return live_forecasts, []
 
-    # Pick expanding origins ending at least 2 quarters before the last observed GDP quarter
-    max_origin_idx = len(gdp_dates) - 2
+    # Expanding quarter-end origins where h=0 (current quarter GDP) has realized truth available
+    max_origin_idx = len(gdp_dates) - 1
     min_origin_idx = max(28, max_origin_idx - n_origins)
     eval_origins = [d.date() for d in gdp_dates[min_origin_idx:max_origin_idx]]
-    if len(eval_origins) < 4:
+    if len(eval_origins) < 6:
         return live_forecasts, []
 
-    # Collect backtest forecasts: key = (canonical_id, model_id, horizon_steps) -> list of (target_dt, pred, actual, origin_val, se, family)
-    bt_records: dict[tuple[str, str, int], list[tuple[date, float, float, float, float, str]]] = {}
+    # Record tuple: (origin_dt, target_dt, pred, actual, origin_anchor_val, se, family)
+    bt_records: dict[
+        tuple[str, str, int], list[tuple[date, date, float, float, float, float, str]]
+    ] = {}
 
     def _lookup_actual(ind_code: str, target_dt: date) -> float | None:
         col = _COL_FOR_INDICATOR.get(ind_code)
@@ -159,35 +285,59 @@ def run_country_backtest_and_stack(
             return float(val) * 100.0
         return float(val)
 
-    def _record_list(fcsts: list[ForecastOutput], origin_dt: date) -> None:
-        o_ts = pd.Timestamp(origin_dt)
+    def _record_list(fcsts: list[ForecastOutput], origin_dt: date, sub_q: pd.DataFrame) -> None:
         for f in fcsts:
             actual = _lookup_actual(f.indicator_code, f.target_date)
             if actual is None:
                 continue
             col = _COL_FOR_INDICATOR.get(f.indicator_code)
-            origin_val = (
-                float(q_core.loc[o_ts, col])
-                if (col and col in q_core.columns and o_ts in q_core.index and pd.notna(q_core.loc[o_ts, col]))
-                else actual
-            )
+            # Anchor directional hit rate against the last value actually KNOWN at origin_dt!
+            if col and col in sub_q.columns and sub_q[col].notna().any():
+                origin_val = float(sub_q[col].dropna().iloc[-1])
+            else:
+                origin_val = actual
             if f.indicator_code == "SLOPE_2S10S":
                 origin_val *= 100.0
             key = (f.canonical_id, f.model_id, f.horizon_steps)
             bt_records.setdefault(key, []).append(
-                (f.target_date, f.point_forecast, actual, origin_val, f.std_error, f.model_family)
+                (origin_dt, f.target_date, f.point_forecast, actual, origin_val, f.std_error, f.model_family)
             )
 
     h_list = list(eval_horizons)
-    for o_dt in eval_origins:
-        sub_panel = _truncate_panel(panel, o_dt)
-        us_sub = (
-            us_exog_history[us_exog_history.index <= pd.Timestamp(o_dt)]
-            if us_exog_history is not None and not us_exog_history.empty
-            else None
-        )
+    h_yield_list = [h for h in h_list if h >= 1]
+    h_nowcast_list = [h for h in h_list if h <= 2]
 
-        # 1. Benchmarks
+    for o_dt in eval_origins:
+        sub_panel = _truncate_panel(panel, o_dt, simulate_pub_lags=True)
+        us_sub: pd.DataFrame | None = None
+        us_fut_sub: pd.DataFrame | None = None
+        if panel.country_iso != "USA" and us_exog_history is not None and not us_exog_history.empty:
+            exog_cols = list(us_exog_history.columns)
+            # Enforce identical publication lags on US exogenous predictors (no origin-quarter US GDP leak!)
+            if us_panel_full is not None:
+                us_trunc = _truncate_panel(us_panel_full, o_dt, simulate_pub_lags=True)
+                keep_us = [c for c in exog_cols if c in us_trunc.quarterly_core.columns]
+                us_sub = us_trunc.quarterly_core[keep_us].copy()
+                if us_bvar_cache is not None:
+                    if o_dt not in us_bvar_cache:
+                        _, us_p = fit_glp_bvar_forecast(
+                            us_trunc.quarterly_core,
+                            country_iso="USA",
+                            origin_date=o_dt,
+                            horizons=[0, 1, 2, 3, 4],
+                            n_draws=60,
+                            is_backtest=True,
+                        )
+                        us_bvar_cache[o_dt] = us_p
+                    us_fut_sub = us_bvar_cache.get(o_dt)
+            else:
+                us_sub = us_exog_history[us_exog_history.index <= pd.Timestamp(o_dt)].copy()
+                us_lag_cut = pd.Timestamp(add_quarters(o_dt, -1))
+                for c in _LAGGED_QUARTERLY_MACRO_COLS:
+                    if c in us_sub.columns:
+                        us_sub.loc[us_sub.index > us_lag_cut, c] = np.nan
+
+        # 1. Benchmarks (skip h=0 for real-time POLICY_RATE which is already observed at origin_dt)
         for col_name, (ind_code, tfm) in [
             ("GDP_YOY", ("GDP_REAL", "YOY_PCT")),
             ("CPI_YOY", ("CPI_HEADLINE", "YOY_PCT")),
@@ -196,6 +346,7 @@ def run_country_backtest_and_stack(
             ("POLICY_RATE", ("POLICY_RATE", "LEVEL")),
         ]:
             if col_name in sub_panel.quarterly_core.columns:
+                ar_hs = h_yield_list if col_name == "POLICY_RATE" else h_list
                 _record_list(
                     fit_ar_forecast(
                         sub_panel.quarterly_core[col_name],
@@ -203,10 +354,11 @@ def run_country_backtest_and_stack(
                         indicator_code=ind_code,
                         target_transform=tfm,
                         origin_date=o_dt,
-                        horizons=h_list,
+                        horizons=ar_hs,
                         is_backtest=True,
                     ),
                     o_dt,
+                    sub_panel.quarterly_core,
                 )
 
         for col_name, ind_code, tfm in [
@@ -215,7 +367,7 @@ def run_country_backtest_and_stack(
             ("YIELD_10Y", "YIELD_10Y", "LEVEL"),
             ("YC_Y30", "YIELD_30Y", "LEVEL"),
         ]:
-            if col_name in sub_panel.quarterly_core.columns:
+            if col_name in sub_panel.quarterly_core.columns and h_yield_list:
                 _record_list(
                     fit_random_walk_yield_forecast(
                         sub_panel.quarterly_core[col_name],
@@ -223,24 +375,25 @@ def run_country_backtest_and_stack(
                         indicator_code=ind_code,
                         target_transform=tfm,
                         origin_date=o_dt,
-                        horizons=h_list,
+                        horizons=h_yield_list,
                         is_backtest=True,
                     ),
                     o_dt,
+                    sub_panel.quarterly_core,
                 )
 
-        # 2. GLP Empirical-Bayes BVAR with COVID SV & Global Spillovers
+        # 2. GLP Empirical-Bayes BVAR with COVID SV, Ragged-Edge Conditioning & US Spillover Conditioning
         bvar_fcsts, _ = fit_glp_bvar_forecast(
             sub_panel.quarterly_core,
             country_iso=panel.country_iso,
             origin_date=o_dt,
             horizons=h_list,
             us_exog_history=us_sub,
-            us_exog_future=None,
-            n_draws=120,
+            us_exog_future=us_fut_sub,
+            n_draws=100,
             is_backtest=True,
         )
-        _record_list(bvar_fcsts, o_dt)
+        _record_list(bvar_fcsts, o_dt, sub_panel.quarterly_core)
 
         # 3. State-Dependent Nonlinear Local Projections
         lp_fcsts = fit_nonlinear_lp_forecast(
@@ -251,65 +404,64 @@ def run_country_backtest_and_stack(
             us_exog_history=us_sub,
             is_backtest=True,
         )
-        _record_list(lp_fcsts, o_dt)
+        _record_list(lp_fcsts, o_dt, sub_panel.quarterly_core)
 
-        # 4. Bottom-Up GDP Expenditure Bridge (short horizons 1..2Q)
-        bu_fcsts = fit_bottom_up_gdp_forecast(
-            sub_panel,
-            origin_date=o_dt,
-            horizons=[1, 2],
-            is_backtest=True,
-        )
-        _record_list(bu_fcsts, o_dt)
+        # 4. Bottom-Up GDP Expenditure Bridge (Nowcast h=0..2Q)
+        if h_nowcast_list:
+            bu_fcsts = fit_bottom_up_gdp_forecast(
+                sub_panel,
+                origin_date=o_dt,
+                horizons=h_nowcast_list,
+                is_backtest=True,
+            )
+            _record_list(bu_fcsts, o_dt, sub_panel.quarterly_core)
 
-        # 5. DRA Macro-DNS Yield Curve Model
-        dns_fcsts = fit_dra_macro_dns_forecast(
-            sub_panel,
-            origin_date=o_dt,
-            horizons=h_list,
-            n_draws=120,
-            is_backtest=True,
-        )
-        _record_list(dns_fcsts, o_dt)
+        # 5. DRA Fixed-Tau Macro-DNS Yield Curve Model
+        if h_yield_list:
+            dns_fcsts = fit_dra_macro_dns_forecast(
+                sub_panel,
+                origin_date=o_dt,
+                horizons=h_yield_list,
+                n_draws=100,
+                is_backtest=True,
+            )
+            _record_list(dns_fcsts, o_dt, sub_panel.quarterly_core)
 
-        # 6. DynamicFactorMQ Nowcaster (sampled every 2nd origin for speed while preserving >=6 OOS origins)
-        if include_dfm_backtest and (eval_origins.index(o_dt) % 2 == 0):
+        # 6. DynamicFactorMQ Nowcaster (run on EVERY origin so sample size matches other models!)
+        if include_dfm_backtest and h_nowcast_list:
             dfm_fcsts = fit_dfm_nowcast(
                 sub_panel,
                 origin_date=o_dt,
-                horizons=[1, 2],
+                horizons=h_nowcast_list,
                 is_backtest=True,
                 compute_news=False,
             )
-            _record_list(dfm_fcsts, o_dt)
+            _record_list(dfm_fcsts, o_dt, sub_panel.quarterly_core)
 
-    # Aggregate backtest metrics per (canonical_id, model_id, horizon_steps)
+    # Aggregate individual-model backtest metrics per (canonical_id, model_id, horizon_steps)
     metrics_rows: list[BacktestMetricRow] = []
     rmse_lookup: dict[tuple[str, str, int], float] = {}
-    abs_err_lookup: dict[tuple[str, str, int], np.ndarray] = {}
 
-    # Compute benchmark RMSE first for ratio denominator
     bench_rmse: dict[tuple[str, int], float] = {}
     for (cid, mid, h), recs in bt_records.items():
         if mid in {"AR_BENCHMARK", "RW_YIELD"} and len(recs) >= 3:
-            errs = np.array([p - a for _, p, a, _, _, _ in recs], dtype=float)
+            errs = np.array([p - a for _, _, p, a, _, _, _ in recs], dtype=float)
             bench_rmse[(cid, h)] = float(np.sqrt(np.mean(errs**2)))
 
     for (cid, mid, h), recs in sorted(bt_records.items()):
         if len(recs) < 3:
             continue
-        preds = np.array([p for _, p, _, _, _, _ in recs], dtype=float)
-        actuals = np.array([a for _, _, a, _, _, _ in recs], dtype=float)
-        origs = np.array([o for _, _, _, o, _, _ in recs], dtype=float)
-        ses = np.array([s for _, _, _, _, s, _ in recs], dtype=float)
-        family = recs[0][5]
+        preds = np.array([p for _, _, p, _, _, _, _ in recs], dtype=float)
+        actuals = np.array([a for _, _, _, a, _, _, _ in recs], dtype=float)
+        origs = np.array([o for _, _, _, _, o, _, _ in recs], dtype=float)
+        ses = np.array([s for _, _, _, _, _, s, _ in recs], dtype=float)
+        family = recs[0][6]
 
         errs = preds - actuals
         rmse = float(np.sqrt(np.mean(errs**2)))
         mae = float(np.mean(np.abs(errs)))
         crps = float(np.mean([_gaussian_crps(a, p, s) for a, p, s in zip(actuals, preds, ses)]))
 
-        # Directional hit rate: did predicted sign of change match actual sign of change?
         pred_dir = np.sign(preds - origs)
         act_dir = np.sign(actuals - origs)
         nz = act_dir != 0
@@ -319,7 +471,6 @@ def run_country_backtest_and_stack(
         ratio = round(rmse / b_r, 3) if (b_r is not None and b_r > 1e-6) else None
 
         rmse_lookup[(cid, mid, h)] = rmse
-        abs_err_lookup[(cid, mid, h)] = np.abs(errs)
         metrics_rows.append(
             BacktestMetricRow(
                 country_iso=panel.country_iso,
@@ -336,9 +487,8 @@ def run_country_backtest_and_stack(
             )
         )
 
-    # Map nearest backtest horizon ratio onto live_forecasts
     def _nearest_eval_h(h: int) -> int:
-        return min(eval_horizons, key=lambda eh: abs(eh - max(h, 1)))
+        return min(eval_horizons, key=lambda eh: abs(eh - h))
 
     ratio_map = {
         (m.canonical_id, m.model_id, m.horizon_steps): m.rmse_ratio_vs_benchmark
@@ -350,14 +500,15 @@ def run_country_backtest_and_stack(
         if r_val is not None:
             f.backtest_rmse_ratio_vs_ar = r_val
 
-    # Build Conformalized Convex Stacked Ensemble (`ENSEMBLE_STACKED`) per (canonical_id, target_date)
+    # Group ALL live models (including AR_BENCHMARK / RW_YIELD so stack can incorporate benchmark discipline!)
     by_cid_target: dict[tuple[str, date], list[ForecastOutput]] = {}
     for f in live_forecasts:
-        if f.model_id not in {"AR_BENCHMARK", "RW_YIELD", "ENSEMBLE_STACKED"}:
+        if f.model_id != "ENSEMBLE_STACKED":
             by_cid_target.setdefault((f.canonical_id, f.target_date), []).append(f)
 
     ensemble_outputs: list[ForecastOutput] = []
     saved_weights: dict[tuple[str, str, int], float] = {}
+    nested_oos_cache: dict[tuple[str, int, tuple[str, ...]], tuple[np.ndarray, float | None]] = {}
     ens_metrics_added: set[tuple[str, int]] = set()
 
     for (cid, tgt_dt), candidates in sorted(by_cid_target.items()):
@@ -366,51 +517,51 @@ def run_country_backtest_and_stack(
         ref = candidates[0]
         h = ref.horizon_steps
         nh = _nearest_eval_h(h)
-        model_ids = [c.model_id for c in candidates]
-
-        # Align backtest errors across candidate models on overlapping target dates,
-        # excluding any numerically diverged candidate (RMSE > 5x benchmark) from the stacked ensemble
         b_ref = bench_rmse.get((cid, nh))
-        err_series: dict[str, dict[date, float]] = {}
+
+        # Exclude any severely diverged candidate (>4x benchmark RMSE) from stacking
         healthy_candidates: list[ForecastOutput] = []
+        # Map mid -> {target_dt: (origin_dt, pred, actual, origin_val)}
+        rec_by_model: dict[str, dict[date, tuple[date, float, float, float]]] = {}
         for cand in candidates:
             mid = cand.model_id
             m_rmse = rmse_lookup.get((cid, mid, nh))
-            if b_ref is not None and m_rmse is not None and m_rmse > max(5.0 * b_ref, 8.0):
+            if b_ref is not None and m_rmse is not None and m_rmse > max(4.0 * b_ref, 8.0):
                 continue
             healthy_candidates.append(cand)
             recs = bt_records.get((cid, mid, nh), [])
             if recs:
-                err_series[mid] = {t_d: p - a for t_d, p, a, _, _, _ in recs}
+                rec_by_model[mid] = {t_d: (o_d, p, a, ov) for o_d, t_d, p, a, ov, _, _ in recs}
 
         if healthy_candidates:
             candidates = healthy_candidates
-            model_ids = [c.model_id for c in candidates]
+        model_ids = [c.model_id for c in candidates]
+        models_with_bt = [m for m in model_ids if m in rec_by_model]
 
-        common_dates: set[date] = set()
-        models_with_bt = [m for m in model_ids if m in err_series]
+        common_dates: list[date] = []
         if models_with_bt:
-            common_dates = set.intersection(*(set(err_series[m].keys()) for m in models_with_bt))
+            common_dates = sorted(set.intersection(*(set(rec_by_model[m].keys()) for m in models_with_bt)))
 
+        # 1. Fit LIVE stacking weights on ALL completed past backtest targets
         weights_map: dict[str, float] = {}
         if len(models_with_bt) >= 2 and len(common_dates) >= 4:
-            ordered_dts = sorted(common_dates)
-            E = np.column_stack(
-                [[err_series[m][d] for d in ordered_dts] for m in models_with_bt]
+            E_full = np.column_stack(
+                [
+                    [rec_by_model[m][d][1] - rec_by_model[m][d][2] for d in common_dates]
+                    for m in models_with_bt
+                ]
             )
-            w_opt = _solve_convex_stacking_weights(E)
-            for m, wv in zip(models_with_bt, w_opt):
+            w_live = _solve_convex_stacking_weights(E_full)
+            for m, wv in zip(models_with_bt, w_live):
                 weights_map[m] = float(wv)
-            # Small floor weight for any candidate lacking overlapping backtest points
             missing_m = [m for m in model_ids if m not in weights_map]
             if missing_m:
-                share = 0.15 / len(missing_m)
+                share = 0.10 / len(missing_m)
                 for m in weights_map:
-                    weights_map[m] *= 0.85
+                    weights_map[m] *= 0.90
                 for m in missing_m:
                     weights_map[m] = share
         else:
-            # Inverse-RMSE weighting fallback (or equal weights when no backtest exists)
             inv_scores = []
             for m in model_ids:
                 r = rmse_lookup.get((cid, m, nh))
@@ -419,10 +570,11 @@ def run_country_backtest_and_stack(
             for m, sc in zip(model_ids, inv_scores):
                 weights_map[m] = sc / tot
 
-        for m, wv in weights_map.items():
-            saved_weights[(cid, m, nh)] = round(wv, 3)
+        # Record weights cleanly per exact evaluated horizon `nh` (only on matching exact h == nh to avoid overwrite!)
+        if h == nh:
+            for m, wv in weights_map.items():
+                saved_weights[(cid, m, nh)] = round(wv, 3)
 
-        # Combine point forecast & conformalize prediction intervals using OOS backtest errors
         pt_ens = sum(weights_map[c.model_id] * c.point_forecast for c in candidates)
         se_blend = float(
             np.sqrt(
@@ -434,65 +586,97 @@ def run_country_backtest_and_stack(
             )
         )
 
-        # Conformal calibration: compute OOS absolute error of the stacked ensemble on overlapping dates
-        ens_oos_ratio: float | None = None
-        if len(models_with_bt) >= 2 and len(common_dates) >= 4:
-            ordered_dts = sorted(common_dates)
-            w_vec = np.array([weights_map[m] for m in models_with_bt], dtype=float)
-            w_vec /= max(w_vec.sum(), 1e-9)
-            E = np.column_stack(
-                [[err_series[m][d] for d in ordered_dts] for m in models_with_bt]
-            )
-            ens_errs = E @ w_vec
-            ens_rmse = float(np.sqrt(np.mean(ens_errs**2)))
-            ens_mae = float(np.mean(np.abs(ens_errs)))
-            b_r = bench_rmse.get((cid, nh))
-            if b_r and b_r > 1e-6:
-                ens_oos_ratio = round(ens_rmse / b_r, 3)
+        # 2. TRUE NESTED OUT-OF-SAMPLE EVALUATION keyed by (cid, nh, model_set) with strict pub-lag cutoff!
+        cache_key = (cid, nh, tuple(models_with_bt))
+        if cache_key not in nested_oos_cache:
+            nested_resids: list[float] = []  # signed actual - pred
+            nested_preds: list[float] = []
+            nested_acts: list[float] = []
+            nested_origs: list[float] = []
+            eval_dts_nested: list[date] = []
 
-            # Record ENSEMBLE_STACKED itself into the OOS Backtest Accuracy Leaderboard
-            if (cid, nh) not in ens_metrics_added:
-                ens_metrics_added.add((cid, nh))
-                # Recover actuals & origins for directional hit rate on overlapping dates
+            if len(models_with_bt) >= 2 and len(common_dates) >= 6:
                 ref_m = models_with_bt[0]
-                rec_map = {t_d: (a, o) for t_d, _, a, o, _, _ in bt_records[(cid, ref_m, nh)]}
-                act_vec = np.array([rec_map[d][0] for d in ordered_dts], dtype=float)
-                orig_vec = np.array([rec_map[d][1] for d in ordered_dts], dtype=float)
-                pred_vec = act_vec + ens_errs
-                p_dir = np.sign(pred_vec - orig_vec)
-                a_dir = np.sign(act_vec - orig_vec)
-                nz_e = a_dir != 0
-                ens_hit = float(np.mean(p_dir[nz_e] == a_dir[nz_e]) * 100.0) if nz_e.any() else None
-                ens_crps = float(
-                    np.mean(
-                        [_gaussian_crps(a, p, max(se_blend, 0.1)) for a, p in zip(act_vec, pred_vec)]
+                for d_eval in common_dates:
+                    o_eval = rec_by_model[ref_m][d_eval][0]
+                    # Strictly past training targets known at origin o_eval under publication lags,
+                    # AND strictly before d_eval so h=0 never trains on its own evaluation target!
+                    obs_cutoff = _obs_cutoff_for_indicator(cid, o_eval)
+                    past_dts = [d for d in common_dates if d <= obs_cutoff and d < d_eval]
+                    if len(past_dts) < 4:
+                        continue
+                    E_past = np.column_stack(
+                        [
+                            [rec_by_model[m][d][1] - rec_by_model[m][d][2] for d in past_dts]
+                            for m in models_with_bt
+                        ]
                     )
-                )
-                metrics_rows.append(
-                    BacktestMetricRow(
-                        country_iso=panel.country_iso,
-                        canonical_id=cid,
-                        model_family="ENSEMBLE",
-                        model_id="ENSEMBLE_STACKED",
-                        horizon_steps=nh,
-                        n_eval_origins=len(ordered_dts),
-                        rmse=round(ens_rmse, 4),
-                        mae=round(ens_mae, 4),
-                        crps=round(ens_crps, 4),
-                        rmse_ratio_vs_benchmark=ens_oos_ratio,
-                        directional_hit_rate=round(ens_hit, 1) if ens_hit is not None else None,
-                        ensemble_weight=1.0,
+                    w_k = _solve_convex_stacking_weights(E_past)
+                    pred_k = float(
+                        sum(w_k[j] * rec_by_model[m][d_eval][1] for j, m in enumerate(models_with_bt))
                     )
-                )
+                    act_k = float(rec_by_model[ref_m][d_eval][2])
+                    orig_k = float(rec_by_model[ref_m][d_eval][3])
+                    eval_dts_nested.append(d_eval)
+                    nested_preds.append(pred_k)
+                    nested_acts.append(act_k)
+                    nested_origs.append(orig_k)
+                    nested_resids.append(act_k - pred_k)
 
-            # Conformal 80% / 50% empirical half-widths blended with parametric spread
-            conf_80 = float(np.quantile(np.abs(ens_errs), 0.80))
-            conf_50 = float(np.quantile(np.abs(ens_errs), 0.50))
-            half_80 = 0.55 * conf_80 + 0.45 * (1.2816 * se_blend)
-            half_50 = 0.55 * conf_50 + 0.45 * (0.6745 * se_blend)
-        else:
-            half_80 = 1.2816 * se_blend
-            half_50 = 0.6745 * se_blend
+            res_arr = np.array(nested_resids, dtype=float)
+            ens_oos_ratio: float | None = None
+            if len(res_arr) >= 4:
+                ens_rmse = float(np.sqrt(np.mean(res_arr**2)))
+                ens_mae = float(np.mean(np.abs(res_arr)))
+                # Compare against benchmark RMSE over the EXACT SAME nested OOS evaluation dates!
+                bench_mid = "RW_YIELD" if any(m == "RW_YIELD" for m in models_with_bt) else "AR_BENCHMARK"
+                if bench_mid in rec_by_model and len(eval_dts_nested) >= 4:
+                    b_errs = np.array(
+                        [rec_by_model[bench_mid][d][1] - rec_by_model[bench_mid][d][2] for d in eval_dts_nested],
+                        dtype=float,
+                    )
+                    b_r_nested = float(np.sqrt(np.mean(b_errs**2)))
+                else:
+                    b_r_nested = b_ref
+                if b_r_nested and b_r_nested > 1e-6:
+                    ens_oos_ratio = round(ens_rmse / b_r_nested, 3)
+
+                if h == nh and (cid, nh) not in ens_metrics_added:
+                    ens_metrics_added.add((cid, nh))
+                    p_arr = np.array(nested_preds, dtype=float)
+                    a_arr = np.array(nested_acts, dtype=float)
+                    o_arr = np.array(nested_origs, dtype=float)
+                    p_dir = np.sign(p_arr - o_arr)
+                    a_dir = np.sign(a_arr - o_arr)
+                    nz_e = a_dir != 0
+                    ens_hit = float(np.mean(p_dir[nz_e] == a_dir[nz_e]) * 100.0) if nz_e.any() else None
+                    oos_sd = max(float(np.std(res_arr, ddof=1)), 0.10)
+                    ens_crps = float(
+                        np.mean([_gaussian_crps(a, p, oos_sd) for a, p in zip(a_arr, p_arr)])
+                    )
+                    metrics_rows.append(
+                        BacktestMetricRow(
+                            country_iso=panel.country_iso,
+                            canonical_id=cid,
+                            model_family="ENSEMBLE",
+                            model_id="ENSEMBLE_STACKED",
+                            horizon_steps=nh,
+                            n_eval_origins=len(res_arr),
+                            rmse=round(ens_rmse, 4),
+                            mae=round(ens_mae, 4),
+                            crps=round(ens_crps, 4),
+                            rmse_ratio_vs_benchmark=ens_oos_ratio,
+                            directional_hit_rate=round(ens_hit, 1) if ens_hit is not None else None,
+                            ensemble_weight=1.0,
+                        )
+                    )
+            nested_oos_cache[cache_key] = (res_arr, ens_oos_ratio)
+
+        oos_res_arr, ens_oos_ratio = nested_oos_cache[cache_key]
+        h_scale = math.sqrt(h / nh) if (h > nh and nh > 0) else 1.0
+        q10, q25, q50, q75, q90, is_conformal = _split_conformal_quantiles(
+            pt_ens, oos_res_arr, se_blend, horizon_scale=h_scale
+        )
 
         ensemble_outputs.append(
             ForecastOutput(
@@ -501,7 +685,7 @@ def run_country_backtest_and_stack(
                 indicator_code=ref.indicator_code,
                 model_family="ENSEMBLE",
                 model_id="ENSEMBLE_STACKED",
-                model_version="1.0",
+                model_version="2.0",
                 origin_date=ref.origin_date,
                 target_date=tgt_dt,
                 target_period_label=ref.target_period_label,
@@ -510,22 +694,23 @@ def run_country_backtest_and_stack(
                 horizon_bucket=horizon_bucket_for_quarter(h),
                 target_transform=ref.target_transform,
                 point_forecast=round(pt_ens, 4),
-                q10=round(pt_ens - half_80, 4),
-                q25=round(pt_ens - half_50, 4),
-                q50=round(pt_ens, 4),
-                q75=round(pt_ens + half_50, 4),
-                q90=round(pt_ens + half_80, 4),
-                std_error=round(max(se_blend, 0.05), 4),
+                q10=q10,
+                q25=q25,
+                q50=q50,
+                q75=q75,
+                q90=q90,
+                std_error=round(max(float(np.std(oos_res_arr, ddof=1)) if len(oos_res_arr) >= 5 else se_blend, 0.05), 4),
                 is_backtest=False,
                 backtest_rmse_ratio_vs_ar=ens_oos_ratio,
                 drivers={
                     "stacking_weights": {m: round(w, 3) for m, w in sorted(weights_map.items())},
-                    "conformalized_bands": True,
+                    "conformalized_bands": is_conformal,
+                    "nested_oos_n": int(len(oos_res_arr)),
                 },
             )
         )
 
-    # Attach learned ensemble weights onto backtest metric leaderboard rows
+    # Attach exact-horizon learned ensemble weights onto backtest metric leaderboard rows
     for m_row in metrics_rows:
         w = saved_weights.get((m_row.canonical_id, m_row.model_id, m_row.horizon_steps))
         if w is not None:

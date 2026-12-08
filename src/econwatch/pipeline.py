@@ -15,7 +15,7 @@ from econwatch.config import CompiledRegistryRow, Settings, get_settings
 from econwatch.connectors import get_connector
 from econwatch.connectors.base import RawObservation, write_bronze_snapshot
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
-from econwatch.quality.adjustments import apply_stl_seasonal_adjustment
+from econwatch.quality.adjustments import compute_stl_adjusted_map
 from econwatch.quality.checks import (
     EvaluatedObservation,
     QualityFlagRecord,
@@ -45,16 +45,16 @@ class ProviderRunSummary:
 def _load_stored_latest_history(
     conn: duckdb.DuckDBPyConnection,
     series_uids: list[str],
-) -> dict[str, dict[date, float]]:
+) -> tuple[dict[str, dict[date, float]], dict[str, dict[date, float]]]:
     if not series_uids:
-        return {}
+        return {}, {}
     uid_df = pl.DataFrame({"series_uid": series_uids})
     cur = conn.cursor()
     cur.register("_tmp_uids", uid_df)
     try:
         rows = cur.execute(
             """
-            SELECT o.series_uid, o.obs_date, o.value_canonical
+            SELECT o.series_uid, o.obs_date, o.value_canonical, o.value_raw
             FROM observations o
             JOIN _tmp_uids u ON o.series_uid = u.series_uid
             WHERE o.is_latest_vintage = TRUE
@@ -66,10 +66,12 @@ def _load_stored_latest_history(
         cur.unregister("_tmp_uids")
         cur.close()
 
-    out: dict[str, dict[date, float]] = {}
-    for uid, obs_dt, val in rows:
-        out.setdefault(uid, {})[obs_dt] = float(val)
-    return out
+    can_out: dict[str, dict[date, float]] = {}
+    raw_out: dict[str, dict[date, float]] = {}
+    for uid, obs_dt, val_c, val_r in rows:
+        can_out.setdefault(uid, {})[obs_dt] = float(val_c)
+        raw_out.setdefault(uid, {})[obs_dt] = float(val_r)
+    return can_out, raw_out
 
 
 def ingest_raw_observations(
@@ -88,7 +90,7 @@ def ingest_raw_observations(
         if obs.series_uid in row_map:
             by_uid.setdefault(obs.series_uid, []).append(obs)
 
-    stored_histories = _load_stored_latest_history(conn, list(by_uid.keys()))
+    stored_histories, stored_raw_histories = _load_stored_latest_history(conn, list(by_uid.keys()))
 
     all_eval: list[EvaluatedObservation] = []
     all_flags: list[QualityFlagRecord] = []
@@ -96,19 +98,60 @@ def ingest_raw_observations(
     for uid, inc_list in by_uid.items():
         row = row_map[uid]
         stored = stored_histories.get(uid, {})
-        processed_inc = (
-            apply_stl_seasonal_adjustment(inc_list, frequency=row.frequency)
-            if row.needs_pipeline_sa
-            else inc_list
-        )
-        evaluated, flags = evaluate_series_hygiene(
-            row,
-            processed_inc,
-            stored,
-            run_id=run_id,
-            ingestion_date=ing_dt,
-            allow_rebase=allow_rebase,
-        )
+        if row.needs_pipeline_sa:
+            # Combine full stored raw NSA history + incoming NSA batch on a complete calendar grid,
+            # keeping unadjusted NSA in value_raw while writing STL-adjusted values to value_canonical.
+            # On incremental runs (when stored history already exists), only emit newly added or raw-revised
+            # dates so two-sided STL never silently creates full-history synthetic vintages every run!
+            prev_raw_map = stored_raw_histories.get(uid, {})
+            combined_raw = dict(prev_raw_map)
+            for o in sorted(inc_list, key=lambda x: (x.obs_date, x.vintage_date or date(1900, 1, 1))):
+                combined_raw[o.obs_date] = float(o.value_raw)
+            sa_map = compute_stl_adjusted_map(combined_raw, frequency=row.frequency)
+            inc_to_emit = [
+                o
+                for o in inc_list
+                if (
+                    o.obs_date not in prev_raw_map
+                    or abs(prev_raw_map[o.obs_date] - float(o.value_raw)) > 1e-8
+                )
+            ]
+            sa_inc = [
+                RawObservation(
+                    series_uid=o.series_uid,
+                    canonical_id=o.canonical_id,
+                    obs_date=o.obs_date,
+                    period_label=o.period_label,
+                    value_raw=round(sa_map.get(o.obs_date, o.value_raw), 6),
+                    vintage_date=o.vintage_date,
+                    official_release_date=o.official_release_date,
+                    is_provisional=o.is_provisional,
+                )
+                for o in inc_to_emit
+            ]
+            raw_lookup = {(o.obs_date, o.vintage_date): float(o.value_raw) for o in inc_to_emit}
+            evaluated, flags = evaluate_series_hygiene(
+                row,
+                sa_inc,
+                stored,
+                run_id=run_id,
+                ingestion_date=ing_dt,
+                allow_rebase=allow_rebase,
+            )
+            # Restore original NSA value_raw while preserving STL-adjusted value_canonical
+            for ev in evaluated:
+                orig_nsa = raw_lookup.get((ev.raw.obs_date, ev.raw.vintage_date))
+                if orig_nsa is not None:
+                    ev.raw.value_raw = orig_nsa
+        else:
+            evaluated, flags = evaluate_series_hygiene(
+                row,
+                inc_list,
+                stored,
+                run_id=run_id,
+                ingestion_date=ing_dt,
+                allow_rebase=allow_rebase,
+            )
         all_eval.extend(evaluated)
         all_flags.extend(flags)
 

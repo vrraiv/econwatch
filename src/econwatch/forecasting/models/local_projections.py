@@ -156,6 +156,8 @@ def fit_nonlinear_lp_forecast(
         base_val = float(y_ser.loc[x_origin_ts])
 
         for h in horizons:
+            if h == 0 and tcol in {"POLICY_RATE", "YIELD_10Y"}:
+                continue
             target_dt = add_quarters(origin_date, h)
             step_h = round((target_dt - x_origin_dt).days / 91.25)
             if step_h <= 0:
@@ -172,26 +174,50 @@ def fit_nonlinear_lp_forecast(
             X_train = aligned[keep_cols].to_numpy(dtype=float)
             x_now = x_origin_row[keep_cols].to_numpy(dtype=float)
 
-            # Lenza-Primiceri inverse-variance COVID weights on target/origin pandemic quarters
+            # Lenza-Primiceri inverse-variance COVID weights on BOTH origin t AND target t+step_h!
             w_origin = covid_scale_vector(aligned.index, covid_scale=4.5)
-            sample_weights = 1.0 / (w_origin**2)
+            target_idx = pd.DatetimeIndex(
+                [pd.Timestamp(add_quarters(ts.date(), step_h)) for ts in aligned.index]
+            )
+            w_target = covid_scale_vector(target_idx, covid_scale=4.5)
+            w_joint = np.maximum(w_origin, w_target)
+            sample_weights = 1.0 / (w_joint**2)
 
             scaler = StandardScaler()
             X_tr_s = scaler.fit_transform(X_train)
             x_now_s = scaler.transform(x_now)
 
-            n_splits = min(5, max(2, len(y_train) // 10))
-            tscv = TimeSeriesSplit(n_splits=n_splits)
+            # Enforce strict h-step embargo gap in TimeSeriesSplit so overlapping h-step targets never leak across folds!
+            n_splits = min(5, max(2, (len(y_train) - step_h * 2) // 10))
+            max_safe_gap = max(0, min(step_h, (len(y_train) // (n_splits + 2)) - 1))
+            tscv = TimeSeriesSplit(n_splits=n_splits, gap=max_safe_gap)
             model = RidgeCV(alphas=alphas, cv=tscv)
             model.fit(X_tr_s, y_train, sample_weight=sample_weights)
 
             pred_delta = float(model.predict(x_now_s)[0])
             pt = base_val + pred_delta
 
-            # Residual quantiles (weighted / non-COVID clean residuals)
-            resids = y_train - model.predict(X_tr_s)
-            clean_mask = w_origin <= 1.01
-            clean_resids = resids[clean_mask] if clean_mask.sum() >= 12 else resids
+            # Out-of-fold CV residuals for realistic uncertainty bands (not in-sample!)
+            oof_resids: list[float] = []
+            best_alpha = float(model.alpha_)
+            from sklearn.linear_model import Ridge
+
+            for tr_i, val_i in tscv.split(X_tr_s):
+                if len(tr_i) < 12 or len(val_i) == 0:
+                    continue
+                fold_mod = Ridge(alpha=best_alpha)
+                fold_mod.fit(X_tr_s[tr_i], y_train[tr_i], sample_weight=sample_weights[tr_i])
+                fold_err = y_train[val_i] - fold_mod.predict(X_tr_s[val_i])
+                for vi, ev in zip(val_i, fold_err):
+                    if w_joint[vi] <= 1.01:
+                        oof_resids.append(float(ev))
+
+            if len(oof_resids) >= 8:
+                clean_resids = np.array(oof_resids, dtype=float)
+            else:
+                resids = y_train - model.predict(X_tr_s)
+                clean_mask = w_joint <= 1.01
+                clean_resids = resids[clean_mask] if clean_mask.sum() >= 12 else resids
             q10_r, q25_r, q50_r, q75_r, q90_r = np.percentile(clean_resids, [10, 25, 50, 75, 90])
             se = float(np.std(clean_resids, ddof=1)) if len(clean_resids) > 2 else 0.5
 

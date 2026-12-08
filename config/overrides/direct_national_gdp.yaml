@@ -1,0 +1,121 @@
+# Direct Official National & IMF SDMX Real GDP Overrides (Live 2026-Q3)
+# Supersedes lagging DBnomics OECD/IMF mirrors with official primary national statistical agencies.
+series:
+  # Australia — Official Australian Bureau of Statistics (ABS ANA_AGG, Chain Volume SA, AUD Mn -> Bn)
+  - country_iso: AUS
+    indicator_code: GDP_REAL
+    provider: ABS_DIRECT
+    provider_dataset: "ABS,ANA_AGG"
+    series_id: "M1.GPM.20.AUS.Q"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: AUD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      note: "ABS Australian National Accounts: GDP Chain Volume Measures, Seasonally Adjusted"
+
+  # Canada — Official Statistics Canada Web Data Service (Table 36-10-0104-01, Chained 2017 CAD Mn -> Bn SAAR)
+  - country_iso: CAN
+    indicator_code: GDP_REAL
+    provider: STATCAN_WDS
+    provider_dataset: "36-10-0104-01"
+    series_id: "v62305752"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: LCU_BN
+    currency: CAD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      note: "StatCan Table 36-10-0104-01: Gross domestic product at market prices, chained (2017) dollars SAAR"
+
+  # Hong Kong — Official Census & Statistics Department (Table 310-31001, Chained Volume HKD Mn -> Bn)
+  - country_iso: HKG
+    indicator_code: GDP_REAL
+    provider: HK_CENSTATD
+    provider_dataset: "310-31001"
+    series_id: "310-31001:CON_Q"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: LCU_BN
+    currency: HKD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      sv: CON
+      sv_desc_contains: million
+      hk_freq: Q
+      note: "HK C&SD Table 310-31001: Real GDP in chained dollars (HKD Mn)"
+
+  # Malaysia — Official Department of Statistics Malaysia OpenDOSM (Real Quarterly GDP MYR Mn -> Bn)
+  - country_iso: MYS
+    indicator_code: GDP_REAL
+    provider: OPENDOSM
+    provider_dataset: "gdp_qtr_real"
+    series_id: "gdp_qtr_real:abs"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: LCU_BN
+    currency: MYR
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      series_filter: abs
+      note: "OpenDOSM Official Quarterly Real GDP (constant 2015 prices, MYR Mn)"
+
+  # Singapore — Official SingStat TableBuilder (M014812: Chained 2015 SGD Mn -> Bn, SA Quarterly)
+  - country_iso: SGP
+    indicator_code: GDP_REAL
+    provider: SINGSTAT
+    provider_dataset: "M014812"
+    series_id: "M014812:GDP_SA"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: SGD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      row_text: "Gross Domestic Product"
+      note: "SingStat M014812: Expenditure on GDP in Chained (2015) Dollars, Quarterly SA"
+
+  # Thailand — Official IMF Statistics Department SDMX 3.0 QNEA (Real GDP SA, THB Mn -> Bn)
+  - country_iso: THA
+    indicator_code: GDP_REAL
+    provider: IMF_SDMX
+    provider_dataset: "IMF.STA,QNEA"
+    series_id: "THA.B1GQ.Q.SA.XDC.Q"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: THB
+    scale_multiplier: 0.000000001
+    transform: YOY_PCT
+    metadata:
+      note: "IMF STA QNEA Direct: Thailand Quarterly Real GDP SA (THB)"
+
+  # Philippines — Official IMF Statistics Department SDMX 3.0 QNEA (Real GDP SA, PHP Mn -> Bn)
+  - country_iso: PHL
+    indicator_code: GDP_REAL
+    provider: IMF_SDMX
+    provider_dataset: "IMF.STA,QNEA"
+    series_id: "PHL.B1GQ.Q.SA.XDC.Q"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: PHP
+    scale_multiplier: 0.000000001
+    transform: YOY_PCT
+    metadata:
+      note: "IMF STA QNEA Direct: Philippines Quarterly Real GDP SA (PHP)"

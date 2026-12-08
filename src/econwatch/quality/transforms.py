@@ -240,15 +240,18 @@ def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
         if len(rev_rows) >= 2:
             revision_delta = round(float(rev_rows[-1][0]) - float(rev_rows[0][0]), 4)
 
-        # Join against pre-release EconWatch forecast if available (origin_date < rel_dt)
+        # Join against pre-release EconWatch forecast matching target transform (origin_date < rel_dt)
         fcst_rows = conn.execute(
             """
-            SELECT point_forecast, std_error
+            SELECT point_forecast, std_error, target_transform
             FROM forecasts
             WHERE canonical_id = ?
               AND target_date = ?
               AND origin_date < ?
-            ORDER BY origin_date DESC
+              AND model_id IN ('ENSEMBLE_STACKED', 'BVAR_GLP_SV_GLOBAL')
+            ORDER BY
+                CASE WHEN model_id = 'ENSEMBLE_STACKED' THEN 0 ELSE 1 END ASC,
+                origin_date DESC
             LIMIT 1
             """,
             [canonical_id, latest_obs_dt, rel_dt],
@@ -259,8 +262,14 @@ def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
         if fcst_row is not None:
             model_exp = float(fcst_row[0])
             se = float(fcst_row[1]) if fcst_row[1] and fcst_row[1] > 1e-9 else None
-            if se is not None:
-                surprise_z = round((summary.latest_display_value - model_exp) / se, 2)
+            fcst_tfm = str(fcst_row[2] or "")
+            comparable_actual = (
+                summary.yoy_value
+                if fcst_tfm == "YOY_PCT"
+                else (summary.latest_level if fcst_tfm == "LEVEL" else summary.latest_display_value)
+            )
+            if se is not None and comparable_actual is not None:
+                surprise_z = round((comparable_actual - model_exp) / se, 2)
 
         next_period_end = latest_obs_dt + timedelta(days=_STEP_DAYS.get(freq, 30))
         next_expected_rel = next_period_end + timedelta(days=int(lag_days))

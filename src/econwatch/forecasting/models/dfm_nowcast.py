@@ -1,4 +1,4 @@
-"""Mixed-Frequency State-Space Dynamic Factor Nowcaster (DynamicFactorMQ + Banbura-Modugno News)."""
+"""Mixed-Frequency State-Space Dynamic Factor Nowcaster (DynamicFactorMQ + Fixed-Parameter News)."""
 
 from __future__ import annotations
 
@@ -22,27 +22,27 @@ def _prepare_dfm_inputs(
     *,
     max_month_ts: pd.Timestamp | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, str]]:
-    """Build standardized monthly + quarterly endog DataFrames for DynamicFactorMQ."""
+    """Build monthly + quarterly QoQ log-growth endog DataFrames matching Mariano-Murasawa tent weights."""
     m_df = panel.monthly_indicators.copy().sort_index()
     if max_month_ts is not None:
         m_df = m_df[m_df.index <= max_month_ts]
 
-    # Select high-signal monthly indicators covering activity, demand, labor, surveys, prices, and markets
+    # Monthly growth rates & stationary survey/rate signals aligned with quarterly QoQ log-growth
     preferred_m = [
-        "IND_PROD_YOY",
-        "RETAIL_SALES_YOY",
-        "CONSTRUCTION_OUTPUT_YOY",
-        "HOUSING_STARTS_PERMITS_YOY",
-        "EXPORTS_GOODS_YOY",
-        "IMPORTS_GOODS_YOY",
+        "IND_PROD_LOG_MOM",
+        "RETAIL_SALES_LOG_MOM",
+        "CONSTRUCTION_OUTPUT_LOG_MOM",
+        "HOUSING_STARTS_PERMITS_LOG_MOM",
+        "EXPORTS_GOODS_LOG_MOM",
+        "IMPORTS_GOODS_LOG_MOM",
+        "CPI_HEADLINE_YOY",
+        "CPI_CORE_YOY",
         "UNEMPLOYMENT_RATE",
         "OECD_CLI",
         "BUSINESS_CONFIDENCE",
         "CONSUMER_CONFIDENCE",
-        "CPI_HEADLINE_YOY",
-        "CPI_CORE_YOY",
         "YIELD_10Y",
-        "EQUITY_INDEX_YOY",
+        "EQUITY_INDEX_LOG_MOM",
     ]
     sel_m = [
         c
@@ -54,7 +54,7 @@ def _prepare_dfm_inputs(
     if len(sel_m) < 4:
         return pd.DataFrame(), pd.DataFrame(), {}
 
-    # Exclude monthly series that are severely stale (>2 years behind end of panel) so EM doesn't hallucinate
+    # Exclude monthly series lagging >2 years behind the panel edge
     latest_m_all = m_df[sel_m].dropna(how="all").index.max()
     stale_m_cut = latest_m_all - pd.Timedelta(days=365 * 2)
     sel_m = [c for c in sel_m if m_df[c].dropna().index.max() >= stale_m_cut]
@@ -62,7 +62,7 @@ def _prepare_dfm_inputs(
         return pd.DataFrame(), pd.DataFrame(), {}
 
     endog_m = m_df[sel_m].copy()
-    # Mildly winsorize extreme COVID outlier monthly prints (>5 MAD) so EM factor loadings stay crisp
+    # Winsorize extreme pandemic monthly outliers strictly within the truncated in-sample window
     for col in sel_m:
         s = endog_m[col]
         med = float(s.median())
@@ -70,29 +70,48 @@ def _prepare_dfm_inputs(
         if mad > 1e-6:
             endog_m[col] = s.clip(lower=med - 5.5 * mad, upper=med + 5.5 * mad)
 
-    # Convert index to explicit Month PeriodIndex required cleanly by DynamicFactorMQ
     endog_m.index = endog_m.index.to_period("M")
     endog_m = endog_m[~endog_m.index.duplicated(keep="last")].sort_index()
 
-    # Build quarterly target DataFrame (Real GDP YoY) aligned to PeriodIndex('Q')
-    if "GDP_YOY" not in panel.quarterly_core.columns:
+    # Use quarterly log-growth `GDP_QOQ_LOG` (NOT YoY!) so DynamicFactorMQ's Mariano-Murasawa
+    # tent weights (1, 2, 3, 2, 1) are mathematically exact!
+    if "GDP_QOQ_LOG" not in panel.quarterly_core.columns:
         return pd.DataFrame(), pd.DataFrame(), {}
 
-    q_gdp = panel.quarterly_core["GDP_YOY"].dropna().sort_index()
+    q_qoq = panel.quarterly_core["GDP_QOQ_LOG"].dropna().sort_index()
     if max_month_ts is not None:
-        q_gdp = q_gdp[q_gdp.index <= max_month_ts]
-    if len(q_gdp) < 20:
+        q_qoq = q_qoq[q_qoq.index <= max_month_ts]
+    if len(q_qoq) < 20:
         return pd.DataFrame(), pd.DataFrame(), {}
 
-    endog_q = pd.DataFrame({"GDP_YOY": q_gdp})
+    # Mildly winsorize extreme COVID single-quarter QoQ spikes (>6 MAD) in estimation sample
+    q_med = float(q_qoq.median())
+    q_mad = max(float((q_qoq - q_med).abs().median()) * 1.4826, 0.4)
+    q_qoq_clean = q_qoq.clip(lower=q_med - 6.0 * q_mad, upper=q_med + 6.0 * q_mad)
+
+    endog_q = pd.DataFrame({"GDP_QOQ_LOG": q_qoq_clean})
     endog_q.index = endog_q.index.to_period("Q")
     endog_q = endog_q[~endog_q.index.duplicated(keep="last")].sort_index()
 
-    # Track last observed month per monthly series for release news attribution
     latest_m_obs = {
         col: str(endog_m[col].dropna().index[-1]) for col in sel_m if endog_m[col].notna().any()
     }
     return endog_m, endog_q, latest_m_obs
+
+
+def _reconstruct_yoy_from_qoq_log(
+    observed_qoq_log: pd.Series,
+    pred_qoq_log: pd.Series,
+) -> pd.Series:
+    """Reconstruct exact GDP YoY % by compounding 4 quarters of (observed actual + DFM predicted) QoQ log-growth."""
+    combined = observed_qoq_log.combine_first(pred_qoq_log).sort_index()
+    # Prefer actual observed QoQ wherever realized, and DFM smoothed/forecasted QoQ beyond last actual
+    if not observed_qoq_log.empty:
+        last_act = observed_qoq_log.index.max()
+        future_part = pred_qoq_log[pred_qoq_log.index > last_act]
+        combined = pd.concat([observed_qoq_log, future_part]).sort_index()
+    sum_4q = combined.rolling(4).sum()
+    return (np.exp(sum_4q / 100.0) - 1.0) * 100.0
 
 
 def fit_dfm_nowcast(
@@ -103,7 +122,7 @@ def fit_dfm_nowcast(
     is_backtest: bool = False,
     compute_news: bool = True,
 ) -> list[ForecastOutput]:
-    """Run mixed-frequency DynamicFactorMQ Kalman smoother for GDP & CPI nowcasts with news attribution."""
+    """Mixed-frequency DynamicFactorMQ nowcaster using exact QoQ Mariano-Murasawa link & fixed-parameter news."""
     hs = horizons or [0, 1, 2]
     max_origin_ts = pd.Timestamp(origin_date) if is_backtest else None
     endog_m, endog_q, latest_m_obs = _prepare_dfm_inputs(panel, max_month_ts=max_origin_ts)
@@ -118,7 +137,6 @@ def fit_dfm_nowcast(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            # AR(1) factor transition (factor_orders=1) matches NY Fed Nowcast spec and guarantees EM stability
             mod = DynamicFactorMQ(
                 endog_m,
                 endog_quarterly=endog_q,
@@ -128,81 +146,97 @@ def fit_dfm_nowcast(
                 standardize=True,
             )
             res = mod.fit(disp=False, maxiter=25)
-            # Use unstandardized Kalman-smoothed predictions + multi-step forecast (fittedvalues are z-scored!)
             full_pred = res.get_prediction(
                 end=last_m_period + forecast_months,
                 information_set="smoothed",
             ).predicted_mean
             full_pred = full_pred[~full_pred.index.duplicated(keep="last")].sort_index()
-            # One-step-ahead unstandardized innovations for realistic predictive standard error calibration
             pred_1step = res.get_prediction(information_set="predicted").predicted_mean
             pred_1step = pred_1step[~pred_1step.index.duplicated(keep="last")].sort_index()
         except Exception:
             return []
 
-    # Optional Banbura-Modugno 1-month news attribution (compare full ragged edge vs 1-month prior info set)
+    # True fixed-parameter Banbura-Modugno 1-month news revision (NO parameter re-estimation!):
+    # Mask out the latest month's observations and run Kalman smoother via `res.apply(...)` with fixed theta.
     news_delta_gdp: float | None = None
     latest_releases_list: list[str] = []
     if compute_news and not is_backtest and len(endog_m) > 24:
-        prev_cut = (endog_m.index[-1] - 1).to_timestamp(how="end")
-        m_prev, q_prev, _ = _prepare_dfm_inputs(panel, max_month_ts=prev_cut)
-        if not m_prev.empty and not q_prev.empty:
+        try:
+            m_masked = endog_m.copy()
+            latest_p = m_masked.index[-1]
+            latest_str = str(latest_p)
+            latest_releases_list = [k for k, v in latest_m_obs.items() if v == latest_str][:6]
+            m_masked.loc[latest_p] = np.nan
+
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                try:
-                    mod_p = DynamicFactorMQ(
-                        m_prev,
-                        endog_quarterly=q_prev,
-                        factors=2,
-                        factor_orders=1,
-                        idiosyncratic_ar1=True,
-                        standardize=True,
+                # Fixed-parameter state-space update: holds all estimated loadings/variances strictly constant
+                res_prev_fixed = res.apply(
+                    m_masked,
+                    endog_quarterly=endog_q,
+                    retain_standardization=True,
+                )
+                pred_prev = res_prev_fixed.get_prediction(
+                    end=last_m_period + forecast_months,
+                    information_set="smoothed",
+                ).predicted_mean
+                pred_prev = pred_prev[~pred_prev.index.duplicated(keep="last")].sort_index()
+
+                q0_period_m = pd.Period(origin_date, freq="M")
+                if (
+                    "GDP_QOQ_LOG" in full_pred.columns
+                    and "GDP_QOQ_LOG" in pred_prev.columns
+                    and q0_period_m in full_pred.index
+                    and q0_period_m in pred_prev.index
+                ):
+                    # News impact on YoY GDP equals the QoQ log-growth revision in the target quarter (~1:1 in pp)
+                    raw_news = float(full_pred.loc[q0_period_m, "GDP_QOQ_LOG"]) - float(
+                        pred_prev.loc[q0_period_m, "GDP_QOQ_LOG"]
                     )
-                    res_p = mod_p.fit(disp=False, maxiter=20)
-                    full_p = res_p.get_prediction(
-                        end=m_prev.index[-1] + forecast_months + 2,
-                        information_set="smoothed",
-                    ).predicted_mean
-                    full_p = full_p[~full_p.index.duplicated(keep="last")].sort_index()
+                    if np.isfinite(raw_news) and abs(raw_news) < 5.0:
+                        news_delta_gdp = round(raw_news, 3)
+        except Exception:
+            news_delta_gdp = None
 
-                    q0_period_m = pd.Period(origin_date, freq="M")
-                    if q0_period_m in full_pred.index and q0_period_m in full_p.index:
-                        news_delta_gdp = round(
-                            float(full_pred.loc[q0_period_m, "GDP_YOY"])
-                            - float(full_p.loc[q0_period_m, "GDP_YOY"]),
-                            3,
-                        )
-                    latest_str = str(endog_m.index[-1])
-                    latest_releases_list = [k for k, v in latest_m_obs.items() if v == latest_str][:6]
-                except Exception:
-                    news_delta_gdp = None
+    # Raw observed QoQ log-growth for exact 4-quarter YoY reconstruction
+    obs_qoq_raw = panel.quarterly_core["GDP_QOQ_LOG"].dropna().sort_index()
+    if max_origin_ts is not None:
+        obs_qoq_raw = obs_qoq_raw[obs_qoq_raw.index <= max_origin_ts]
 
-    # Compute empirical in-sample residual SD on non-COVID quarters for uncertainty scaling
     outputs: list[ForecastOutput] = []
-
     target_specs = [
-        ("GDP_YOY", "GDP_REAL", "YOY_PCT", True),
+        ("GDP_QOQ_LOG", "GDP_REAL", "YOY_PCT", True),
         ("CPI_HEADLINE_YOY", "CPI_HEADLINE", "YOY_PCT", False),
         ("CPI_CORE_YOY", "CPI_CORE", "YOY_PCT", False),
     ]
 
-    for col_name, ind_code, tfm, is_quarterly_col in target_specs:
+    for col_name, ind_code, tfm, is_gdp_qoq in target_specs:
         if col_name not in full_pred.columns:
             continue
 
-        # Aggregate monthly predictions to quarter-end (quarterly columns in DynamicFactorMQ reside at quarter-end months)
         pred_s = full_pred[col_name].dropna()
         pred_ts = pd.Series(pred_s.to_numpy(dtype=float), index=pred_s.index.to_timestamp(how="end"))
-        pred_q = pred_ts.resample("QE").last() if is_quarterly_col else pred_ts.resample("QE").mean()
-
-        # Estimate clean 1-step-ahead SE against observed quarterly history (using filtered predicted_mean, not smoothed!)
         p1_s = pred_1step[col_name].dropna() if col_name in pred_1step.columns else pred_s
         p1_ts = pd.Series(p1_s.to_numpy(dtype=float), index=p1_s.index.to_timestamp(how="end"))
-        p1_q = p1_ts.resample("QE").last() if is_quarterly_col else p1_ts.resample("QE").mean()
-        hist_obs = (
-            panel.quarterly_core["GDP_YOY"].dropna()
-            if col_name == "GDP_YOY"
-            else (
+
+        if is_gdp_qoq:
+            pred_q_qoq = pred_ts.resample("QE").last()
+            pred_q = _reconstruct_yoy_from_qoq_log(obs_qoq_raw, pred_q_qoq)
+            p1_q_qoq = p1_ts.resample("QE").last()
+            # 1-step-ahead innovation SE directly on quarterly growth (which equals 1-quarter YoY error!)
+            common = obs_qoq_raw.index.intersection(p1_q_qoq.index)
+            hist_obs = panel.quarterly_core["GDP_YOY"].dropna()
+            if len(common) >= 10:
+                err = (obs_qoq_raw.loc[common] - p1_q_qoq.loc[common]).dropna()
+                non_covid = err[(err.index < "2020-01-01") | (err.index > "2021-06-30")]
+                err_use = non_covid if len(non_covid) >= 8 else err
+                base_se = max(float(err_use.std(ddof=1)), 0.30)
+            else:
+                base_se = 0.65
+        else:
+            pred_q = pred_ts.resample("QE").mean()
+            p1_q = p1_ts.resample("QE").mean()
+            hist_obs = (
                 panel.quarterly_core["CPI_YOY"].dropna()
                 if col_name == "CPI_HEADLINE_YOY" and "CPI_YOY" in panel.quarterly_core.columns
                 else (
@@ -211,15 +245,14 @@ def fit_dfm_nowcast(
                     else pd.Series(dtype=float)
                 )
             )
-        )
-        common = hist_obs.index.intersection(p1_q.index)
-        if len(common) >= 10:
-            err = (hist_obs.loc[common] - p1_q.loc[common]).dropna()
-            non_covid = err[(err.index < "2020-01-01") | (err.index > "2021-06-30")]
-            err_use = non_covid if len(non_covid) >= 8 else err
-            base_se = max(float(err_use.std(ddof=1)), 0.25)
-        else:
-            base_se = 0.65
+            common = hist_obs.index.intersection(p1_q.index)
+            if len(common) >= 10:
+                err = (hist_obs.loc[common] - p1_q.loc[common]).dropna()
+                non_covid = err[(err.index < "2020-01-01") | (err.index > "2021-06-30")]
+                err_use = non_covid if len(non_covid) >= 8 else err
+                base_se = max(float(err_use.std(ddof=1)), 0.25)
+            else:
+                base_se = 0.65
 
         cid = f"{panel.country_iso}.{ind_code}"
         hist_med = float(hist_obs.median()) if len(hist_obs) >= 4 else 2.0
@@ -240,10 +273,12 @@ def fit_dfm_nowcast(
             drivers: dict[str, object] = {
                 "monthly_indicators_used": len(endog_m.columns),
                 "factors": 2,
+                "gdp_link": "mariano_murasawa_qoq_log" if is_gdp_qoq else "monthly_average",
             }
-            if col_name == "GDP_YOY" and news_delta_gdp is not None:
+            if is_gdp_qoq and news_delta_gdp is not None:
                 drivers["news_1m_revision_pp"] = news_delta_gdp
                 drivers["latest_month_releases"] = latest_releases_list
+                drivers["news_method"] = "fixed_parameter_kalman_apply"
 
             outputs.append(
                 ForecastOutput(
@@ -252,7 +287,7 @@ def fit_dfm_nowcast(
                     indicator_code=ind_code,
                     model_family="NOWCAST",
                     model_id="DFM_NOWCAST",
-                    model_version="1.0",
+                    model_version="2.0",
                     origin_date=origin_date,
                     target_date=target_dt,
                     target_period_label=quarter_label(target_dt),

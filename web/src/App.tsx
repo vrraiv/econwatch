@@ -12,6 +12,7 @@ import {
   Activity,
   AlertTriangle,
   Calendar,
+  CalendarClock,
   Download,
   Globe,
   Layers,
@@ -21,11 +22,13 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { api } from "./api";
+import { ChangeHeatmap } from "./components/ChangeHeatmap";
 import { ForecastStudio } from "./components/ForecastStudio";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
 import { YieldCurveChart, type CurveLineSpec } from "./components/YieldCurveChart";
 import type {
   Catalog,
+  ChangeTrackerShard,
   EconomyShard,
   ForecastsShard,
   HeatmapCell,
@@ -39,6 +42,7 @@ import type {
 
 type WorkspaceTab =
   | "heatmap"
+  | "changes"
   | "economy"
   | "theme"
   | "yield_curves"
@@ -192,8 +196,9 @@ export default function App() {
     { id: "releaseDate", desc: true },
   ]);
 
-  // Forecasts & Hygiene state
+  // Forecasts, Change Tracker & Hygiene state
   const [forecastsShard, setForecastsShard] = useState<ForecastsShard | null>(null);
+  const [changeTracker, setChangeTracker] = useState<ChangeTrackerShard | null>(null);
   const [health, setHealth] = useState<QualityHealthShard | null>(null);
   const [heatmapTheme, setHeatmapTheme] = useState<string>("HEADLINE");
   const [tierFilter, setTierFilter] = useState<TierFilter>("ALL");
@@ -276,6 +281,12 @@ export default function App() {
         .then((r) => setReleases(r.events))
         .catch(() => setReleases([]));
     }
+    if (tab === "changes" && changeTracker === null) {
+      api
+        .getChangeTracker()
+        .then((ct) => setChangeTracker(ct))
+        .catch(() => setChangeTracker(null));
+    }
     if (tab === "forecasts" && forecastsShard === null) {
       api
         .getForecasts()
@@ -288,7 +299,7 @@ export default function App() {
         .then((h) => setHealth(h))
         .catch(() => setHealth(null));
     }
-  }, [tab, releases.length, yieldCurves.length, forecastsShard, health]);
+  }, [tab, releases.length, yieldCurves.length, forecastsShard, changeTracker, health]);
 
   const activeCountries = useMemo(() => {
     if (!catalog) return [];
@@ -601,6 +612,7 @@ export default function App() {
             {(
               [
                 ["heatmap", "Regime Matrix", Globe],
+                ["changes", "Change Monitor", CalendarClock],
                 ["economy", "By Economy", TrendingUp],
                 ["theme", "By Theme", Layers],
                 ["yield_curves", "Yield Curves", LineChart],
@@ -1524,6 +1536,16 @@ export default function App() {
               </table>
             </div>
           </section>
+        )}
+
+        {/* 1B. SINCE-DATE THEME CHANGE HEATMAP */}
+        {tab === "changes" && (
+          <ChangeHeatmap
+            shard={changeTracker}
+            themes={catalog?.themes ?? []}
+            countries={catalog?.countries ?? []}
+            onJumpToSeries={jumpToSeries}
+          />
         )}
 
         {/* 5. MULTI-MODEL FORECAST CENTER & FAN-CHART STUDIO */}

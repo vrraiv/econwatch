@@ -42,6 +42,59 @@ def _to_qoq_saar(s: pd.Series) -> pd.Series:
     return (np.power(ratio.where(ratio > 0), 4.0) - 1.0) * 100.0
 
 
+def _to_log_diff_pct(s: pd.Series, periods: int = 1) -> pd.Series:
+    ratio = s / s.shift(periods)
+    return np.log(ratio.where(ratio > 0)) * 100.0
+
+
+FIXED_DL_TAU = 1.65  # Fixed Diebold-Li (2006) decay constant in years (~lambda=0.0505/mo)
+
+
+def fit_fixed_tau_diebold_li(
+    tenors: np.ndarray,
+    yields: np.ndarray,
+    *,
+    tau: float = FIXED_DL_TAU,
+) -> tuple[float, float, float]:
+    """Closed-form OLS projection onto fixed-tau Diebold-Li [Level, Slope, Curvature] factors.
+
+    Because `tau` is held strictly constant across all time periods t, the resulting factors
+    (L_t, S_t, C_t) are directly comparable over time and free of tau1~tau2 Svensson collinearity.
+    """
+    m = np.asarray(tenors, dtype=float)
+    y = np.asarray(yields, dtype=float)
+    x = np.maximum(m / tau, 1e-6)
+    l1 = np.ones_like(x)
+    l2 = (1.0 - np.exp(-x)) / x
+    l3 = l2 - np.exp(-x)
+
+    if len(m) >= 3:
+        Phi = np.column_stack([l1, l2, l3])
+        # Tiny ridge on curvature for numerical stability when only 3 maturities are observed
+        reg = np.diag([0.0, 1e-5, 1e-4])
+        beta = np.linalg.solve(Phi.T @ Phi + reg, Phi.T @ y)
+        return float(beta[0]), float(beta[1]), float(beta[2])
+    Phi2 = np.column_stack([l1, l2])
+    beta2 = np.linalg.solve(Phi2.T @ Phi2 + np.diag([0.0, 1e-5]), Phi2.T @ y)
+    return float(beta2[0]), float(beta2[1]), 0.0
+
+
+def eval_fixed_tau_diebold_li(
+    tenors: np.ndarray | list[float],
+    level: float,
+    slope: float,
+    curv: float,
+    *,
+    tau: float = FIXED_DL_TAU,
+) -> np.ndarray:
+    """Evaluate zero-coupon yields at `tenors` from fixed-tau Diebold-Li factors."""
+    m = np.asarray(tenors, dtype=float)
+    x = np.maximum(m / tau, 1e-6)
+    l2 = (1.0 - np.exp(-x)) / x
+    l3 = l2 - np.exp(-x)
+    return level + slope * l2 + curv * l3
+
+
 @dataclass
 class CountryForecastPanel:
     """Clean aligned monthly, quarterly, expenditure, and Svensson-curve matrices for one economy."""
@@ -165,6 +218,7 @@ def build_country_panel(
         q_cols["GDP_LEVEL"] = s_gdp_q
         q_cols["GDP_YOY"] = _to_yoy_pct(s_gdp_q, 4)
         q_cols["GDP_QOQ_SAAR"] = _to_qoq_saar(s_gdp_q)
+        q_cols["GDP_QOQ_LOG"] = _to_log_diff_pct(s_gdp_q, 1)
 
     for key, out_col in [("CPI_HEADLINE", "CPI_YOY"), ("CPI_CORE", "CORE_CPI_YOY")]:
         if key in smap:
@@ -257,14 +311,43 @@ def build_country_panel(
                 else q_cols["YC_Y02"]
             )
 
+        # Refit time-consistent fixed-tau Diebold-Li [DL_LEVEL, DL_SLOPE, DL_CURV] on ONE fixed
+        # tenor set per economy across all quarters so factor definitions never jump when 30Y appears!
+        dl_l: dict[pd.Timestamp, float] = {}
+        dl_s: dict[pd.Timestamp, float] = {}
+        dl_c: dict[pd.Timestamp, float] = {}
+        tenor_col_pairs = [("YC_Y02", 2.0), ("YC_Y05", 5.0), ("YC_Y10", 10.0), ("YC_Y30", 30.0)]
+        # Choose largest tenor set present in >= 75% of curve quarters
+        base_n = max(int(yc_q["YC_Y10"].notna().sum()) if "YC_Y10" in yc_q.columns else 0, 1)
+        fixed_pairs = [
+            (cname, mat_yr)
+            for cname, mat_yr in tenor_col_pairs
+            if cname in yc_q.columns and int(yc_q[cname].notna().sum()) >= max(18, int(0.75 * base_n))
+        ]
+        fixed_cols: list[str] = []
+        if len(fixed_pairs) >= 2:
+            fixed_t = np.array([m for _, m in fixed_pairs], dtype=float)
+            fixed_cols = [c for c, _ in fixed_pairs]
+            yc_complete = yc_q[fixed_cols].dropna()
+            for ts_q, qrow in yc_complete.iterrows():
+                pts_y = np.array([float(qrow[c]) for c in fixed_cols], dtype=float)
+                lv, sl, cv = fit_fixed_tau_diebold_li(fixed_t, pts_y)
+                dl_l[ts_q] = lv
+                dl_s[ts_q] = sl
+                dl_c[ts_q] = cv
+        if dl_l:
+            q_cols["DL_LEVEL"] = pd.Series(dl_l).sort_index()
+            q_cols["DL_SLOPE"] = pd.Series(dl_s).sort_index()
+            q_cols["DL_CURV"] = pd.Series(dl_c).sort_index()
+
         last_valid = yc_df.dropna(subset=["BETA0", "BETA1", "BETA2", "TAU1"]).tail(1)
         if not last_valid.empty:
             r0 = last_valid.iloc[0]
             latest_curve_meta = {
                 "beta3": float(r0["BETA3"]) if pd.notna(r0["BETA3"]) else 0.0,
-                "tau1": float(r0["TAU1"]) if pd.notna(r0["TAU1"]) else 1.5,
+                "tau1": FIXED_DL_TAU,
                 "tau2": float(r0["TAU2"]) if pd.notna(r0["TAU2"]) else 6.0,
-                "has_30y": 1.0 if yc_df["YC_Y30"].notna().any() else 0.0,
+                "has_30y": 1.0 if "YC_Y30" in fixed_cols else 0.0,
             }
 
     if "YIELD_10Y" in q_cols and "YIELD_02Y" in q_cols:
@@ -367,6 +450,7 @@ def build_country_panel(
             s_m = _resample_to_month_end(smap[code][2], "mean" if code != "EQUITY_INDEX" else "last")
             monthly_map[f"{code}_YOY"] = _to_yoy_pct(s_m, 12)
             monthly_map[f"{code}_MOM"] = s_m.pct_change() * 100.0
+            monthly_map[f"{code}_LOG_MOM"] = _to_log_diff_pct(s_m, 1)
 
     for code in monthly_level_codes:
         if code in smap and smap[code][0] in {"D", "W", "M"}:

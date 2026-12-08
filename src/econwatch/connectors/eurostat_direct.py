@@ -34,6 +34,18 @@ def _decode_jsonstat_observations(payload: dict) -> list[tuple[dict[str, str], f
     if not dim_ids or not sizes or not raw_values:
         return []
 
+    # Assert every dimension other than geo and time is pinned to size 1 so mixed units/adjustments
+    # can never silently collide into one series_uid
+    unpinned = [
+        f"{d_id}(size={sz})"
+        for d_id, sz in zip(dim_ids, sizes)
+        if d_id not in {"geo", "time"} and sz > 1
+    ]
+    if unpinned:
+        raise ValueError(
+            f"Eurostat response contains unpinned multi-value dimension(s): {', '.join(unpinned)}"
+        )
+
     # Build index -> code lookup per dimension
     code_by_pos: list[list[str]] = []
     for d_id in dim_ids:

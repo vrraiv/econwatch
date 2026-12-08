@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 
 import numpy as np
 import pandas as pd
 from scipy.special import multigammaln
+from scipy.stats import invwishart
 
 from econwatch.forecasting.models.base import (
     ForecastOutput,
@@ -25,13 +27,19 @@ ENDO_TARGET_MAP: dict[str, tuple[str, str]] = {
 }
 
 
+def deterministic_seed(*parts: str) -> int:
+    """Process-independent deterministic 32-bit seed (avoids Python salted hash())."""
+    digest = hashlib.sha256("|".join(parts).encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "big")
+
+
 def _build_var_matrices(
     endo: np.ndarray,
     exog: np.ndarray | None,
     p: int,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Construct (Y, X) where X = [Y_{t-1}, ..., Y_{t-p}, Z_t, 1]."""
-    T, n = endo.shape
+    T, _n = endo.shape
     Y = endo[p:]
     lag_blocks = [endo[p - lag : T - lag] for lag in range(1, p + 1)]
     parts = [*lag_blocks]
@@ -54,22 +62,24 @@ def _build_glp_dummy_observations(
     delta_dio: float,
     exog_init_mean: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Construct exact GLP (2015) Minnesota + Sum-of-Coefficients + Dummy-Initial-Observation priors."""
+    """Construct GLP (2015) regression dummy observations (Minnesota + SOC + DIO) for NIW prior.
+
+    Note: The Wishart scale matrix Psi0 = diag(ar_scales^2) is kept strictly separate and
+    hyperparameter-independent inside `_niw_log_marginal_likelihood`.
+    """
     n = len(y_init_mean)
     k = n * p + m_exog + 1
 
-    # 1. Minnesota lag-decay dummies (own-lag mean = prior_rho, cross-lag mean = 0)
     y_minn_list: list[np.ndarray] = []
     x_minn_list: list[np.ndarray] = []
 
-    # First lag
+    # 1. Minnesota lag-decay dummies (own-lag mean = prior_rho, cross-lag mean = 0)
     y1 = np.diag(prior_rho * ar_scales) / lam
     x1 = np.zeros((n, k), dtype=float)
     x1[:, :n] = np.diag(ar_scales) / lam
     y_minn_list.append(y1)
     x_minn_list.append(x1)
 
-    # Higher lags l = 2..p with quadratic decay l^2
     for lag in range(2, p + 1):
         yl = np.zeros((n, n), dtype=float)
         xl = np.zeros((n, k), dtype=float)
@@ -77,19 +87,13 @@ def _build_glp_dummy_observations(
         y_minn_list.append(yl)
         x_minn_list.append(xl)
 
-    # Exogenous spillover shrinkage dummies (centered at 0, disciplined by 2*lam)
+    # Exogenous spillover shrinkage dummies
     if m_exog > 0:
         ye = np.zeros((m_exog, n), dtype=float)
         xe = np.zeros((m_exog, k), dtype=float)
         xe[:, n * p : n * p + m_exog] = np.eye(m_exog) / (2.0 * lam)
         y_minn_list.append(ye)
         x_minn_list.append(xe)
-
-    # Prior covariance scale dummies (Wishart scale diagonal = ar_scales^2)
-    y_sig = np.diag(ar_scales)
-    x_sig = np.zeros((n, k), dtype=float)
-    y_minn_list.append(y_sig)
-    x_minn_list.append(x_sig)
 
     # 2. Sum-of-Coefficients (Doan-Litterman-Sims) dummies
     if mu_soc > 0:
@@ -128,48 +132,67 @@ def _niw_log_marginal_likelihood(
     Y_d: np.ndarray,
     X_d: np.ndarray,
     covid_scales_eff: np.ndarray,
-) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
-    """Exact log marginal likelihood and posterior (B_hat, Sigma_hat, XtX_inv) for conjugate NIW BVAR."""
-    T, n = Y_w.shape
-    d0 = n + 2.0
+    ar_scales: np.ndarray | None = None,
+) -> tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
+    """Exact conjugate NIW log marginal likelihood & posterior with fixed hyperparameter-independent Psi0.
 
-    # Prior precision & residual sum of squares from dummy observations
+    Returns:
+        (log_ml, B_hat, Sigma_hat, Omega1_inv_pinv, Psi1, df_post)
+    """
+    T, n = Y_w.shape
+    d0 = float(n + 2)
+
+    # Fixed hyperparameter-independent Wishart scale Psi0 = (d0 - n - 1) * diag(ar_scales^2) = diag(ar_scales^2)
+    if ar_scales is not None:
+        Psi0 = np.diag(np.maximum(ar_scales, 0.15) ** 2) + 1e-6 * np.eye(n)
+    else:
+        Psi0 = np.eye(n)
+
+    # Prior precision & mean from regression dummies
     Omega0_inv = X_d.T @ X_d + 1e-8 * np.eye(X_d.shape[1])
     B0 = np.linalg.solve(Omega0_inv, X_d.T @ Y_d)
-    E0 = Y_d - X_d @ B0
-    Psi0 = E0.T @ E0 + 1e-6 * np.eye(n)
 
-    # Posterior precision & parameters
-    Y_aug = np.vstack([Y_d, Y_w])
-    X_aug = np.vstack([X_d, X_w])
-    Omega1_inv = X_aug.T @ X_aug + 1e-8 * np.eye(X_aug.shape[1])
-    B_hat = np.linalg.solve(Omega1_inv, X_aug.T @ Y_aug)
-    E1 = Y_aug - X_aug @ B_hat
-    Psi1 = E1.T @ E1 + 1e-6 * np.eye(n)
+    # Exact conjugate NIW posterior
+    Omega1_inv = Omega0_inv + X_w.T @ X_w
+    B_hat = np.linalg.solve(Omega1_inv, X_d.T @ Y_d + X_w.T @ Y_w)
+
+    E_data = Y_w - X_w @ B_hat
+    dB = B_hat - B0
+    Psi1 = Psi0 + E_data.T @ E_data + dB.T @ Omega0_inv @ dB
+    Psi1 = 0.5 * (Psi1 + Psi1.T) + 1e-6 * np.eye(n)
 
     sign0, logdet_Omega0_inv = np.linalg.slogdet(Omega0_inv)
     sign1, logdet_Omega1_inv = np.linalg.slogdet(Omega1_inv)
     s_p0, logdet_Psi0 = np.linalg.slogdet(Psi0)
     s_p1, logdet_Psi1 = np.linalg.slogdet(Psi1)
+    df_post = float(T + d0)
+    Omega1 = np.linalg.pinv(Omega1_inv)
+    Sigma_hat = Psi1 / max(df_post - n - 1.0, 1.0)
     if min(sign0, sign1, s_p0, s_p1) <= 0:
-        return -1e18, B_hat, Psi1 / max(T, 1), np.linalg.pinv(Omega1_inv)
+        return -1e18, B_hat, Sigma_hat, Omega1, Psi1, df_post
 
     # Exact conjugate NIW log marginal likelihood + Lenza-Primiceri (2022) COVID Jacobian
     log_ml = (
         -0.5 * n * T * np.log(np.pi)
-        + multigammaln(0.5 * (T + d0), n)
+        + multigammaln(0.5 * df_post, n)
         - multigammaln(0.5 * d0, n)
         + 0.5 * n * (logdet_Omega0_inv - logdet_Omega1_inv)
         + 0.5 * d0 * logdet_Psi0
-        - 0.5 * (T + d0) * logdet_Psi1
+        - 0.5 * df_post * logdet_Psi1
         - float(n * np.sum(np.log(covid_scales_eff)))
     )
-    Sigma_hat = Psi1 / max(T + d0 - n - 1.0, 1.0)
-    return float(log_ml), B_hat, Sigma_hat, np.linalg.pinv(Omega1_inv)
+    return float(log_ml), B_hat, Sigma_hat, Omega1, Psi1, df_post
 
 
-def _dampen_companion(B_hat: np.ndarray, n: int, p: int, max_eig: float = 0.965) -> np.ndarray:
-    """Ensure VAR companion matrix has spectral radius <= max_eig so 8Q paths stay well-behaved."""
+def _dampen_companion(
+    B_hat: np.ndarray,
+    n: int,
+    p: int,
+    *,
+    max_eig: float = 0.965,
+    sample_mean: np.ndarray | None = None,
+) -> np.ndarray:
+    """Ensure VAR companion matrix has spectral radius <= max_eig while preserving long-run equilibrium mean."""
     B = B_hat.copy()
     comp = np.zeros((n * p, n * p), dtype=float)
     comp[:n, :] = B[: n * p, :].T
@@ -177,11 +200,78 @@ def _dampen_companion(B_hat: np.ndarray, n: int, p: int, max_eig: float = 0.965)
         comp[n:, : n * (p - 1)] = np.eye(n * (p - 1))
     eigs = np.linalg.eigvals(comp)
     rho = float(np.max(np.abs(eigs))) if len(eigs) else 0.0
-    if rho > max_eig:
-        shrink = max_eig / rho
-        for lag in range(p):
-            B[lag * n : (lag + 1) * n, :] *= shrink ** (lag + 1)
+    if rho <= max_eig:
+        return B
+
+    # Recover implied unconditional mean before damping so intercept adjusts cleanly!
+    A_old_sum = sum(B[lag * n : (lag + 1) * n, :].T for lag in range(p))
+    I_minus_old = np.eye(n) - A_old_sum
+    c_old = B[-1, :]
+    mu_eq: np.ndarray | None = None
+    if abs(np.linalg.det(I_minus_old)) > 1e-4:
+        cand_mu = np.linalg.solve(I_minus_old, c_old)
+        if np.all(np.isfinite(cand_mu)) and (
+            sample_mean is None or np.max(np.abs(cand_mu - sample_mean)) < 15.0
+        ):
+            mu_eq = cand_mu
+    if mu_eq is None and sample_mean is not None:
+        mu_eq = sample_mean
+
+    shrink = max_eig / rho
+    for lag in range(p):
+        B[lag * n : (lag + 1) * n, :] *= shrink ** (lag + 1)
+
+    if mu_eq is not None:
+        A_new_sum = sum(B[lag * n : (lag + 1) * n, :].T for lag in range(p))
+        B[-1, :] = (np.eye(n) - A_new_sum) @ mu_eq
+
     return B
+
+
+def _gaussian_ragged_edge_update(
+    mu_pred: np.ndarray,
+    Sigma_pred: np.ndarray,
+    obs_values: dict[int, float],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Exact Schur-complement conditional Gaussian update for partially observed ragged-edge quarter.
+
+    Given 1-step forecast y_{T+1} ~ N(mu_pred, Sigma_pred) and live observed financial/macro entries
+    `obs_values` (idx -> observed value), returns conditional (mu_cond, Sigma_cond) where observed
+    variables are clamped exactly to their live values and unobserved variables (e.g. GDP) are
+    updated via posterior cross-covariance.
+    """
+    n = len(mu_pred)
+    obs_idx = sorted(obs_values.keys())
+    unobs_idx = [i for i in range(n) if i not in obs_values]
+    if not obs_idx:
+        return mu_pred.copy(), Sigma_pred.copy()
+
+    mu_cond = mu_pred.copy()
+    Sigma_cond = np.zeros((n, n), dtype=float)
+    y_o = np.array([obs_values[i] for i in obs_idx], dtype=float)
+    for i, val in obs_values.items():
+        mu_cond[i] = val
+
+    if not unobs_idx:
+        return mu_cond, Sigma_cond
+
+    S_oo = Sigma_pred[np.ix_(obs_idx, obs_idx)] + 1e-6 * np.eye(len(obs_idx))
+    S_uo = Sigma_pred[np.ix_(unobs_idx, obs_idx)]
+    S_uu = Sigma_pred[np.ix_(unobs_idx, unobs_idx)]
+
+    K_gain = S_uo @ np.linalg.inv(S_oo)
+    innov_o = y_o - mu_pred[obs_idx]
+    mu_u = mu_pred[unobs_idx] + K_gain @ innov_o
+    S_u_cond = S_uu - K_gain @ S_uo.T
+    S_u_cond = 0.5 * (S_u_cond + S_u_cond.T)
+    # Clamp tiny negative numerical eigenvalues
+    eigvals, eigvecs = np.linalg.eigh(S_u_cond)
+    S_u_cond = eigvecs @ np.diag(np.maximum(eigvals, 1e-6)) @ eigvecs.T
+
+    for pos, idx_u in enumerate(unobs_idx):
+        mu_cond[idx_u] = float(mu_u[pos])
+    Sigma_cond[np.ix_(unobs_idx, unobs_idx)] = S_u_cond
+    return mu_cond, Sigma_cond
 
 
 def fit_glp_bvar_forecast(
@@ -196,12 +286,7 @@ def fit_glp_bvar_forecast(
     n_draws: int = 400,
     is_backtest: bool = False,
 ) -> tuple[list[ForecastOutput], pd.DataFrame]:
-    """Fit GLP Empirical-Bayes BVAR with COVID SV & optional US global spillover conditioning.
-
-    Returns:
-        (list_of_ForecastOutput, projected_mean_path_df)
-    """
-    # Select available core endogenous columns (deduplicating identical CPI/Core CPI and dropping stale series!)
+    """Fit GLP Empirical-Bayes BVAR with COVID SV, ragged-edge conditioning, and NIW parameter draws."""
     candidate_cols = ["GDP_YOY", "CORE_CPI_YOY", "CPI_YOY", "UNEMP", "POLICY_RATE", "YIELD_10Y"]
     ref_max_ts = (
         quarterly_core["GDP_YOY"].dropna().index.max()
@@ -215,7 +300,6 @@ def fit_glp_bvar_forecast(
         if col in quarterly_core.columns and quarterly_core[col].dropna().shape[0] >= 28:
             col_max = quarterly_core[col].dropna().index.max()
             if col != "GDP_YOY" and col_max < stale_cutoff:
-                # Prevent one stale secondary series (e.g. CPI ending in 2021) from truncating the entire VAR!
                 continue
             if col == "CPI_YOY" and "CORE_CPI_YOY" in endo_cols:
                 diff_norm = (quarterly_core["CPI_YOY"] - quarterly_core["CORE_CPI_YOY"]).abs().mean()
@@ -226,21 +310,24 @@ def fit_glp_bvar_forecast(
     if len(endo_cols) < 3:
         return [], pd.DataFrame()
 
-    df_endo = quarterly_core[endo_cols].copy().sort_index()
-    # Cleanly interpolate internal 1-quarter gaps only (never forward-fill trailing unobserved quarters!)
-    df_endo = df_endo.interpolate(limit=2, limit_area="inside").dropna()
+    df_raw_endo = quarterly_core[endo_cols].copy().sort_index()
+    # Complete-case estimation sample (internal gap interpolation only — never forward-fill trailing NaNs!)
+    df_endo = df_raw_endo.interpolate(limit=2, limit_area="inside").dropna()
     if len(df_endo) < 28:
         return [], pd.DataFrame()
 
-    # Align weakly exogenous US/Global spillover block for non-US economies
+    # Align weakly exogenous US/Global spillover block (no bfill lookahead — inner-align strictly!)
     exog_cols: list[str] = []
     exog_mat: np.ndarray | None = None
     if country_iso != "USA" and us_exog_history is not None and not us_exog_history.empty:
-        df_us = us_exog_history.reindex(df_endo.index).ffill().bfill()
-        valid_exog = [c for c in df_us.columns if df_us[c].notna().all()]
+        df_us = us_exog_history.reindex(df_endo.index).ffill(limit=2)
+        valid_exog = [c for c in df_us.columns if df_us[c].notna().sum() >= 28]
         if valid_exog:
-            exog_cols = valid_exog
-            exog_mat = df_us[exog_cols].to_numpy(dtype=float)
+            joined = df_endo.join(df_us[valid_exog].add_prefix("__EXOG_"), how="inner").dropna()
+            if len(joined) >= 28:
+                df_endo = joined[endo_cols]
+                exog_cols = valid_exog
+                exog_mat = joined[[f"__EXOG_{c}" for c in exog_cols]].to_numpy(dtype=float)
 
     endo_mat = df_endo.to_numpy(dtype=float)
     T_all, n = endo_mat.shape
@@ -248,7 +335,7 @@ def fit_glp_bvar_forecast(
     Y_raw, X_raw = _build_var_matrices(endo_mat, exog_mat, p)
     eff_index = df_endo.index[p:]
 
-    # Estimate univariate AR(1) residual scales for Minnesota prior scaling
+    # Robust univariate innovation scales for Minnesota prior & fixed Psi0
     ar_scales = np.zeros(n, dtype=float)
     for j in range(n):
         yj = endo_mat[:, j]
@@ -256,23 +343,28 @@ def fit_glp_bvar_forecast(
         mad_sig = float(np.median(np.abs(dy - np.median(dy))) * 1.4826)
         ar_scales[j] = max(mad_sig, 0.25)
 
-    # Prior own-lag persistence: higher for rates/unemployment, moderate for growth/inflation
     prior_rho = np.array(
         [0.92 if c in {"UNEMP", "POLICY_RATE", "YIELD_10Y"} else 0.78 for c in endo_cols],
         dtype=float,
     )
     y_init_mean = np.mean(endo_mat[: min(12, T_all)], axis=0)
+    y_sample_mean = np.mean(endo_mat, axis=0)
     exog_init_mean = (
         np.mean(exog_mat[: min(12, T_all)], axis=0) if exog_mat is not None else None
     )
 
-    # GLP (2015) + Lenza-Primiceri (2022) Empirical-Bayes Hyperparameter Optimization via Log Marginal Likelihood
+    # GLP (2015) + Lenza-Primiceri (2022) Empirical-Bayes Hyperparameter Optimization
     best_ml = -1e18
     best_tuple: tuple[float, float, float, float] = (0.25, 1.0, 1.0, 4.0)
     best_B = np.zeros((X_raw.shape[1], n))
     best_Sigma = np.eye(n)
+    best_Omega1 = np.eye(X_raw.shape[1]) * 1e-4
+    best_Psi1 = np.eye(n)
+    best_df = float(len(Y_raw) + n + 2)
 
-    has_covid = bool(((eff_index >= pd.Timestamp("2020-01-01")) & (eff_index <= pd.Timestamp("2021-06-30"))).any())
+    has_covid = bool(
+        ((eff_index >= pd.Timestamp("2020-01-01")) & (eff_index <= pd.Timestamp("2021-06-30"))).any()
+    )
     covid_grid = (1.0, 3.0, 5.5) if has_covid else (1.0,)
 
     for lam in (0.12, 0.25, 0.45, 0.75):
@@ -293,18 +385,21 @@ def fit_glp_bvar_forecast(
                     scales = covid_scale_vector(eff_index, covid_scale=c_scale)
                     Y_w = Y_raw / scales[:, None]
                     X_w = X_raw / scales[:, None]
-                    ml, B_hat, Sigma_hat, _ = _niw_log_marginal_likelihood(
-                        Y_w, X_w, Y_d, X_d, scales
+                    ml, B_hat, Sigma_hat, Omega1, Psi1, df_p = _niw_log_marginal_likelihood(
+                        Y_w, X_w, Y_d, X_d, scales, ar_scales=ar_scales
                     )
                     if ml > best_ml:
                         best_ml = ml
                         best_tuple = (lam, mu_soc, delta_dio, c_scale)
                         best_B = B_hat
                         best_Sigma = Sigma_hat
+                        best_Omega1 = Omega1
+                        best_Psi1 = Psi1
+                        best_df = df_p
 
-    B_stable = _dampen_companion(best_B, n, p)
+    B_stable = _dampen_companion(best_B, n, p, max_eig=0.965, sample_mean=y_sample_mean)
 
-    # EWMA Stochastic Volatility covariance blend at origin T (prevents 2020 from inflating 2027 fan charts)
+    # EWMA Stochastic Volatility covariance blend at origin T
     scales_opt = covid_scale_vector(eff_index, covid_scale=best_tuple[3])
     resid_all = (Y_raw - X_raw @ B_stable) / scales_opt[:, None]
     tail_len = min(20, len(resid_all))
@@ -313,22 +408,45 @@ def fit_glp_bvar_forecast(
     ewma_w /= ewma_w.sum()
     sigma_ewma = (tail_r.T * ewma_w) @ tail_r
     Sigma_pred = 0.65 * best_Sigma + 0.35 * sigma_ewma
-    # Symmetrize and ensure positive definite
     Sigma_pred = 0.5 * (Sigma_pred + Sigma_pred.T) + 1e-6 * np.eye(n)
 
     last_obs_dt = df_endo.index[-1].date()
     step_offset = max(0, round((origin_date - last_obs_dt).days / 91.25))
     max_h = max(horizons)
-    total_steps = max_h + step_offset
+    total_steps = max(1, max_h + step_offset)
 
-    # Prepare conditioned future exogenous US spillover trajectory for non-US countries
+    # Collect live ragged-edge observations for steps s=0..step_offset-1 (e.g. live Q4 yields/policy rate!)
+    ragged_obs_by_step: dict[int, dict[int, float]] = {}
+    for s in range(min(total_steps, step_offset + 1)):
+        step_dt = add_quarters(last_obs_dt, s + 1)
+        if step_dt > origin_date:
+            break
+        ts = pd.Timestamp(step_dt)
+        if ts in df_raw_endo.index:
+            obs_s: dict[int, float] = {}
+            for j, col in enumerate(endo_cols):
+                v = df_raw_endo.loc[ts, col]
+                if pd.notna(v) and np.isfinite(float(v)):
+                    obs_s[j] = float(v)
+            if obs_s:
+                ragged_obs_by_step[s] = obs_s
+
+    # Prepare conditioned future exogenous US spillover trajectory
     future_exog = np.zeros((total_steps, m_exog), dtype=float)
     if m_exog > 0:
         last_exog = exog_mat[-1]
         for s in range(total_steps):
             tgt_dt = add_quarters(last_obs_dt, s + 1)
             tgt_ts = pd.Timestamp(tgt_dt)
-            if us_exog_future is not None and tgt_ts in us_exog_future.index:
+            if us_exog_history is not None and tgt_ts in us_exog_history.index and tgt_dt <= origin_date:
+                row_vals = [
+                    float(us_exog_history.loc[tgt_ts, c])
+                    if c in us_exog_history.columns and pd.notna(us_exog_history.loc[tgt_ts, c])
+                    else float(last_exog[j])
+                    for j, c in enumerate(exog_cols)
+                ]
+                future_exog[s, :] = row_vals
+            elif us_exog_future is not None and tgt_ts in us_exog_future.index:
                 row_vals = [
                     float(us_exog_future.loc[tgt_ts, c])
                     if c in us_exog_future.columns and pd.notna(us_exog_future.loc[tgt_ts, c])
@@ -337,42 +455,79 @@ def fit_glp_bvar_forecast(
                 ]
                 future_exog[s, :] = row_vals
             else:
-                # Mean-revert gently toward last observed if beyond US projection horizon
                 future_exog[s, :] = last_exog
 
-    # Monte Carlo predictive simulation (deterministic seed per country + origin for reproducibility)
-    rng = np.random.default_rng(abs(hash((country_iso, origin_date.isoformat()))) % (2**32))
-    chol = np.linalg.cholesky(Sigma_pred)
-    sim_paths = np.zeros((n_draws, total_steps, n), dtype=float)
+    # Deterministic mean path with exact ragged-edge Gaussian conditional updating
     mean_path = np.zeros((total_steps, n), dtype=float)
-
-    # Deterministic mean path
     hist_mean = list(endo_mat[-p:])
     for s in range(total_steps):
         x_vec = np.concatenate(
             [*[hist_mean[-lag] for lag in range(1, p + 1)], future_exog[s] if m_exog > 0 else [], [1.0]]
         )
         y_next = x_vec @ B_stable
+        if s in ragged_obs_by_step:
+            y_next, _ = _gaussian_ragged_edge_update(y_next, Sigma_pred, ragged_obs_by_step[s])
         mean_path[s] = y_next
         hist_mean.append(y_next)
 
-    # Stochastic fan-chart draws
+    # Monte Carlo predictive simulation with BOTH NIW parameter uncertainty AND innovation shocks
+    rng = np.random.default_rng(deterministic_seed("BVAR_GLP", country_iso, origin_date.isoformat()))
+    Omega1_sym = 0.5 * (best_Omega1 + best_Omega1.T) + 1e-8 * np.eye(best_Omega1.shape[0])
+    try:
+        L_omega = np.linalg.cholesky(Omega1_sym)
+    except np.linalg.LinAlgError:
+        ev, evec = np.linalg.eigh(Omega1_sym)
+        L_omega = evec @ np.diag(np.sqrt(np.maximum(ev, 1e-8)))
+    iw_scale = 0.5 * (best_Psi1 + best_Psi1.T) + 1e-6 * np.eye(n)
+    iw_df = max(best_df, float(n + 3))
+    chol_base = np.linalg.cholesky(Sigma_pred)
+
+    sim_paths = np.zeros((n_draws, total_steps, n), dtype=float)
     for d in range(n_draws):
+        # Posterior parameter draw: Sigma_d ~ IW(df, Psi1), B_d ~ MN(B_stable, Sigma_d, Omega1)
+        try:
+            Sigma_d = invwishart.rvs(df=iw_df, scale=iw_scale, random_state=rng)
+            Sigma_d = 0.5 * (Sigma_d + Sigma_d.T) + 1e-6 * np.eye(n)
+            # Blend draw covariance with EWMA SV scale so 2020 doesn't re-inflate 2027 shock vol
+            Sigma_eff = 0.65 * Sigma_d + 0.35 * sigma_ewma
+            Sigma_eff = 0.5 * (Sigma_eff + Sigma_eff.T) + 1e-6 * np.eye(n)
+            L_sig = np.linalg.cholesky(Sigma_eff)
+            Z_b = rng.standard_normal(B_stable.shape)
+            B_d = _dampen_companion(
+                B_stable + L_omega @ Z_b @ L_sig.T,
+                n,
+                p,
+                max_eig=0.975,
+                sample_mean=y_sample_mean,
+            )
+        except Exception:
+            L_sig = chol_base
+            Sigma_eff = Sigma_pred
+            B_d = B_stable
+
         hist_d = [v.copy() for v in endo_mat[-p:]]
-        shocks = rng.standard_normal((total_steps, n)) @ chol.T
+        shocks = rng.standard_normal((total_steps, n)) @ L_sig.T
         for s in range(total_steps):
             x_vec = np.concatenate(
                 [*[hist_d[-lag] for lag in range(1, p + 1)], future_exog[s] if m_exog > 0 else [], [1.0]]
             )
-            y_next = x_vec @ B_stable + shocks[s]
+            y_pred_d = x_vec @ B_d
+            if s in ragged_obs_by_step:
+                mu_c, Sig_c = _gaussian_ragged_edge_update(y_pred_d, Sigma_eff, ragged_obs_by_step[s])
+                if np.max(np.diag(Sig_c)) > 1e-9:
+                    ev_c, evec_c = np.linalg.eigh(Sig_c)
+                    L_c = evec_c @ np.diag(np.sqrt(np.maximum(ev_c, 0.0)))
+                    y_next = mu_c + L_c @ rng.standard_normal(n)
+                else:
+                    y_next = mu_c
+            else:
+                y_next = y_pred_d + shocks[s]
             sim_paths[d, s] = y_next
             hist_d.append(y_next)
 
-    # Build projected DataFrame for downstream US->Global conditioning
     proj_dates = [pd.Timestamp(add_quarters(last_obs_dt, s + 1)) for s in range(total_steps)]
     proj_df = pd.DataFrame(mean_path, index=pd.DatetimeIndex(proj_dates), columns=endo_cols)
 
-    # Compute exogenous global spillover impact magnitude at 4Q for attribution
     exog_norm_by_var: dict[str, float] = {}
     if m_exog > 0:
         B_exog = B_stable[n * p : n * p + m_exog, :]
@@ -393,6 +548,9 @@ def fit_glp_bvar_forecast(
             step_idx = raw_steps - 1
             if step_idx < 0 or step_idx >= total_steps:
                 continue
+            # Do not emit a trivial h=0 "forecast" for a variable already observed at origin_date
+            if h == 0 and j in ragged_obs_by_step.get(step_idx, {}):
+                continue
 
             draws_h = sim_paths[:, step_idx, j]
             q10, q25, q50, q75, q90 = np.percentile(draws_h, [10, 25, 50, 75, 90])
@@ -406,7 +564,7 @@ def fit_glp_bvar_forecast(
                     indicator_code=ind_code,
                     model_family="MACRO_BVAR",
                     model_id="BVAR_GLP_SV_GLOBAL",
-                    model_version="1.0",
+                    model_version="2.0",
                     origin_date=origin_date,
                     target_date=target_dt,
                     target_period_label=quarter_label(target_dt),
@@ -428,6 +586,7 @@ def fit_glp_bvar_forecast(
                         "glp_delta_dio": best_tuple[2],
                         "covid_vol_scale": best_tuple[3],
                         "global_spillover_weight": exog_norm_by_var.get(col, 0.0),
+                        "ragged_edge_conditioned": bool(ragged_obs_by_step),
                     },
                 )
             )

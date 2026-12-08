@@ -85,56 +85,64 @@ class FREDConnector(BaseConnector):
                     res.http_requests_count += 1
 
                     raw_list = payload.get("observations", [])
-                    points_by_key: dict[tuple[date, date], RawObservation] = {}
+                    points_by_key: dict[tuple[date, date | None], RawObservation] = {}
 
                     for item in raw_list:
                         val = parse_clean_float(item.get("value"))
                         if val is None:
                             continue
                         obs_dt, label = normalize_period(item["date"], row.frequency)
-                        rt_start_str = item.get("realtime_start")
-                        rt_dt = (
-                            date.fromisoformat(rt_start_str[:10])
-                            if rt_start_str
-                            else date(1900, 1, 1)
-                        )
-                        points_by_key[(obs_dt, rt_dt)] = RawObservation(
+                        # Default non-ALFRED pull returns realtime_start=today for every row;
+                        # keep vintage_date=None so checks.py skips unchanged history instead of
+                        # stamping redundant daily vintages across thousands of rows!
+                        points_by_key[(obs_dt, None)] = RawObservation(
                             series_uid=row.series_uid,
                             canonical_id=row.canonical_id,
                             obs_date=obs_dt,
                             period_label=label,
                             value_raw=val,
-                            vintage_date=rt_dt,
-                            official_release_date=rt_dt if rt_dt.year >= 2000 else None,
+                            vintage_date=None,
+                            official_release_date=None,
                         )
 
-                    # Optional ALFRED multi-vintage pull over recent 24-month revision window
+                    # Optional ALFRED multi-vintage pull over fixed calendar anchor (prevents daily
+                    # sliding-window clipped realtime_start from creating redundant daily vintages!)
                     if row.metadata_json.get("track_alfred_vintages"):
+                        alfred_anchor = date(today.year - 2, 1, 1)
                         alfred_params = {
                             "series_id": row.series_id,
                             "api_key": self.settings.fred_api_key,
                             "file_type": "json",
-                            "observation_start": (today - timedelta(days=730)).isoformat(),
-                            "realtime_start": (today - timedelta(days=400)).isoformat(),
+                            "observation_start": alfred_anchor.isoformat(),
+                            "realtime_start": alfred_anchor.isoformat(),
                             "realtime_end": "9999-12-31",
                         }
                         alfred_payload = self._get_json(client, alfred_params)
                         res.http_requests_count += 1
+                        alfred_obs_dates: set[date] = set()
                         for item in alfred_payload.get("observations", []):
                             val = parse_clean_float(item.get("value"))
                             if val is None:
                                 continue
                             obs_dt, label = normalize_period(item["date"], row.frequency)
                             rt_dt = date.fromisoformat(item["realtime_start"][:10])
-                            points_by_key[(obs_dt, rt_dt)] = RawObservation(
+                            # When FRED clips an older release to `alfred_anchor`, treat as untagged baseline
+                            is_clipped = rt_dt == alfred_anchor
+                            v_dt = None if is_clipped else rt_dt
+                            alfred_obs_dates.add(obs_dt)
+                            points_by_key[(obs_dt, v_dt)] = RawObservation(
                                 series_uid=row.series_uid,
                                 canonical_id=row.canonical_id,
                                 obs_date=obs_dt,
                                 period_label=label,
                                 value_raw=val,
-                                vintage_date=rt_dt,
-                                official_release_date=rt_dt,
+                                vintage_date=v_dt,
+                                official_release_date=v_dt,
                             )
+                        # Drop untagged default copy for dates covered by authentic ALFRED vintages
+                        for odt in alfred_obs_dates:
+                            if any(k[0] == odt and k[1] is not None for k in points_by_key):
+                                points_by_key.pop((odt, None), None)
 
                     if points_by_key:
                         res.observations.extend(points_by_key.values())

@@ -35,61 +35,64 @@ def fit_ar_forecast(
     last_obs_dt = s.index[-1].date()
     y_all = s.to_numpy(dtype=float)
     scales = covid_scale_vector(s.index, covid_scale=4.0)
+    # Fit demeaned AR(p) around weighted equilibrium mean `mu` so companion-root damping
+    # NEVER distorts the implied long-run mean of persistent rate/inflation series!
+    w_mu = 1.0 / (scales**2)
+    mu = float(np.average(y_all, weights=w_mu))
+    z_all = y_all - mu
 
     best_aic = float("inf")
-    best_coef: np.ndarray | None = None
+    best_ar: np.ndarray | None = None
     best_p = 1
     best_sigma = float(np.std(np.diff(y_all))) if len(y_all) > 2 else 0.5
 
     for p in range(1, min(max_p, len(y_all) // 6) + 1):
-        n = len(y_all) - p
+        n = len(z_all) - p
         if n < 12:
             continue
-        Y = y_all[p:]
-        X = np.column_stack([np.ones(n), *[y_all[p - k : len(y_all) - k] for k in range(1, p + 1)]])
+        Y = z_all[p:]
+        X = np.column_stack([z_all[p - k : len(z_all) - k] for k in range(1, p + 1)])
         w = 1.0 / scales[p:]
         Xw = X * w[:, None]
         Yw = Y * w
 
         # Light ridge stabilization on AR lags
-        reg = np.diag([0.0, *[0.05 * (k**2) for k in range(1, p + 1)]])
+        reg = np.diag([0.05 * (k**2) for k in range(1, p + 1)])
         try:
-            beta = np.linalg.solve(Xw.T @ Xw + reg, Xw.T @ Yw)
+            ar_coefs = np.linalg.solve(Xw.T @ Xw + reg, Xw.T @ Yw)
         except np.linalg.LinAlgError:
             continue
 
-        # Ensure stationarity via companion matrix eigenvalues
-        ar_coefs = beta[1:]
+        # Ensure stationarity via companion matrix eigenvalues (long-run mean `mu` remains exact!)
         comp = np.zeros((p, p))
         comp[0, :] = ar_coefs
         if p > 1:
             comp[1:, :-1] = np.eye(p - 1)
         max_eig = float(np.max(np.abs(np.linalg.eigvals(comp))))
         if max_eig >= 0.985:
-            beta[1:] = ar_coefs * (0.97 / max_eig)
+            shrink = 0.97 / max_eig
+            ar_coefs = np.array([ar_coefs[k] * (shrink ** (k + 1)) for k in range(p)], dtype=float)
 
-        resid = Yw - Xw @ beta
+        resid = Yw - Xw @ ar_coefs
         sigma2 = max(float(np.mean(resid**2)), 1e-6)
         aic = n * np.log(sigma2) + 2.0 * (p + 1)
         if aic < best_aic:
             best_aic = aic
-            best_coef = beta
+            best_ar = ar_coefs
             best_p = p
             best_sigma = float(np.sqrt(sigma2))
 
-    if best_coef is None:
+    if best_ar is None:
         return []
 
     max_h = max(horizons)
-    # Number of steps from last observed quarter to reach origin_date + h
-    # Note: when last_obs_dt < origin_date (e.g. Q1 observed, Q4 ongoing), shift steps appropriately
-    history = list(y_all[-best_p:])
+    history_z = list(z_all[-best_p:])
     step_offset = max(0, round((origin_date - last_obs_dt).days / 91.25))
     total_steps = max_h + step_offset
 
     preds: list[float] = []
     ses: list[float] = []
-    ar_coefs = best_coef[1:]
+    ar_coefs = best_ar
 
     # Compute exact MA(inf) impulse coefficients psi_j for forecast variance
     psi = [1.0]
@@ -100,10 +103,11 @@ def fit_ar_forecast(
         psi.append(val)
 
     for step in range(1, total_steps + 1):
-        x_next = np.array([1.0, *[history[-k] for k in range(1, best_p + 1)]], dtype=float)
-        y_hat = float(x_next @ best_coef)
-        history.append(y_hat)
-        preds.append(y_hat)
+        z_next = float(
+            np.dot(np.array([history_z[-k] for k in range(1, best_p + 1)], dtype=float), ar_coefs)
+        )
+        history_z.append(z_next)
+        preds.append(mu + z_next)
         var_h = (best_sigma**2) * sum(psi[j] ** 2 for j in range(step))
         ses.append(float(np.sqrt(max(var_h, 1e-6))))
 
@@ -171,6 +175,7 @@ def fit_random_walk_yield_forecast(
     if len(s) < 12:
         return []
 
+    last_obs_dt = s.index[-1].date()
     last_val = float(s.iloc[-1])
     diffs = s.diff().dropna().to_numpy(dtype=float)
     sigma_1q = float(np.median(np.abs(diffs - np.median(diffs))) * 1.4826)
@@ -181,7 +186,8 @@ def fit_random_walk_yield_forecast(
     cid = f"{country_iso}.{indicator_code}"
     for h in horizons:
         target_dt = add_quarters(origin_date, h)
-        se = round(sigma_1q * np.sqrt(max(h, 1)), 4)
+        raw_steps = max(1, round((target_dt - last_obs_dt).days / 91.25))
+        se = round(sigma_1q * np.sqrt(raw_steps), 4)
         pt = round(last_val, 4)
         q10, q25, q50, q75, q90 = quantiles_from_mean_se(pt, se)
         out.append(

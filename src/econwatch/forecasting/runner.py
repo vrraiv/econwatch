@@ -99,6 +99,7 @@ def run_forecast_pipeline(
         all_forecasts: list[ForecastOutput] = []
         all_metrics: list[BacktestMetricRow] = []
         summaries: list[CountryForecastSummary] = []
+        us_bvar_cache: dict[date, pd.DataFrame] = {}
 
         for iso in target_isos:
             t0 = time.perf_counter()
@@ -118,6 +119,7 @@ def run_forecast_pipeline(
                 ("POLICY_RATE", ("POLICY_RATE", "LEVEL")),
             ]:
                 if col_name in q_core.columns:
+                    ar_hs = [h for h in hs if h >= 1] if col_name == "POLICY_RATE" else hs
                     live_list.extend(
                         fit_ar_forecast(
                             q_core[col_name],
@@ -125,7 +127,7 @@ def run_forecast_pipeline(
                             indicator_code=ind_code,
                             target_transform=tfm,
                             origin_date=origin_q_end,
-                            horizons=hs,
+                            horizons=ar_hs,
                         )
                     )
 
@@ -199,15 +201,17 @@ def run_forecast_pipeline(
                 )
             )
 
-            # 7. Expanding-Window Out-of-Sample Backtest + Conformalized Convex Stacked Ensemble
+            # 7. Expanding-Window Publication-Lag-Aware Backtest + Nested OOS Stacked Ensemble
             bt_metrics: list[BacktestMetricRow] = []
             if run_backtest:
                 final_country_fcsts, bt_metrics = run_country_backtest_and_stack(
                     panel,
                     live_list,
                     us_exog_history=None if iso == "USA" else us_exog_history,
-                    n_origins=12,
-                    eval_horizons=(1, 2, 4),
+                    us_panel_full=None if iso == "USA" else us_panel,
+                    us_bvar_cache=None if iso == "USA" else us_bvar_cache,
+                    n_origins=16,
+                    eval_horizons=(0, 1, 2, 4),
                     include_dfm_backtest=True,
                 )
             else:
@@ -247,11 +251,11 @@ def run_forecast_pipeline(
         cur = conn.cursor()
         cur.execute("BEGIN TRANSACTION;")
         try:
-            # Replace live forecasts for touched countries on this origin_date
+            # Replace live forecasts ONLY for this origin_date so prior origins stay archived for surprise scoring
             for iso in target_isos:
                 cur.execute(
-                    "DELETE FROM forecasts WHERE canonical_id LIKE ? AND is_backtest = FALSE",
-                    [f"{iso}.%"],
+                    "DELETE FROM forecasts WHERE canonical_id LIKE ? AND is_backtest = FALSE AND origin_date = ?",
+                    [f"{iso}.%", origin_q_end],
                 )
                 if run_backtest:
                     cur.execute(

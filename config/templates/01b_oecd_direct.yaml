@@ -1,0 +1,168 @@
+# Direct OECD SDMX 3.0 Dissemination API Templates (Live 2026-Q3 QNA & 2026-10/11 CPI)
+# Supersedes lagging DBnomics OECD mirror for all non-US, non-Eurostat OECD & G20 economies:
+# AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG
+templates:
+  # --- 1. REAL & NOMINAL GDP (Live 2026-Q3 / NZL & ARG 2026-Q2) ---
+  - indicator_code: GDP_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.B1GQ._Z._Z._Z.IX.LR.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: GDP_NOMINAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.B1GQ._Z._Z._Z.XDC.V.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  # --- 2. REAL GDP EXPENDITURE COMPONENTS (Live 2026-Q3 Chained Volumes LCU Mn -> Bn) ---
+  - indicator_code: GDP_CONSUMPTION_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1M.S1.P3._Z._Z._T.XDC.L.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_GFCF_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P51G._Z._T._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_INV_RESIDENTIAL_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P51G.N111G._T._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_GROSS_CAP_FORM_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P5._Z._T._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_INVENTORIES_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P52._Z._T._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: LEVEL
+
+  - indicator_code: GDP_GOVT_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S13.S1.P3._Z._Z._T.XDC.L.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_EXPORTS_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P6._Z._Z._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  - indicator_code: GDP_IMPORTS_REAL
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA"
+    series_id_pattern: "Q.Y.{oecd_code}.S1.S1.P7._Z._Z._Z.XDC.L.N.T0102"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, NZL, GBR, JPN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, SAU, ZAF, ARG]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    use_local_currency: true
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+
+  # --- 3. LIVE CPI HEADLINE (Monthly & Quarterly Direct OECD Prices) ---
+  - indicator_code: CPI_HEADLINE
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL"
+    series_id_pattern: "{oecd_code}.M.N.CPI.IX._T.N."
+    require_field: oecd_code
+    eligible_countries: [CAN, KOR, IND, IDN, BRA, CHL, COL, MEX, ISR, ZAF]
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+
+  - indicator_code: CPI_HEADLINE
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL"
+    series_id_pattern: "{oecd_code}.Q.N.CPI.IX._T.N."
+    require_field: oecd_code
+    eligible_countries: [AUS, NZL]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT

@@ -177,11 +177,72 @@ export interface ActualHistorySeries {
   values: number[];
 }
 
+export interface WeoQuarterCell {
+  period: string;
+  value: number | null;
+  isForecast: boolean;
+}
+
+export interface WeoGdpRow {
+  countryIso: string;
+  countryName: string;
+  region: string;
+  tier: string;
+  isG10: boolean;
+  frequency: string;
+  provider: string;
+  latestPeriod: string;
+  priorYearLabel: string;
+  priorYearAvg: number | null;
+  currentYearLabel: string;
+  currentYearEst: number | null;
+  currentYearIsEst: boolean;
+  nextYearLabel: string;
+  nextYearFcst: number | null;
+  quarters: WeoQuarterCell[];
+}
+
+export interface WeoGdpTablePayload {
+  priorYear: number;
+  currentYear: number;
+  nextYear: number;
+  quarterHeaders: string[];
+  rows: WeoGdpRow[];
+}
+
 export interface ForecastsShard {
   builtAt: string;
   forecasts: ForecastRecord[];
   backtestMetrics: BacktestMetricRecord[];
   actualHistory: Record<string, ActualHistorySeries>;
+  weoGdpTable?: WeoGdpTablePayload;
+}
+
+export interface ChangeTrackerSeries {
+  canonicalId: string;
+  countryIso: string;
+  countryName: string;
+  region: string;
+  tier: string;
+  indicatorCode: string;
+  shortName: string;
+  category: string;
+  categoryLabel: string;
+  frequency: string;
+  displayUnit: string;
+  higherIsExpansionary: boolean | null;
+  latestPeriod: string;
+  latestObsDate: string;
+  latestReleaseDate: string;
+  revisionDelta: number | null;
+  /** Compact tuples: [obsDate, releaseDate, displayValue] */
+  points: [string, string, number][];
+}
+
+export interface ChangeTrackerShard {
+  builtAt: string;
+  asOfDate: string;
+  series: ChangeTrackerSeries[];
 }
 
 export interface QualityHealthShard {

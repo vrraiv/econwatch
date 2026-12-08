@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 from econwatch.config import Settings
+from econwatch.connectors.abs_direct import ABSDirectConnector
 from econwatch.connectors.base import BaseConnector
 from econwatch.connectors.bis_sdmx import BISSDMXConnector
 from econwatch.connectors.boc_valet import BoCValetConnector
 from econwatch.connectors.dbnomics import DBnomicsConnector
 from econwatch.connectors.eurostat_direct import EurostatDirectConnector
 from econwatch.connectors.fred_alfred import FREDConnector
+from econwatch.connectors.hk_censtatd import HKCenstatdConnector
 from econwatch.connectors.imf_datamapper import IMFDataMapperConnector
+from econwatch.connectors.imf_sdmx import IMFSDMXConnector
 from econwatch.connectors.markets import YFinanceConnector
+from econwatch.connectors.oecd_direct import OECDDirectConnector
+from econwatch.connectors.singstat_opendosm import OpenDOSMConnector, SingStatConnector
+from econwatch.connectors.statcan_wds import StatCanWDSConnector
 from econwatch.connectors.us_census import USCensusConnector
 from econwatch.connectors.world_bank import WorldBankConnector
 
@@ -19,6 +25,13 @@ CONNECTOR_CLASSES: dict[str, type[BaseConnector]] = {
     "US_CENSUS": USCensusConnector,
     "DBNOMICS": DBnomicsConnector,
     "EUROSTAT_DIRECT": EurostatDirectConnector,
+    "OECD_DIRECT": OECDDirectConnector,
+    "ABS_DIRECT": ABSDirectConnector,
+    "STATCAN_WDS": StatCanWDSConnector,
+    "IMF_SDMX": IMFSDMXConnector,
+    "HK_CENSTATD": HKCenstatdConnector,
+    "OPENDOSM": OpenDOSMConnector,
+    "SINGSTAT": SingStatConnector,
     "BIS_SDMX": BISSDMXConnector,
     "BOC_VALET": BoCValetConnector,
     "WORLD_BANK": WorldBankConnector,

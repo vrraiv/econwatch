@@ -293,8 +293,10 @@ def fit_bottom_up_gdp_forecast(
     resid = (gdp_yoy.loc[common_idx] - recon_hist).dropna()
     clean_mask = covid_scale_vector(resid.index, covid_scale=4.0) <= 1.01
     clean_resid = resid[clean_mask] if clean_mask.sum() >= 10 else resid
-    bias_adj = float(np.clip(clean_resid.mean(), -0.5, 0.5))
-    base_se = max(float(clean_resid.std(ddof=1)), 0.35)
+    # Use trailing half-sample OOS-like variance floor so accounting SE is never understated by in-sample fit
+    tail_resid = clean_resid.tail(max(12, len(clean_resid) // 2))
+    bias_adj = float(np.clip(tail_resid.mean(), -0.5, 0.5))
+    base_se = max(float(tail_resid.std(ddof=1)) * 1.15, 0.40)
 
     outputs: list[ForecastOutput] = []
     cid = f"{panel.country_iso}.GDP_REAL"
@@ -302,7 +304,7 @@ def fit_bottom_up_gdp_forecast(
         target_dt = add_quarters(origin_date, h)
         contribs: dict[str, float] = {}
         total_gdp = bias_adj
-        used_any = False
+        missing_any = False
 
         for c in valid_share_comps:
             val_c = comp_forecasts.get((c, target_dt))
@@ -312,13 +314,14 @@ def fit_bottom_up_gdp_forecast(
                 if ts in comp_yoy.index and pd.notna(comp_yoy.loc[ts, c]):
                     val_c = float(comp_yoy.loc[ts, c])
                 else:
-                    continue
-            used_any = True
+                    # Never silently drop a major expenditure component from the GDP identity!
+                    missing_any = True
+                    break
             contrib_pp = shares[c] * val_c
             contribs[_PRETTY_COMP.get(c, c)] = round(float(contrib_pp), 3)
             total_gdp += contrib_pp
 
-        if not used_any:
+        if missing_any or not contribs:
             continue
 
         se_h = round(base_se * np.sqrt(1.0 + 0.45 * max(h, 0)), 4)

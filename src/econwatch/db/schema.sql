@@ -282,17 +282,35 @@ ranked AS (
         obs_count,
         latest_obs_date,
         has_open_quarantine,
+        MAX(CASE WHEN obs_count > 0 AND NOT has_open_quarantine THEN latest_obs_date END)
+            OVER (PARTITION BY canonical_id) AS max_fresh_obs_date
+    FROM series_stats
+),
+ordered AS (
+    SELECT
+        series_uid,
+        canonical_id,
+        priority_rank,
+        obs_count,
+        latest_obs_date,
         ROW_NUMBER() OVER (
             PARTITION BY canonical_id
             ORDER BY
                 CASE WHEN obs_count > 0 THEN 0 ELSE 1 END ASC,
                 CASE WHEN has_open_quarantine THEN 1 ELSE 0 END ASC,
+                -- Fail over automatically from a dead/frozen rank-1 series (>12 months staler than freshest peer)
+                CASE
+                    WHEN max_fresh_obs_date IS NOT NULL
+                     AND latest_obs_date IS NOT NULL
+                     AND (max_fresh_obs_date - latest_obs_date) > 365
+                    THEN 1 ELSE 0
+                END ASC,
                 priority_rank ASC
         ) AS rn
-    FROM series_stats
+    FROM ranked
 )
 SELECT series_uid, canonical_id, priority_rank, obs_count, latest_obs_date
-FROM ranked
+FROM ordered
 WHERE rn = 1;
 
 CREATE OR REPLACE VIEW v_gold_observations AS

@@ -1,4 +1,4 @@
-"""Diebold-Rudebusch-Aruoba (2006) Joint Macro-Yield Dynamic Nelson-Siegel-Svensson Model (DRA_MACRO_DNS)."""
+"""Diebold-Rudebusch-Aruoba (2006) Joint Macro-Yield Fixed-Tau Dynamic Nelson-Siegel Model (DRA_MACRO_DNS)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from datetime import date
 
 import numpy as np
 import pandas as pd
+from scipy.stats import invwishart
 
 from econwatch.forecasting.models.base import (
     ForecastOutput,
@@ -16,10 +17,17 @@ from econwatch.forecasting.models.bvar_glp import (
     _build_glp_dummy_observations,
     _build_var_matrices,
     _dampen_companion,
+    _gaussian_ragged_edge_update,
     _niw_log_marginal_likelihood,
+    deterministic_seed,
 )
-from econwatch.forecasting.panel import CountryForecastPanel, add_quarters, quarter_label
-from econwatch.markets.nss import NSSParams, eval_svensson_zero
+from econwatch.forecasting.panel import (
+    FIXED_DL_TAU,
+    CountryForecastPanel,
+    add_quarters,
+    eval_fixed_tau_diebold_li,
+    quarter_label,
+)
 
 
 def fit_dra_macro_dns_forecast(
@@ -31,22 +39,20 @@ def fit_dra_macro_dns_forecast(
     n_draws: int = 400,
     is_backtest: bool = False,
 ) -> list[ForecastOutput]:
-    """Joint Macro-Yield state-space VAR on [BETA0, BETA1, BETA2, GDP_YOY, CORE_CPI_YOY, POLICY_RATE].
+    """Joint Macro-Yield state-space VAR on fixed-tau Diebold-Li factors [DL_LEVEL, DL_SLOPE, DL_CURV] + Macro.
 
-    Projects coherent sovereign curves (YIELD_02Y, YIELD_05Y, YIELD_10Y, YIELD_30Y, SLOPE_2S10S)
-    by mapping simulated Svensson Level/Slope/Curvature draws through `eval_svensson_zero` with
-    short-end policy-rate consistency anchoring.
+    Addresses both time-varying tau non-comparability and ragged-edge financial data loss:
+    - Factors (L_t, S_t, C_t) are projected using strictly fixed tau = 1.65 yr across all quarters t.
+    - Live observed Q4 curve factors & policy rates are retained via exact Schur-complement Gaussian
+      conditioning rather than truncated back to GDP's publication lag.
+    - Predictive intervals propagate both NIW parameter uncertainty and innovation shocks.
     """
     q = panel.quarterly_core.copy().sort_index()
-    y_cols = [
-        c
-        for c in ("YC_Y02", "YC_Y05", "YC_Y10", "YC_Y30")
-        if c in q.columns and q[c].dropna().shape[0] >= 18
-    ]
-    if len(y_cols) < 2:
+    dl_cols = ["DL_LEVEL", "DL_SLOPE", "DL_CURV"]
+    if not all(c in q.columns and q[c].dropna().shape[0] >= 18 for c in dl_cols):
         return []
 
-    ref_max_ts = max(q[c].dropna().index.max() for c in y_cols)
+    ref_max_ts = max(q[c].dropna().index.max() for c in dl_cols)
     stale_cutoff = ref_max_ts - pd.Timedelta(days=280)
 
     macro_cols = [
@@ -57,24 +63,15 @@ def fit_dra_macro_dns_forecast(
         and q[c].dropna().index.max() >= stale_cutoff
     ]
 
-    # Use collinearity-free principal zero-coupon curve points [Y02, Y05, Y10, (Y30)] jointly with macro factors
-    # (equivalent to fixed-tau Diebold-Rudebusch-Aruoba 2006 factor span without time-varying Svensson beta2/beta3 blowups!)
-    # Only fall back to explicit Svensson factor VAR when beta3 == 0 identically (pure 3-factor NS like NOR).
-    has_pure_3factor_ns = (
-        all(c in q.columns and q[c].dropna().shape[0] >= 18 for c in ("BETA0", "BETA1", "BETA2"))
-        and ("BETA3" not in q.columns or float(q["BETA3"].abs().quantile(0.95)) < 1e-3)
-        and float(q["BETA2"].abs().quantile(0.95)) <= 12.0
-        and float(q["BETA0"].abs().quantile(0.95)) <= 15.0
+    # Drop DL_CURV if identically zero (2-point curves) so covariance stays full rank
+    active_dl_cols = (
+        dl_cols
+        if float(q["DL_CURV"].dropna().std()) > 1e-4
+        else ["DL_LEVEL", "DL_SLOPE"]
     )
-    beta_extreme = not has_pure_3factor_ns
-
-    if not beta_extreme:
-        state_cols = ["BETA0", "BETA1", "BETA2", *macro_cols]
-        df = q[state_cols].interpolate(limit=2, limit_area="inside").dropna()
-    else:
-        state_cols = [*y_cols, *macro_cols]
-        df = q[state_cols].interpolate(limit=2, limit_area="inside").dropna()
-
+    state_cols = [*active_dl_cols, *macro_cols]
+    df_raw = q[state_cols].copy().sort_index()
+    df = df_raw.interpolate(limit=2, limit_area="inside").dropna()
     if len(df) < 18:
         return []
 
@@ -88,22 +85,25 @@ def fit_dra_macro_dns_forecast(
         [max(float(np.median(np.abs(np.diff(mat[:, j])))) * 1.4826, 0.20) for j in range(n)],
         dtype=float,
     )
-    # Near-unit-root Diebold-Li / Christensen-Diebold-Rudebusch prior on sovereign yields & level factor
-    # prevents spurious mean-reversion toward ZIRP sample averages during higher-for-longer regimes
+    # Near-unit-root Diebold-Li / Christensen-Diebold-Rudebusch persistence on level & policy rate
     prior_rho = np.array(
         [
             0.98
-            if c in {"BETA0", "YC_Y02", "YC_Y05", "YC_Y10", "YC_Y30"}
-            else (0.93 if c in {"BETA1", "POLICY_RATE"} else 0.78)
+            if c == "DL_LEVEL"
+            else (0.93 if c in {"DL_SLOPE", "POLICY_RATE"} else (0.85 if c == "DL_CURV" else 0.78))
             for c in state_cols
         ],
         dtype=float,
     )
     y_init_mean = np.mean(mat[-min(12, T_all) :], axis=0)
+    y_sample_mean = np.mean(mat, axis=0)
 
     best_ml = -1e18
     best_B = np.zeros((X_raw.shape[1], n))
     best_Sigma = np.eye(n)
+    best_Omega1 = np.eye(X_raw.shape[1]) * 1e-4
+    best_Psi1 = np.eye(n)
+    best_df = float(len(Y_raw) + n + 2)
     best_cscale = 3.0
 
     for lam in (0.08, 0.15, 0.28):
@@ -118,107 +118,168 @@ def fit_dra_macro_dns_forecast(
                 mu_soc=mu_soc,
                 delta_dio=0.5,
             )
-            scales = covid_scale_vector(eff_index, covid_scale=3.0)
-            ml, B_hat, Sigma_hat, _ = _niw_log_marginal_likelihood(
+            scales = covid_scale_vector(eff_index, covid_scale=best_cscale)
+            ml, B_hat, Sigma_hat, Omega1, Psi1, df_p = _niw_log_marginal_likelihood(
                 Y_raw / scales[:, None],
                 X_raw / scales[:, None],
                 Y_d,
                 X_d,
                 scales,
+                ar_scales=ar_scales,
             )
             if ml > best_ml:
                 best_ml = ml
                 best_B = B_hat
                 best_Sigma = Sigma_hat
+                best_Omega1 = Omega1
+                best_Psi1 = Psi1
+                best_df = df_p
 
-    B_stable = _dampen_companion(best_B, n, lag_p, max_eig=0.985)
+    B_stable = _dampen_companion(best_B, n, lag_p, max_eig=0.985, sample_mean=y_sample_mean)
     Sigma_pred = 0.5 * (best_Sigma + best_Sigma.T) + 1e-6 * np.eye(n)
-    chol = np.linalg.cholesky(Sigma_pred)
 
     last_obs_dt = df.index[-1].date()
     step_offset = max(0, round((origin_date - last_obs_dt).days / 91.25))
     max_h = max(horizons)
-    total_steps = max_h + step_offset
+    total_steps = max(1, max_h + step_offset)
 
-    rng = np.random.default_rng(abs(hash(("DRA_DNS", panel.country_iso, origin_date.isoformat()))) % (2**32))
-    sim_states = np.zeros((n_draws, total_steps, n), dtype=float)
+    # Retain live ragged-edge observed yield curve factors & policy rates through origin_date!
+    ragged_obs_by_step: dict[int, dict[int, float]] = {}
+    for s in range(min(total_steps, step_offset + 1)):
+        step_dt = add_quarters(last_obs_dt, s + 1)
+        if step_dt > origin_date:
+            break
+        ts = pd.Timestamp(step_dt)
+        if ts in df_raw.index:
+            obs_s: dict[int, float] = {}
+            for j, col in enumerate(state_cols):
+                v = df_raw.loc[ts, col]
+                if pd.notna(v) and np.isfinite(float(v)):
+                    obs_s[j] = float(v)
+            if obs_s:
+                ragged_obs_by_step[s] = obs_s
+
+    # Deterministic mean path conditioned on live ragged-edge curve factors
     mean_states = np.zeros((total_steps, n), dtype=float)
-
     hist_m = list(mat[-lag_p:])
     for s in range(total_steps):
         x_v = np.concatenate([*[hist_m[-k] for k in range(1, lag_p + 1)], [1.0]])
         yn = x_v @ B_stable
+        if s in ragged_obs_by_step:
+            yn, _ = _gaussian_ragged_edge_update(yn, Sigma_pred, ragged_obs_by_step[s])
         mean_states[s] = yn
         hist_m.append(yn)
 
+    # Monte Carlo predictive draws with NIW parameter + innovation uncertainty
+    rng = np.random.default_rng(deterministic_seed("DRA_DNS", panel.country_iso, origin_date.isoformat()))
+    Omega1_sym = 0.5 * (best_Omega1 + best_Omega1.T) + 1e-8 * np.eye(best_Omega1.shape[0])
+    try:
+        L_omega = np.linalg.cholesky(Omega1_sym)
+    except np.linalg.LinAlgError:
+        ev, evec = np.linalg.eigh(Omega1_sym)
+        L_omega = evec @ np.diag(np.sqrt(np.maximum(ev, 1e-8)))
+    iw_scale = 0.5 * (best_Psi1 + best_Psi1.T) + 1e-6 * np.eye(n)
+    iw_df = max(best_df, float(n + 3))
+    chol_base = np.linalg.cholesky(Sigma_pred)
+
+    sim_states = np.zeros((n_draws, total_steps, n), dtype=float)
     for d in range(n_draws):
+        try:
+            Sigma_d = invwishart.rvs(df=iw_df, scale=iw_scale, random_state=rng)
+            Sigma_d = 0.5 * (Sigma_d + Sigma_d.T) + 1e-6 * np.eye(n)
+            L_sig = np.linalg.cholesky(Sigma_d)
+            B_d = _dampen_companion(
+                B_stable + L_omega @ rng.standard_normal(B_stable.shape) @ L_sig.T,
+                n,
+                lag_p,
+                max_eig=0.988,
+                sample_mean=y_sample_mean,
+            )
+        except Exception:
+            Sigma_d = Sigma_pred
+            L_sig = chol_base
+            B_d = B_stable
+
         hist_d = [v.copy() for v in mat[-lag_p:]]
-        shocks = rng.standard_normal((total_steps, n)) @ chol.T
+        shocks = rng.standard_normal((total_steps, n)) @ L_sig.T
         for s in range(total_steps):
             x_v = np.concatenate([*[hist_d[-k] for k in range(1, lag_p + 1)], [1.0]])
-            yn = x_v @ B_stable + shocks[s]
+            y_pred_d = x_v @ B_d
+            if s in ragged_obs_by_step:
+                mu_c, Sig_c = _gaussian_ragged_edge_update(y_pred_d, Sigma_d, ragged_obs_by_step[s])
+                if np.max(np.diag(Sig_c)) > 1e-9:
+                    ev_c, evec_c = np.linalg.eigh(Sig_c)
+                    L_c = evec_c @ np.diag(np.sqrt(np.maximum(ev_c, 0.0)))
+                    yn = mu_c + L_c @ rng.standard_normal(n)
+                else:
+                    yn = mu_c
+            else:
+                yn = y_pred_d + shocks[s]
             sim_states[d, s] = yn
             hist_d.append(yn)
 
-    # Reconstruct target maturity curves [2Y, 5Y, 10Y, 30Y] and 2s10s slope (bps) on every Monte Carlo draw
-    meta = panel.latest_curve_meta
-    tau1 = meta.get("tau1", 1.5)
-    tau2 = meta.get("tau2", 6.0)
-    beta3_fixed = meta.get("beta3", 0.0)
-    has_30y = bool(meta.get("has_30y", 0.0) >= 0.5)
-    policy_idx = state_cols.index("POLICY_RATE") if "POLICY_RATE" in state_cols else None
-
+    # Reconstruct coherent zero-coupon curve points [2Y, 5Y, 10Y, (30Y)] & 2s10s slope via exact fixed-tau DL loadings
+    has_30y = bool(panel.latest_curve_meta.get("has_30y", 0.0) >= 0.5)
     target_tenors: list[tuple[str, float]] = [
         ("YIELD_02Y", 2.0),
         ("YIELD_05Y", 5.0),
         ("YIELD_10Y", 10.0),
     ]
-    if has_30y and (not beta_extreme or "YC_Y30" in state_cols):
+    if has_30y:
         target_tenors.append(("YIELD_30Y", 30.0))
 
-    # Build draws dictionary: ind_code -> array(n_draws, total_steps)
-    yield_draws: dict[str, np.ndarray] = {}
-    yield_means: dict[str, np.ndarray] = {}
+    t_arr = np.array([t for _, t in target_tenors], dtype=float)
+    has_curv = "DL_CURV" in active_dl_cols
+    yield_means: dict[str, np.ndarray] = {code: np.zeros(total_steps, dtype=float) for code, _ in target_tenors}
+    yield_draws: dict[str, np.ndarray] = {
+        code: np.zeros((n_draws, total_steps), dtype=float) for code, _ in target_tenors
+    }
 
-    if not beta_extreme:
-        t_list = [t for _, t in target_tenors]
-        for code, _ in target_tenors:
-            yield_draws[code] = np.zeros((n_draws, total_steps), dtype=float)
-            yield_means[code] = np.zeros(total_steps, dtype=float)
+    # Compute last observed per-tenor Diebold-Li fit residual (observed_y - dl_fitted_y) and decay it
+    # geometrically (0.75^h) so DNS projects observed spot yields without persistent factor-fit bias!
+    tenor_to_yc_col = {
+        "YIELD_02Y": "YC_Y02",
+        "YIELD_05Y": "YC_Y05",
+        "YIELD_10Y": "YC_Y10",
+        "YIELD_30Y": "YC_Y30",
+    }
+    fit_resid_by_code: dict[str, float] = {}
+    last_dl_ts = q["DL_LEVEL"].dropna().index.max()
+    if pd.notna(last_dl_ts):
+        lv_last = float(q.loc[last_dl_ts, "DL_LEVEL"])
+        sl_last = float(q.loc[last_dl_ts, "DL_SLOPE"])
+        cv_last = float(q.loc[last_dl_ts, "DL_CURV"]) if has_curv and pd.notna(q.loc[last_dl_ts, "DL_CURV"]) else 0.0
+        fitted_last = eval_fixed_tau_diebold_li(t_arr, lv_last, sl_last, cv_last, tau=FIXED_DL_TAU)
+        for k, (code, _) in enumerate(target_tenors):
+            yc_c = tenor_to_yc_col.get(code)
+            if yc_c and yc_c in q.columns and pd.notna(q.loc[last_dl_ts, yc_c]):
+                obs_last = float(q.loc[last_dl_ts, yc_c])
+                fit_resid_by_code[code] = float(np.clip(obs_last - float(fitted_last[k]), -0.75, 0.75))
 
-        for s in range(total_steps):
-            b0_m, b1_m, b2_m = float(mean_states[s, 0]), float(mean_states[s, 1]), float(mean_states[s, 2])
-            if policy_idx is not None:
-                # Soft policy-rate consistency anchor on short end (beta0 + beta1 ~ policy_rate)
-                r_pol = float(mean_states[s, policy_idx])
-                b1_m = 0.75 * b1_m + 0.25 * (r_pol - b0_m)
-            pm = NSSParams(b0_m, b1_m, b2_m, beta3_fixed, tau1, tau2, 0.0, "ECONWATCH_NSS_FIT")
-            ym = eval_svensson_zero(t_list, pm)
-            for k, (code, _) in enumerate(target_tenors):
-                yield_means[code][s] = float(ym[k])
+    for s in range(total_steps):
+        lv_m = float(mean_states[s, 0])
+        sl_m = float(mean_states[s, 1])
+        cv_m = float(mean_states[s, 2]) if has_curv else 0.0
+        ym = eval_fixed_tau_diebold_li(t_arr, lv_m, sl_m, cv_m, tau=FIXED_DL_TAU)
+        decay_s = 0.75 ** max(s - step_offset + 1, 0)
+        for k, (code, _) in enumerate(target_tenors):
+            adj = fit_resid_by_code.get(code, 0.0) * decay_s
+            yield_means[code][s] = float(ym[k]) + adj
 
-            for d in range(n_draws):
-                b0, b1, b2 = float(sim_states[d, s, 0]), float(sim_states[d, s, 1]), float(sim_states[d, s, 2])
-                if policy_idx is not None:
-                    r_pol_d = float(sim_states[d, s, policy_idx])
-                    b1 = 0.75 * b1 + 0.25 * (r_pol_d - b0)
-                pd_nss = NSSParams(b0, b1, b2, beta3_fixed, tau1, tau2, 0.0, "ECONWATCH_NSS_FIT")
-                yd = eval_svensson_zero(t_list, pd_nss)
-                for k, (code, _) in enumerate(target_tenors):
-                    yield_draws[code][d, s] = float(yd[k])
-    else:
-        col_map = {"YIELD_02Y": "YC_Y02", "YIELD_05Y": "YC_Y05", "YIELD_10Y": "YC_Y10", "YIELD_30Y": "YC_Y30"}
-        for code, _ in target_tenors:
-            cname = col_map[code]
-            if cname in state_cols:
-                j = state_cols.index(cname)
-                yield_means[code] = mean_states[:, j]
-                yield_draws[code] = sim_states[:, :, j]
+        lv_d = sim_states[:, s, 0]
+        sl_d = sim_states[:, s, 1]
+        cv_d = sim_states[:, s, 2] if has_curv else np.zeros(n_draws, dtype=float)
+        x = np.maximum(t_arr / FIXED_DL_TAU, 1e-6)
+        l2 = (1.0 - np.exp(-x)) / x
+        l3 = l2 - np.exp(-x)
+        # Vectorized evaluation across all Monte Carlo draws: (n_draws, n_tenors)
+        yd = lv_d[:, None] + sl_d[:, None] * l2[None, :] + cv_d[:, None] * l3[None, :]
+        for k, (code, _) in enumerate(target_tenors):
+            adj = fit_resid_by_code.get(code, 0.0) * decay_s
+            yield_draws[code][:, s] = yd[:, k] + adj
 
-    # Add coherent 2s10s slope (in bps)
-    if "YIELD_10Y" in yield_means and "YIELD_02Y" in yield_means:
-        yield_means["SLOPE_2S10S"] = (yield_means["YIELD_10Y"] - yield_means["YIELD_02Y"]) * 100.0
-        yield_draws["SLOPE_2S10S"] = (yield_draws["YIELD_10Y"] - yield_draws["YIELD_02Y"]) * 100.0
+    yield_means["SLOPE_2S10S"] = (yield_means["YIELD_10Y"] - yield_means["YIELD_02Y"]) * 100.0
+    yield_draws["SLOPE_2S10S"] = (yield_draws["YIELD_10Y"] - yield_draws["YIELD_02Y"]) * 100.0
 
     outputs: list[ForecastOutput] = []
     for ind_code, means_arr in yield_means.items():
@@ -228,7 +289,10 @@ def fit_dra_macro_dns_forecast(
 
         for h in horizons:
             target_dt = add_quarters(origin_date, h)
-            step_idx = max(1, round((target_dt - last_obs_dt).days / 91.25)) - 1
+            raw_steps = round((target_dt - last_obs_dt).days / 91.25)
+            if raw_steps <= 0:
+                continue
+            step_idx = raw_steps - 1
             if step_idx < 0 or step_idx >= total_steps:
                 continue
             d_h = draws_arr[:, step_idx]
@@ -237,14 +301,14 @@ def fit_dra_macro_dns_forecast(
             se = float(np.std(d_h, ddof=1))
 
             drv: dict[str, object] = {
-                "representation": "macro_curve_points_var" if beta_extreme else "svensson_factor_dns",
+                "representation": "fixed_tau_diebold_li_dns",
+                "fixed_tau_years": FIXED_DL_TAU,
                 "macro_factors": macro_cols,
-                "covid_scale": best_cscale,
+                "ragged_edge_conditioned": bool(ragged_obs_by_step),
+                "proj_dl_level": round(float(mean_states[step_idx, 0]), 3),
+                "proj_dl_slope": round(float(mean_states[step_idx, 1]), 3),
+                "proj_dl_curv": round(float(mean_states[step_idx, 2]), 3) if has_curv else 0.0,
             }
-            if not beta_extreme:
-                drv["proj_beta0_level"] = round(float(mean_states[step_idx, 0]), 3)
-                drv["proj_beta1_slope"] = round(float(mean_states[step_idx, 1]), 3)
-                drv["proj_beta2_curv"] = round(float(mean_states[step_idx, 2]), 3)
 
             outputs.append(
                 ForecastOutput(
@@ -253,7 +317,7 @@ def fit_dra_macro_dns_forecast(
                     indicator_code=ind_code,
                     model_family="YIELD_CURVE_DNS",
                     model_id="DRA_MACRO_DNS",
-                    model_version="1.0",
+                    model_version="2.0",
                     origin_date=origin_date,
                     target_date=target_dt,
                     target_period_label=quarter_label(target_dt),

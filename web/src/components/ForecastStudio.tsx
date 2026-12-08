@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   createColumnHelper,
   flexRender,
@@ -7,12 +7,13 @@ import {
   type SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import { Award, BarChart3, Download, Layers, Sparkles, TrendingUp } from "lucide-react";
+import { Award, BarChart3, Download, Globe2, Layers, Sparkles, TrendingUp } from "lucide-react";
 import type {
   BacktestMetricRecord,
   CountryMeta,
   ForecastRecord,
   ForecastsShard,
+  WeoGdpRow,
 } from "../types";
 import { FanChart, type FanPoint, type OverlayModelLine } from "./FanChart";
 
@@ -21,7 +22,52 @@ interface ForecastStudioProps {
   countries: CountryMeta[];
 }
 
-type TableSubTab = "nowcast" | "macro_matrix" | "yield_matrix" | "backtest";
+type TableSubTab = "weo_gdp" | "nowcast" | "macro_matrix" | "yield_matrix" | "backtest";
+
+const WEO_REGION_GROUPS: { title: string; isos: string[] }[] = [
+  { title: "North America", isos: ["USA", "CAN", "MEX"] },
+  {
+    title: "Euro Area",
+    isos: ["EA20", "DEU", "FRA", "ITA", "ESP", "NLD", "BEL", "AUT", "IRL", "FIN", "PRT"],
+  },
+  {
+    title: "Other Advanced & Central Europe",
+    isos: ["GBR", "CHE", "SWE", "NOR", "DNK", "POL", "CZE", "HUN", "ROU"],
+  },
+  {
+    title: "Asia-Pacific Advanced",
+    isos: ["JPN", "AUS", "NZL", "KOR", "SGP", "HKG", "TWN"],
+  },
+  {
+    title: "Emerging Asia",
+    isos: ["CHN", "IND", "IDN", "MYS", "THA", "PHL", "VNM"],
+  },
+  {
+    title: "Latin America",
+    isos: ["BRA", "CHL", "COL", "PER", "ARG"],
+  },
+  {
+    title: "Middle East & Africa",
+    isos: ["SAU", "ARE", "ISR", "TUR", "ZAF", "EGY", "NGA"],
+  },
+];
+
+function exportWeoGdpCsv(rows: WeoGdpRow[], qHeaders: string[]) {
+  const header = `country_iso,country_name,region,provider,latest_period,prior_year,current_year_est,next_year_fcst,${qHeaders.join(",")}\n`;
+  const body = rows
+    .map(
+      (r) =>
+        `${r.countryIso},"${r.countryName}",${r.region},${r.provider},${r.latestPeriod},${r.priorYearAvg ?? ""},${r.currentYearEst ?? ""},${r.nextYearFcst ?? ""},${r.quarters.map((q) => q.value ?? "").join(",")}`,
+    )
+    .join("\n");
+  const blob = new Blob([header + body], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "econwatch_weo_gdp_report.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 const MODEL_META: Record<string, { label: string; short: string; color: string; badge: string }> = {
   ENSEMBLE_STACKED: {
@@ -154,7 +200,8 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
   ]);
 
   // Sub-table state
-  const [subTab, setSubTab] = useState<TableSubTab>("nowcast");
+  const [subTab, setSubTab] = useState<TableSubTab>("weo_gdp");
+  const [weoOnlyG10, setWeoOnlyG10] = useState<boolean>(false);
   const [nowcastTarget, setNowcastTarget] = useState<"GDP_REAL" | "CPI_HEADLINE">("GDP_REAL");
   const [nowcastHorizon, setNowcastHorizon] = useState<0 | 1>(0);
 
@@ -772,15 +819,16 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
         </div>
       </div>
 
-      {/* 4 Dedicated Forecast Table Navigation */}
+      {/* 5 Dedicated Forecast Table Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              ["nowcast", "1. Nowcast Studio (Q0 / +1Q)", Sparkles],
-              ["macro_matrix", "2. Macro Horizon Matrix (Q0–Q+8)", TrendingUp],
-              ["yield_matrix", "3. Sovereign Yield & Rate Paths", Layers],
-              ["backtest", "4. Backtest Accuracy Leaderboard", Award],
+              ["weo_gdp", "1. WEO Regional GDP Report", Globe2],
+              ["nowcast", "2. Nowcast Studio (Q0 / +1Q)", Sparkles],
+              ["macro_matrix", "3. Macro Horizon Matrix (Q0–Q+8)", TrendingUp],
+              ["yield_matrix", "4. Sovereign Yield & Rate Paths", Layers],
+              ["backtest", "5. Backtest Accuracy Leaderboard", Award],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -802,7 +850,201 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
         </span>
       </div>
 
-      {/* TABLE 1: NOWCAST & NEAR-TERM STUDIO */}
+      {/* TABLE 0 / 1: IMF WEO-STYLE REGIONAL REAL GDP REPORTING TABLE */}
+      {subTab === "weo_gdp" && shard.weoGdpTable && (
+        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Global Real GDP Growth — Annual Averages &amp; Quarterly Path (YoY %)
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                IMF WEO geographic layout · Realized annual averages ({shard.weoGdpTable.priorYear}),
+                current-year estimate ({shard.weoGdpTable.currentYear}E combining actuals + Stacked Ensemble),
+                and quarterly YoY trajectory. <span className="text-cyan-300">Cyan italic</span> = Model Forecast.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-xs">
+                <button
+                  onClick={() => setWeoOnlyG10(false)}
+                  className={`rounded-md px-2.5 py-1 ${
+                    !weoOnlyG10 ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400"
+                  }`}
+                >
+                  All 49 Economies
+                </button>
+                <button
+                  onClick={() => setWeoOnlyG10(true)}
+                  className={`rounded-md px-2.5 py-1 ${
+                    weoOnlyG10 ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400"
+                  }`}
+                >
+                  G10 Forecasted (13)
+                </button>
+              </div>
+              <button
+                onClick={() =>
+                  exportWeoGdpCsv(
+                    shard.weoGdpTable!.rows.filter((r) => !weoOnlyG10 || r.isG10),
+                    shard.weoGdpTable!.quarterHeaders,
+                  )
+                }
+                className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-cyan-300 hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" /> CSV
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b-2 border-slate-700 bg-slate-900/95 text-[11px] text-slate-300">
+                <tr>
+                  <th className="px-3 py-2.5 font-semibold">Economy</th>
+                  <th className="px-2 py-2.5 text-center text-[10px] font-normal text-slate-400">
+                    Source / Latest
+                  </th>
+                  <th className="border-l border-slate-800 px-2.5 py-2.5 text-right font-semibold text-slate-200">
+                    {shard.weoGdpTable.priorYear}
+                    <div className="text-[9px] font-normal text-slate-500">Annual Avg</div>
+                  </th>
+                  <th className="px-2.5 py-2.5 text-right font-semibold text-cyan-200">
+                    {shard.weoGdpTable.currentYear}E
+                    <div className="text-[9px] font-normal text-cyan-400/70">Curr Yr Est</div>
+                  </th>
+                  <th className="border-r border-slate-800 px-2.5 py-2.5 text-right font-semibold text-indigo-200">
+                    {shard.weoGdpTable.nextYear}F
+                    <div className="text-[9px] font-normal text-indigo-400/70">Next Yr Fcst</div>
+                  </th>
+                  {shard.weoGdpTable.quarterHeaders.map((qh, idx) => (
+                    <th
+                      key={qh}
+                      className={`px-2 py-2.5 text-right font-mono ${
+                        idx === 0 ? "text-slate-200" : "text-cyan-300"
+                      }`}
+                    >
+                      {qh}
+                      <div className="font-sans text-[9px] font-normal text-slate-500">
+                        {idx === 0 ? "Actual" : idx === 1 ? "Nowcast" : `+${idx - 1}Q`}
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/50">
+                {WEO_REGION_GROUPS.map((grp) => {
+                  const rowByIso = new Map(shard.weoGdpTable!.rows.map((r) => [r.countryIso, r]));
+                  const grpRows = grp.isos
+                    .map((iso) => rowByIso.get(iso))
+                    .filter((r): r is WeoGdpRow => Boolean(r) && (!weoOnlyG10 || r!.isG10));
+                  if (grpRows.length === 0) return null;
+
+                  const avgCol = (vals: (number | null)[]) => {
+                    const clean = vals.filter((v): v is number => v !== null && Number.isFinite(v));
+                    return clean.length > 0
+                      ? clean.reduce((a, b) => a + b, 0) / clean.length
+                      : null;
+                  };
+                  const regPrior = avgCol(grpRows.map((r) => r.priorYearAvg));
+                  const regCurr = avgCol(grpRows.map((r) => r.currentYearEst));
+                  const regNext = avgCol(grpRows.map((r) => r.nextYearFcst));
+
+                  return (
+                    <Fragment key={grp.title}>
+                      <tr className="bg-slate-900/95 font-semibold text-cyan-300">
+                        <td colSpan={2} className="px-3 py-1.5 text-[11px] uppercase tracking-wider">
+                          {grp.title} ({grpRows.length})
+                        </td>
+                        <td className="border-l border-slate-800 px-2.5 py-1.5 text-right font-mono text-[11px] text-slate-300">
+                          {fmt(regPrior, 2, "%")}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-mono text-[11px] text-cyan-200">
+                          {fmt(regCurr, 2, "%")}
+                        </td>
+                        <td className="border-r border-slate-800 px-2.5 py-1.5 text-right font-mono text-[11px] text-indigo-200">
+                          {fmt(regNext, 2, "%")}
+                        </td>
+                        {shard.weoGdpTable!.quarterHeaders.map((qh, qi) => {
+                          const qAvg = avgCol(grpRows.map((r) => r.quarters[qi]?.value ?? null));
+                          return (
+                            <td
+                              key={qh}
+                              className="px-2 py-1.5 text-right font-mono text-[11px] text-slate-400"
+                            >
+                              {fmt(qAvg, 2, "%")}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                      {grpRows.map((r) => {
+                        const clickable = availableIsos.includes(r.countryIso);
+                        return (
+                          <tr
+                            key={r.countryIso}
+                            onClick={() =>
+                              clickable && focusFan(r.countryIso, "GDP_REAL", "ENSEMBLE_STACKED")
+                            }
+                            className={`${
+                              clickable ? "cursor-pointer hover:bg-slate-800/60" : "opacity-85"
+                            } ${
+                              activeIso === r.countryIso && activeFanIndicator === "GDP_REAL"
+                                ? "bg-cyan-950/30"
+                                : ""
+                            }`}
+                          >
+                            <td className="px-3 py-1.5 whitespace-nowrap">
+                              <span className="font-mono font-semibold text-white">
+                                {r.countryIso}
+                              </span>{" "}
+                              <span className="text-slate-300">{r.countryName}</span>
+                            </td>
+                            <td className="px-2 py-1.5 text-center font-mono text-[10px] text-slate-400 whitespace-nowrap">
+                              {r.provider.replace("_DIRECT", "").replace("_WDS", "")} ·{" "}
+                              <span className="text-slate-300">{r.latestPeriod}</span>
+                            </td>
+                            <td className="border-l border-slate-800 px-2.5 py-1.5 text-right font-mono text-slate-200">
+                              {fmt(r.priorYearAvg, 2, "%")}
+                            </td>
+                            <td
+                              className={`px-2.5 py-1.5 text-right font-mono font-semibold ${
+                                r.currentYearIsEst ? "text-cyan-200 italic" : "text-white"
+                              }`}
+                            >
+                              {fmt(r.currentYearEst, 2, "%")}
+                            </td>
+                            <td className="border-r border-slate-800 px-2.5 py-1.5 text-right font-mono italic text-indigo-200">
+                              {fmt(r.nextYearFcst, 2, "%")}
+                            </td>
+                            {r.quarters.map((q) => (
+                              <td
+                                key={q.period}
+                                className={`px-2 py-1.5 text-right font-mono ${
+                                  q.value === null
+                                    ? "text-slate-700"
+                                    : q.isForecast
+                                      ? "bg-cyan-950/20 text-cyan-300 italic"
+                                      : q.value < 0
+                                        ? "text-rose-300"
+                                        : "text-slate-100"
+                                }`}
+                              >
+                                {fmt(q.value, 2, "%")}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TABLE 2: NOWCAST & NEAR-TERM STUDIO */}
       {subTab === "nowcast" && (
         <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

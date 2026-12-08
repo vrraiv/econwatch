@@ -196,7 +196,7 @@ countries:
   - { iso3: KOR, iso2: KR, name: South Korea, region: Asia-Pacific, tier: G20_NON_G10, currency: KRW, central_bank: Bank of Korea, is_g20: true, is_oecd: true, oecd_code: KOR, bis_code: KR, imf_code: KR }
   - { iso3: MEX, iso2: MX, name: Mexico, region: Americas, tier: G20_NON_G10, currency: MXN, central_bank: Banco de Mexico, is_g20: true, is_oecd: true, oecd_code: MEX, bis_code: MX, imf_code: MX }
   - { iso3: IDN, iso2: ID, name: Indonesia, region: Asia-Pacific, tier: G20_NON_G10, currency: IDR, central_bank: Bank Indonesia, is_g20: true, oecd_code: IDN, bis_code: ID, imf_code: ID }
-  - { iso3: SAU, iso2: SA, name: Saudi Arabia, region: EMEA, tier: G20_NON_G10, currency: SAR, central_bank: Saudi Central Bank, is_g20: true, bis_code: SA, imf_code: SA }
+  - { iso3: SAU, iso2: SA, name: Saudi Arabia, region: EMEA, tier: G20_NON_G10, currency: SAR, central_bank: Saudi Central Bank, is_g20: true, oecd_code: SAU, bis_code: SA, imf_code: SA }
   - { iso3: TUR, iso2: TR, name: Turkey, region: EMEA, tier: G20_NON_G10, currency: TRY, central_bank: Central Bank of Turkey, is_g20: true, is_oecd: true, oecd_code: TUR, eurostat_code: TR, bis_code: TR, imf_code: TR }
   - { iso3: ARG, iso2: AR, name: Argentina, region: Americas, tier: G20_NON_G10, currency: ARS, central_bank: Central Bank of Argentina, is_g20: true, oecd_code: ARG, bis_code: AR, imf_code: AR }
   - { iso3: ZAF, iso2: ZA, name: South Africa, region: EMEA, tier: G20_NON_G10, currency: ZAR, central_bank: South African Reserve Bank, is_g20: true, oecd_code: ZAF, bis_code: ZA, imf_code: ZA }

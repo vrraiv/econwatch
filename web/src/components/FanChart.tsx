@@ -1,5 +1,11 @@
-import { useEffect, useRef } from "react";
-import * as echarts from "echarts";
+import { useMemo } from "react";
+import type * as echarts from "echarts";
+import {
+  buildBaseChartLayout,
+  ChartShell,
+  SHARED_TOOLTIP_STYLE,
+  SHARED_Y_AXIS_NAME_STYLE,
+} from "./ChartShell";
 
 export interface FanPoint {
   period: string;
@@ -40,19 +46,7 @@ export function FanChart({
   overlays = [],
   height = 360,
 }: FanChartProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
-
-  useEffect(() => {
-    if (!containerRef.current) return;
-    if (!chartRef.current) {
-      chartRef.current = echarts.init(containerRef.current, undefined, {
-        renderer: "canvas",
-      });
-    }
-    const chart = chartRef.current;
-
-    // Assemble sorted unique quarterly x-axis spanning history + all forecast periods
+  const option = useMemo<echarts.EChartsOption>(() => {
     const periodSet = new Set<string>(historyPeriods);
     for (const pt of primaryPoints) periodSet.add(pt.period);
     for (const ov of overlays) {
@@ -73,7 +67,6 @@ export function FanChart({
       histMap.has(p) ? (histMap.get(p) ?? null) : null,
     );
 
-    // Primary forecast map & anchor seamlessly onto last observed history point
     const primMap = new Map<string, FanPoint>();
     for (const pt of primaryPoints) primMap.set(pt.period, pt);
 
@@ -83,8 +76,6 @@ export function FanChart({
       return null;
     });
 
-    // Build closed polygon coordinates for 80% [q10, q90] and 50% [q25, q75] bands
-    // Using ECharts custom polygon series so negative values (e.g. -50 bps slope or contractions) render cleanly!
     const buildBandAnchors = (
       lowKey: "q10" | "q25",
       highKey: "q90" | "q75",
@@ -92,7 +83,6 @@ export function FanChart({
       const pts: [number, number, number][] = [];
       if (lastHistPeriod !== null && lastHistVal !== null && idxByPeriod.has(lastHistPeriod)) {
         const hi = idxByPeriod.get(lastHistPeriod)!;
-        // Anchor only if first forecast starts after lastHistPeriod
         const firstFcstIdx = primaryPoints.length
           ? Math.min(...primaryPoints.map((p) => idxByPeriod.get(p.period) ?? 999))
           : 999;
@@ -115,7 +105,6 @@ export function FanChart({
     const band80 = buildBandAnchors("q10", "q90");
     const band50 = buildBandAnchors("q25", "q75");
 
-    // Compute clean y-axis bounds including bands
     const allNums: number[] = [];
     for (const v of historyValues) if (Number.isFinite(v)) allNums.push(v);
     for (const p of primaryPoints) {
@@ -134,12 +123,14 @@ export function FanChart({
       name: string,
       anchors: [number, number, number][],
       fillColor: string,
+      swatchColor: string,
       z: number,
     ): echarts.SeriesOption => ({
       name,
       type: "custom",
       silent: true,
       z,
+      itemStyle: { color: swatchColor },
       renderItem: (_params, api) => {
         if (anchors.length < 2) return null;
         const upperPts = anchors.map(([idx, _lo, hi]) => api.coord([idx, hi]));
@@ -174,8 +165,8 @@ export function FanChart({
     });
 
     const series: echarts.SeriesOption[] = [
-      makePolygonSeries("80% Fan Band (q10–q90)", band80, "rgba(34, 211, 238, 0.14)", 1),
-      makePolygonSeries("50% Fan Band (q25–q75)", band50, "rgba(34, 211, 238, 0.27)", 2),
+      makePolygonSeries("80% Band (q10–q90)", band80, "rgba(34, 211, 238, 0.14)", "rgba(34, 211, 238, 0.32)", 1),
+      makePolygonSeries("50% Band (q25–q75)", band50, "rgba(34, 211, 238, 0.27)", "rgba(34, 211, 238, 0.62)", 2),
       {
         name: "Actual History",
         type: "line",
@@ -219,120 +210,78 @@ export function FanChart({
 
     const digits = unitLabel === "bps" ? 0 : 2;
     const fmt = (v: number | null) =>
-      v === null || !Number.isFinite(v) ? "—" : `${v.toFixed(digits)}${unitLabel === "bps" ? " bps" : unitLabel === "% YoY" || unitLabel === "%" ? "%" : ""}`;
+      v === null || !Number.isFinite(v)
+        ? "—"
+        : `${v.toFixed(digits)}${unitLabel === "bps" ? " bps" : unitLabel === "% YoY" || unitLabel === "%" ? "%" : ""}`;
 
-    chart.setOption(
-      {
-        backgroundColor: "transparent",
-        animationDuration: 220,
-        title: {
-          text: title,
-          subtext: subtitle,
-          left: 12,
-          top: 6,
-          textStyle: { color: "#f8fafc", fontSize: 14, fontWeight: 600 },
-          subtextStyle: { color: "#94a3b8", fontSize: 11 },
-        },
-        tooltip: {
-          trigger: "axis",
-          backgroundColor: "rgba(15, 23, 42, 0.96)",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 12 },
-          formatter: (params: unknown) => {
-            const list = Array.isArray(params) ? params : [];
-            if (list.length === 0) return "";
-            const period = String((list[0] as { axisValue?: string }).axisValue ?? "");
-            const rows: string[] = [`<div style="font-weight:700;margin-bottom:4px;color:#fff">${period}</div>`];
-            if (histMap.has(period)) {
+    return {
+      ...buildBaseChartLayout({ showLegend: true, left: 56, right: 22, bottom: 32 }),
+      tooltip: {
+        ...SHARED_TOOLTIP_STYLE,
+        trigger: "axis",
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [];
+          if (list.length === 0) return "";
+          const period = String((list[0] as { axisValue?: string }).axisValue ?? "");
+          const rows: string[] = [
+            `<div style="font-weight:700;margin-bottom:4px;color:#fff">${period}</div>`,
+          ];
+          if (histMap.has(period)) {
+            rows.push(
+              `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:#cbd5e1">Actual:</span><b>${fmt(histMap.get(period)!)}</b></div>`,
+            );
+          }
+          const fp = primMap.get(period);
+          if (fp) {
+            rows.push(
+              `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:#22d3ee">${primaryModelLabel}:</span><b style="color:#22d3ee">${fmt(fp.point)}</b></div>`,
+            );
+            if (fp.q25 !== null && fp.q75 !== null) {
               rows.push(
-                `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:#cbd5e1">Actual:</span><b>${fmt(histMap.get(period)!)}</b></div>`,
+                `<div style="display:flex;justify-content:space-between;gap:14px;font-size:11px;color:#94a3b8"><span>50% Band [q25, q75]:</span><span>[${fmt(fp.q25)}, ${fmt(fp.q75)}]</span></div>`,
               );
             }
-            const fp = primMap.get(period);
-            if (fp) {
+            if (fp.q10 !== null && fp.q90 !== null) {
               rows.push(
-                `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:#22d3ee">${primaryModelLabel}:</span><b style="color:#22d3ee">${fmt(fp.point)}</b></div>`,
+                `<div style="display:flex;justify-content:space-between;gap:14px;font-size:11px;color:#94a3b8"><span>80% Band [q10, q90]:</span><span>[${fmt(fp.q10)}, ${fmt(fp.q90)}]</span></div>`,
               );
-              if (fp.q25 !== null && fp.q75 !== null) {
-                rows.push(
-                  `<div style="display:flex;justify-content:space-between;gap:14px;font-size:11px;color:#94a3b8"><span>50% Band [q25, q75]:</span><span>[${fmt(fp.q25)}, ${fmt(fp.q75)}]</span></div>`,
-                );
-              }
-              if (fp.q10 !== null && fp.q90 !== null) {
-                rows.push(
-                  `<div style="display:flex;justify-content:space-between;gap:14px;font-size:11px;color:#94a3b8"><span>80% Band [q10, q90]:</span><span>[${fmt(fp.q10)}, ${fmt(fp.q90)}]</span></div>`,
-                );
-              }
             }
-            for (const ov of overlays) {
-              const hit = ov.points.find((p) => p.period === period);
-              if (hit) {
-                rows.push(
-                  `<div style="display:flex;justify-content:space-between;gap:14px;font-size:11px"><span style="color:${ov.color}">${ov.label}:</span><span style="color:${ov.color}">${fmt(hit.value)}</span></div>`,
-                );
-              }
+          }
+          for (const ov of overlays) {
+            const hit = ov.points.find((p) => p.period === period);
+            if (hit) {
+              rows.push(
+                `<div style="display:flex;justify-content:space-between;gap:14px;font-size:11px"><span style="color:${ov.color}">${ov.label}:</span><span style="color:${ov.color}">${fmt(hit.value)}</span></div>`,
+              );
             }
-            return rows.join("");
-          },
+          }
+          return rows.join("");
         },
-        legend: {
-          top: 8,
-          right: 12,
-          textStyle: { color: "#cbd5e1", fontSize: 11 },
-          itemWidth: 14,
-          itemHeight: 8,
-        },
-        grid: {
-          left: 54,
-          right: 22,
-          top: subtitle ? 58 : 48,
-          bottom: 36,
-        },
-        xAxis: {
-          type: "category",
-          data: allPeriods,
-          axisLine: { lineStyle: { color: "#334155" } },
-          axisLabel: { color: "#94a3b8", fontSize: 11 },
-        },
-        yAxis: {
-          type: "value",
-          min: Number((yMinRaw - pad).toFixed(2)),
-          max: Number((yMaxRaw + pad).toFixed(2)),
-          name: unitLabel,
-          nameTextStyle: { color: "#64748b", fontSize: 11 },
-          splitLine: { lineStyle: { color: "#1e293b" } },
-          axisLabel: {
-            color: "#94a3b8",
-            fontSize: 11,
-            formatter: (v: number) =>
-              unitLabel === "bps" ? `${Math.round(v)}` : `${v.toFixed(1)}%`,
-          },
-        },
-        series,
       },
-      true,
-    );
-
-    const onResize = () => chart.resize();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [
-    title,
-    subtitle,
-    unitLabel,
-    historyPeriods,
-    historyValues,
-    primaryModelLabel,
-    primaryPoints,
-    overlays,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      chartRef.current?.dispose();
-      chartRef.current = null;
+      xAxis: {
+        type: "category",
+        data: allPeriods,
+        axisLine: { lineStyle: { color: "#334155" } },
+        axisLabel: { color: "#94a3b8", fontSize: 11 },
+      },
+      yAxis: {
+        type: "value",
+        min: Number((yMinRaw - pad).toFixed(2)),
+        max: Number((yMaxRaw + pad).toFixed(2)),
+        name: unitLabel,
+        nameGap: 12,
+        nameTextStyle: SHARED_Y_AXIS_NAME_STYLE,
+        splitLine: { lineStyle: { color: "#1e293b" } },
+        axisLabel: {
+          color: "#94a3b8",
+          fontSize: 11,
+          formatter: (v: number) =>
+            unitLabel === "bps" ? `${Math.round(v)}` : `${v.toFixed(1)}%`,
+        },
+      },
+      series,
     };
-  }, []);
+  }, [unitLabel, historyPeriods, historyValues, primaryModelLabel, primaryPoints, overlays]);
 
-  return <div ref={containerRef} style={{ height: `${height}px`, width: "100%" }} />;
+  return <ChartShell title={title} subtitle={subtitle} height={height} option={option} />;
 }

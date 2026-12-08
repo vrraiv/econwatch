@@ -9,6 +9,7 @@ import pandas as pd
 
 from econwatch.forecasting.backtest_ensemble import (
     _solve_convex_stacking_weights,
+    _split_conformal_quantiles,
     run_country_backtest_and_stack,
 )
 from econwatch.forecasting.models.ar_benchmark import fit_ar_forecast
@@ -16,7 +17,10 @@ from econwatch.forecasting.models.bottom_up_gdp import fit_bottom_up_gdp_forecas
 from econwatch.forecasting.models.bvar_glp import fit_glp_bvar_forecast
 from econwatch.forecasting.models.dra_macro_dns import fit_dra_macro_dns_forecast
 from econwatch.forecasting.models.local_projections import fit_nonlinear_lp_forecast
-from econwatch.forecasting.panel import CountryForecastPanel
+from econwatch.forecasting.panel import (
+    CountryForecastPanel,
+    fit_fixed_tau_diebold_li,
+)
 
 
 def _make_synthetic_panel(include_covid_shock: bool = True) -> CountryForecastPanel:
@@ -61,16 +65,21 @@ def _make_synthetic_panel(include_covid_shock: bool = True) -> CountryForecastPa
         y30[t] = 0.20 + 0.92 * y30[t - 1] + 0.04 * y10[t] + rng.normal(0, 0.12)
         hy[t] = np.clip(0.8 + 0.80 * hy[t - 1] - 0.15 * gdp[t - 1] + rng.normal(0, 0.35), 2.0, 12.0)
 
-    # Synthetic Svensson level/slope/curvature consistent with y02/y05/y10
-    beta0 = y30 + 0.2
-    beta1 = pol - beta0
-    beta2 = 2.0 * (y05 - 0.5 * (y02 + y10))
+    # Fixed-tau Diebold-Li factors & QoQ log-growth matching upgraded panel.py
+    dl_l, dl_s, dl_c = np.zeros(n_q), np.zeros(n_q), np.zeros(n_q)
+    for t in range(n_q):
+        dl_l[t], dl_s[t], dl_c[t] = fit_fixed_tau_diebold_li(
+            np.array([2.0, 5.0, 10.0, 30.0]),
+            np.array([y02[t], y05[t], y10[t], y30[t]]),
+        )
     gdp_lvl = 1000.0 * np.cumprod(1.0 + np.clip(gdp, -8.0, 8.0) / 400.0)
+    gdp_qoq_log = np.concatenate([[np.nan], np.diff(np.log(gdp_lvl)) * 100.0])
 
     q_core = pd.DataFrame(
         {
             "GDP_LEVEL": gdp_lvl,
             "GDP_YOY": gdp,
+            "GDP_QOQ_LOG": gdp_qoq_log,
             "CPI_YOY": cpi,
             "CORE_CPI_YOY": core,
             "UNEMP": unemp,
@@ -83,9 +92,9 @@ def _make_synthetic_panel(include_covid_shock: bool = True) -> CountryForecastPa
             "YC_Y30": y30,
             "SLOPE_2S10S": y10 - y02,
             "HY_OAS": hy,
-            "BETA0": beta0,
-            "BETA1": beta1,
-            "BETA2": beta2,
+            "DL_LEVEL": dl_l,
+            "DL_SLOPE": dl_s,
+            "DL_CURV": dl_c,
         },
         index=q_idx,
     )
@@ -247,8 +256,8 @@ def test_convex_stacking_weights_and_backtest_ensemble() -> None:
     combined, metrics = run_country_backtest_and_stack(
         panel,
         live,
-        n_origins=6,
-        eval_horizons=(1, 4),
+        n_origins=10,
+        eval_horizons=(0, 1, 4),
         include_dfm_backtest=False,
     )
     ens = [f for f in combined if f.model_id == "ENSEMBLE_STACKED"]
@@ -258,5 +267,13 @@ def test_convex_stacking_weights_and_backtest_ensemble() -> None:
         w_map = f.drivers["stacking_weights"]
         assert isinstance(w_map, dict)
         assert np.isclose(sum(w_map.values()), 1.0, atol=0.02)
+
+    # Verify finite-sample split-conformal quantile correction: with n=6 and alpha=0.20,
+    # ceil((6+1)*0.80)/6 = ceil(5.6)/6 = 6/6 = 1.0 -> must use max(|r|)!
+    resids_6 = np.array([-0.1, 0.2, -0.3, 0.4, -0.5, 1.2])
+    q10, q25, q50, q75, q90, is_conf = _split_conformal_quantiles(2.0, resids_6, se_fallback=0.1)
+    assert is_conf is True
+    assert np.isclose(q90 - 2.0, 1.2, atol=1e-4)
+    assert np.isclose(2.0 - q10, 1.2, atol=1e-4)
 
     assert any(m.model_id == "ENSEMBLE_STACKED" for m in metrics)

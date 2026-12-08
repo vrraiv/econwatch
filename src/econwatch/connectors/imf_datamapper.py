@@ -56,7 +56,8 @@ class IMFDataMapperConnector(BaseConnector):
             return res
 
         min_year = (start_date or date(1995, 1, 1)).year
-        max_year = date.today().year
+        # Strictly completed historical years only (exclude current-year & future WEO projections)
+        max_year = date.today().year - 1
 
         by_indicator: dict[str, list[CompiledRegistryRow]] = {}
         for row in series_rows:

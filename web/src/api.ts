@@ -1,5 +1,6 @@
 import type {
   Catalog,
+  ChangeTrackerShard,
   EconomyShard,
   ForecastsShard,
   HeatmapCell,
@@ -32,6 +33,7 @@ export const api = {
   getCatalog: () => fetchShard<Catalog>("catalog.json"),
   getHeatmap: () =>
     fetchShard<{ builtAt: string; cells: HeatmapCell[] }>("overview/heatmap_latest.json"),
+  getChangeTracker: () => fetchShard<ChangeTrackerShard>("overview/change_tracker.json"),
   getEconomy: (iso3: string) => fetchShard<EconomyShard>(`economies/${iso3}.json`),
   getTheme: (category: string) => fetchShard<ThemeShard>(`themes/${category}.json`),
   getReleases: () =>
