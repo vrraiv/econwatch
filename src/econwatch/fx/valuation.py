@@ -456,6 +456,17 @@ def compute_fx_valuation_payload(settings: Settings | None = None) -> dict[str, 
             needed_codes,
         ).fetchall()
 
+        # Also grab live daily sovereign 2Y/10Y zero yields from yield_curve_params (prevents stale DBnomics tails!)
+        yc_rows = conn.execute(
+            """
+            SELECT country_iso, obs_date, y02, y10
+            FROM yield_curve_params
+            WHERE curve_type = 'NOMINAL_ZERO'
+              AND obs_date >= DATE '2016-01-01'
+            ORDER BY country_iso, obs_date ASC
+            """
+        ).fetchall()
+
         # Also grab EconWatch +4Q CPI ensemble forecasts for G10 forward-looking real yield readout
         cpi_fcst_rows = conn.execute(
             """
@@ -476,12 +487,37 @@ def compute_fx_valuation_payload(settings: Settings | None = None) -> dict[str, 
     for iso, ind, odt, val in obs_rows:
         raw_by_key.setdefault((iso, ind), []).append((odt, float(val)))
 
+    # Splice live daily yield_curve_params y02 / y10 onto YIELD_02Y / YIELD_10Y
+    yc_y02_by_iso: dict[str, list[tuple[Any, float]]] = {}
+    yc_y10_by_iso: dict[str, list[tuple[Any, float]]] = {}
+    for iso_y, odt_y, y02_v, y10_v in yc_rows:
+        if y02_v is not None:
+            yc_y02_by_iso.setdefault(iso_y, []).append((odt_y, float(y02_v)))
+        if y10_v is not None:
+            yc_y10_by_iso.setdefault(iso_y, []).append((odt_y, float(y10_v)))
+
     cpi_fcst_4q: dict[str, float] = {
         cid.split(".")[0]: float(pt) for cid, pt in cpi_fcst_rows if "." in cid
     }
 
     def _get_series(iso: str, ind: str) -> pd.Series:
-        return _series_from_rows(raw_by_key.get((iso, ind), []))
+        base = _series_from_rows(raw_by_key.get((iso, ind), []))
+        if ind == "YIELD_02Y" and iso in yc_y02_by_iso:
+            yc_s = _series_from_rows(yc_y02_by_iso[iso])
+            if not yc_s.empty:
+                if base.empty:
+                    return yc_s
+                # Prefer live yield_curve_params wherever available from its start date onward
+                cutoff = yc_s.index[0]
+                return pd.concat([base[base.index < cutoff], yc_s]).sort_index()
+        elif ind == "YIELD_10Y" and iso in yc_y10_by_iso:
+            yc_s = _series_from_rows(yc_y10_by_iso[iso])
+            if not yc_s.empty:
+                if base.empty:
+                    return yc_s
+                cutoff = yc_s.index[0]
+                return pd.concat([base[base.index < cutoff], yc_s]).sort_index()
+        return base
 
     # 1. Build US baseline series (monthly & weekly)
     us_cpi_meta = meta_map.get(("USA", "CPI_HEADLINE"), ("M", "YOY_PCT", "INDEX"))
@@ -493,8 +529,10 @@ def compute_fx_valuation_payload(settings: Settings | None = None) -> dict[str, 
     us_y02_m = _to_monthly_eom(_get_series("USA", "YIELD_02Y"))
     us_pol_m = _to_monthly_eom(_get_series("USA", "POLICY_RATE"))
     us_ca_m = _to_monthly_eom(_get_series("USA", "CURRENT_ACCOUNT_GDP")).rolling(12, min_periods=1).mean()
-    us_real_10y_m = (us_y10_m - us_cpi_yoy_m).dropna()
-    us_real_pol_m = (us_pol_m - us_cpi_yoy_m).dropna()
+    # Compute real yields by ffilling monthly CPI YoY across the 1-2 month publication lag so live Dec yields stay live!
+    us_cpi_for_rr = us_cpi_yoy_m.reindex(us_y10_m.index.union(us_pol_m.index), method="ffill")
+    us_real_10y_m = (us_y10_m - us_cpi_for_rr.reindex(us_y10_m.index)).dropna()
+    us_real_pol_m = (us_pol_m - us_cpi_for_rr.reindex(us_pol_m.index)).dropna()
 
     # Build trade-weighted G10 ex-US foreign benchmark for Broad USD (USA) BEER differentials
     def _weighted_g10_ex_us(series_by_iso: dict[str, pd.Series]) -> pd.Series:
@@ -525,7 +563,8 @@ def compute_fx_valuation_payload(settings: Settings | None = None) -> dict[str, 
         g_cpi = _build_cpi_index(_get_series(g_iso, "CPI_HEADLINE"), g_cpi_meta[1], g_cpi_meta[2], g_cpi_meta[0])
         g_cpi_yoy = (g_cpi.pct_change(12) * 100.0).dropna()
         g_y10 = _to_monthly_eom(_get_series(g_iso, "YIELD_10Y"))
-        g10_rr_map[g_iso] = (g_y10 - g_cpi_yoy).dropna()
+        g_cpi_aligned = g_cpi_yoy.reindex(g_y10.index, method="ffill")
+        g10_rr_map[g_iso] = (g_y10 - g_cpi_aligned).dropna()
         g10_ca_map[g_iso] = _to_monthly_eom(_get_series(g_iso, "CURRENT_ACCOUNT_GDP")).rolling(12, min_periods=1).mean()
         g_gdp_meta = meta_map.get((g_iso, "GDP_REAL"), ("Q", "YOY_PCT", "LCU_BN"))
         g_gdp = _build_real_gdp_log_index(_get_series(g_iso, "GDP_REAL"), g_gdp_meta[1], g_gdp_meta[2], g_gdp_meta[0])
@@ -676,36 +715,46 @@ def compute_fx_valuation_payload(settings: Settings | None = None) -> dict[str, 
         # --- Build 4 BEER Fundamental Predictors (Monthly, 2000-2026) ---
         idx_m = q_m.index
         # 1) Real Yield Differential (10Y preferred, Policy Rate fallback; for USA use US - G10 ex-US)
+        # IMPORTANT: Always `.dropna()` BEFORE `.reindex(idx_m, method="ffill")` so lagging tails never forward-fill NaN!
         rate_basis = "10Y Real Yield"
         if iso == "USA":
-            real_rate_diff = (us_real_10y_m - g10_ex_us_rr_m).reindex(idx_m, method="ffill").clip(-12.0, 12.0)
+            rr_diff_raw = (us_real_10y_m - g10_ex_us_rr_m.reindex(us_real_10y_m.index, method="ffill")).dropna()
+            real_rate_diff = rr_diff_raw.reindex(idx_m, method="ffill").bfill().clip(-12.0, 12.0)
             rate_basis = "US vs G10 10Y Real"
         elif len(y10_m.dropna()) >= 48:
-            rr_dom = (y10_m - cpi_yoy_m).dropna()
-            real_rate_diff = (rr_dom - us_real_10y_m).reindex(idx_m, method="ffill").clip(-15.0, 15.0)
+            cpi_for_y10 = cpi_yoy_m.reindex(y10_m.index, method="ffill")
+            rr_dom = (y10_m - cpi_for_y10).dropna()
+            us_rr_on_dom = us_real_10y_m.reindex(rr_dom.index, method="ffill")
+            rr_diff_raw = (rr_dom - us_rr_on_dom).dropna()
+            real_rate_diff = rr_diff_raw.reindex(idx_m, method="ffill").bfill().clip(-15.0, 15.0)
         else:
-            rr_dom = (pol_m - cpi_yoy_m).dropna()
-            real_rate_diff = (rr_dom - us_real_pol_m).reindex(idx_m, method="ffill").clip(-15.0, 15.0)
+            cpi_for_pol = cpi_yoy_m.reindex(pol_m.index, method="ffill")
+            rr_dom = (pol_m - cpi_for_pol).dropna()
+            us_rr_on_dom = us_real_pol_m.reindex(rr_dom.index, method="ffill")
+            rr_diff_raw = (rr_dom - us_rr_on_dom).dropna()
+            real_rate_diff = rr_diff_raw.reindex(idx_m, method="ffill").bfill().clip(-15.0, 15.0)
             rate_basis = "Policy Real Rate"
 
         # 2) Commodity Terms of Trade (real)
-        ctot_aligned = ctot_m.reindex(idx_m, method="ffill").fillna(0.0)
+        ctot_aligned = ctot_m.dropna().reindex(idx_m, method="ffill").bfill().fillna(0.0)
 
         # 3) External Balance (CA % GDP differential vs US, or US vs G10 ex-US for USA)
         if iso == "USA":
-            ca_diff = (ca_m - g10_ex_us_ca_m).reindex(idx_m, method="ffill").fillna(0.0).clip(-15.0, 15.0)
+            ca_diff_raw = (ca_m - g10_ex_us_ca_m.reindex(ca_m.index, method="ffill")).dropna()
+            ca_diff = ca_diff_raw.reindex(idx_m, method="ffill").bfill().fillna(0.0).clip(-15.0, 15.0)
         else:
-            ca_diff = (ca_m - us_ca_m).reindex(idx_m, method="ffill").fillna(0.0).clip(-18.0, 18.0)
+            ca_diff_raw = (ca_m - us_ca_m.reindex(ca_m.index, method="ffill")).dropna()
+            ca_diff = ca_diff_raw.reindex(idx_m, method="ffill").bfill().fillna(0.0).clip(-18.0, 18.0)
 
         # 4) Relative Real GDP Productivity Proxy (Balassa-Samuelson)
         if iso == "USA":
             us_norm_gdp = us_gdp_log_m - float(us_gdp_log_m.dropna().iloc[0])
-            prod_raw = (us_norm_gdp - g10_ex_us_gdp_m).reindex(idx_m, method="ffill")
-            prod_rel = (prod_raw - float(prod_raw.dropna().iloc[0])) if not prod_raw.dropna().empty else pd.Series(0.0, index=idx_m)
+            prod_raw = (us_norm_gdp - g10_ex_us_gdp_m.reindex(us_norm_gdp.index, method="ffill")).dropna()
+            prod_rel = (prod_raw.reindex(idx_m, method="ffill").bfill() - float(prod_raw.iloc[0])) if not prod_raw.empty else pd.Series(0.0, index=idx_m)
             prod_rel = prod_rel.fillna(0.0).clip(-1.2, 1.8)
         else:
-            prod_raw = (gdp_log_m - us_gdp_log_m).reindex(idx_m, method="ffill")
-            prod_rel = (prod_raw - float(prod_raw.dropna().iloc[0])) if not prod_raw.dropna().empty else pd.Series(0.0, index=idx_m)
+            prod_raw = (gdp_log_m - us_gdp_log_m.reindex(gdp_log_m.index, method="ffill")).dropna()
+            prod_rel = (prod_raw.reindex(idx_m, method="ffill").bfill() - float(prod_raw.iloc[0])) if not prod_raw.empty else pd.Series(0.0, index=idx_m)
             prod_rel = prod_rel.fillna(0.0).clip(-1.2, 1.8)
 
         # --- MODEL 1: Relative PPP & Balassa-Samuelson PPP ---
