@@ -52,19 +52,20 @@ const WEO_REGION_GROUPS: { title: string; isos: string[] }[] = [
   },
 ];
 
-function exportWeoGdpCsv(rows: WeoGdpRow[], qHeaders: string[]) {
-  const header = `country_iso,country_name,region,provider,latest_period,prior_year,current_year_est,next_year_fcst,${qHeaders.join(",")}\n`;
+function exportWeoGdpCsv(rows: WeoGdpRow[], qHeaders: string[], qBasis: "yoy" | "saar") {
+  const qSuffix = qBasis === "saar" ? "_saar" : "_yoy";
+  const header = `country_iso,country_name,region,provider,latest_period,prior_year,current_year_est,next_year_fcst,${qHeaders.map((q) => `${q}${qSuffix}`).join(",")}\n`;
   const body = rows
-    .map(
-      (r) =>
-        `${r.countryIso},"${r.countryName}",${r.region},${r.provider},${r.latestPeriod},${r.priorYearAvg ?? ""},${r.currentYearEst ?? ""},${r.nextYearFcst ?? ""},${r.quarters.map((q) => q.value ?? "").join(",")}`,
-    )
+    .map((r) => {
+      const qArr = qBasis === "saar" && r.quartersSaar ? r.quartersSaar : r.quarters;
+      return `${r.countryIso},"${r.countryName}",${r.region},${r.provider},${r.latestPeriod},${r.priorYearAvg ?? ""},${r.currentYearEst ?? ""},${r.nextYearFcst ?? ""},${qArr.map((q) => q.value ?? "").join(",")}`;
+    })
     .join("\n");
   const blob = new Blob([header + body], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "econwatch_weo_gdp_report.csv";
+  a.download = `econwatch_weo_gdp_${qBasis}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -122,6 +123,7 @@ const MODEL_META: Record<string, { label: string; short: string; color: string; 
 
 const INDICATOR_META: Record<string, { label: string; unit: string; digits: number }> = {
   GDP_REAL: { label: "Real GDP (YoY)", unit: "% YoY", digits: 2 },
+  GDP_REAL_QOQ_SAAR: { label: "Real GDP (QoQ SAAR)", unit: "% QoQ SAAR", digits: 2 },
   CPI_HEADLINE: { label: "Headline CPI (YoY)", unit: "% YoY", digits: 2 },
   CPI_CORE: { label: "Core CPI (YoY)", unit: "% YoY", digits: 2 },
   UNEMPLOYMENT_RATE: { label: "Unemployment Rate", unit: "%", digits: 2 },
@@ -133,7 +135,14 @@ const INDICATOR_META: Record<string, { label: string; unit: string; digits: numb
   SLOPE_2S10S: { label: "2s10s Curve Slope", unit: "bps", digits: 0 },
 };
 
-const MACRO_INDICATORS = ["GDP_REAL", "CPI_HEADLINE", "CPI_CORE", "UNEMPLOYMENT_RATE", "POLICY_RATE"];
+const MACRO_INDICATORS = [
+  "GDP_REAL",
+  "GDP_REAL_QOQ_SAAR",
+  "CPI_HEADLINE",
+  "CPI_CORE",
+  "UNEMPLOYMENT_RATE",
+  "POLICY_RATE",
+];
 const YIELD_INDICATORS = ["POLICY_RATE", "YIELD_02Y", "YIELD_05Y", "YIELD_10Y", "YIELD_30Y", "SLOPE_2S10S"];
 const MACRO_HORIZONS = [0, 1, 2, 3, 4, 6, 8];
 const YIELD_HORIZONS = [1, 2, 4, 6, 8];
@@ -202,7 +211,10 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
   // Sub-table state
   const [subTab, setSubTab] = useState<TableSubTab>("weo_gdp");
   const [weoOnlyG10, setWeoOnlyG10] = useState<boolean>(false);
-  const [nowcastTarget, setNowcastTarget] = useState<"GDP_REAL" | "CPI_HEADLINE">("GDP_REAL");
+  const [weoQBasis, setWeoQBasis] = useState<"yoy" | "saar">("yoy");
+  const [nowcastTarget, setNowcastTarget] = useState<
+    "GDP_REAL" | "GDP_REAL_QOQ_SAAR" | "CPI_HEADLINE"
+  >("GDP_REAL");
   const [nowcastHorizon, setNowcastHorizon] = useState<0 | 1>(0);
 
   const [macroMode, setMacroMode] = useState<"cross_country" | "model_compare">("cross_country");
@@ -300,10 +312,10 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
       })
       .filter((l) => l.points.length > 0);
 
-    // Grab attribution records (primary h=0/1, plus Bottom-Up GDP & DFM if GDP_REAL is active)
+    // Grab attribution records (primary h=0/1, plus Bottom-Up GDP & DFM if GDP_REAL or GDP_REAL_QOQ_SAAR is active)
     const primaryRef = primRows[0] ?? null;
     const buRef =
-      activeFanIndicator === "GDP_REAL"
+      activeFanIndicator === "GDP_REAL" || activeFanIndicator === "GDP_REAL_QOQ_SAAR"
         ? (matchingAll.find((f) => f.modelId === "BOTTOM_UP_GDP" && f.horizonSteps === 0) ??
           matchingAll.find((f) => f.modelId === "BOTTOM_UP_GDP") ??
           null)
@@ -856,15 +868,38 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-white">
-                Global Real GDP Growth — Annual Averages &amp; Quarterly Path (YoY %)
+                Global Real GDP Growth — Annual Averages &amp; Quarterly Path (
+                {weoQBasis === "saar" ? "QoQ SAAR %" : "YoY %"})
               </h3>
               <p className="text-[11px] text-slate-400">
-                IMF WEO geographic layout · Realized annual averages ({shard.weoGdpTable.priorYear}),
-                current-year estimate ({shard.weoGdpTable.currentYear}E combining actuals + Stacked Ensemble),
-                and quarterly YoY trajectory. <span className="text-cyan-300">Cyan italic</span> = Model Forecast.
+                IMF WEO geographic layout · Annual columns ({shard.weoGdpTable.priorYear},{" "}
+                {shard.weoGdpTable.currentYear}E, {shard.weoGdpTable.nextYear}F) are annual-average
+                YoY %; quarterly columns show{" "}
+                {weoQBasis === "saar"
+                  ? "native QoQ annualized (SAAR %) from quarterly log-growth models"
+                  : "quarterly YoY % compounded from quarterly paths"}
+                . <span className="text-cyan-300">Cyan italic</span> = Model Forecast.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-xs">
+                <button
+                  onClick={() => setWeoQBasis("yoy")}
+                  className={`rounded-md px-2.5 py-1 ${
+                    weoQBasis === "yoy" ? "bg-indigo-500/25 text-indigo-200" : "text-slate-400"
+                  }`}
+                >
+                  Quarters: YoY %
+                </button>
+                <button
+                  onClick={() => setWeoQBasis("saar")}
+                  className={`rounded-md px-2.5 py-1 ${
+                    weoQBasis === "saar" ? "bg-indigo-500/25 text-indigo-200" : "text-slate-400"
+                  }`}
+                >
+                  Quarters: QoQ SAAR %
+                </button>
+              </div>
               <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-xs">
                 <button
                   onClick={() => setWeoOnlyG10(false)}
@@ -888,6 +923,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   exportWeoGdpCsv(
                     shard.weoGdpTable!.rows.filter((r) => !weoOnlyG10 || r.isG10),
                     shard.weoGdpTable!.quarterHeaders,
+                    weoQBasis,
                   )
                 }
                 className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-cyan-300 hover:bg-slate-800"
@@ -966,7 +1002,13 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                           {fmt(regNext, 2, "%")}
                         </td>
                         {shard.weoGdpTable!.quarterHeaders.map((qh, qi) => {
-                          const qAvg = avgCol(grpRows.map((r) => r.quarters[qi]?.value ?? null));
+                          const qAvg = avgCol(
+                            grpRows.map((r) => {
+                              const qArr =
+                                weoQBasis === "saar" && r.quartersSaar ? r.quartersSaar : r.quarters;
+                              return qArr[qi]?.value ?? null;
+                            }),
+                          );
                           return (
                             <td
                               key={qh}
@@ -979,16 +1021,19 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                       </tr>
                       {grpRows.map((r) => {
                         const clickable = availableIsos.includes(r.countryIso);
+                        const targetGdpInd = weoQBasis === "saar" ? "GDP_REAL_QOQ_SAAR" : "GDP_REAL";
+                        const qCells =
+                          weoQBasis === "saar" && r.quartersSaar ? r.quartersSaar : r.quarters;
                         return (
                           <tr
                             key={r.countryIso}
                             onClick={() =>
-                              clickable && focusFan(r.countryIso, "GDP_REAL", "ENSEMBLE_STACKED")
+                              clickable && focusFan(r.countryIso, targetGdpInd, "ENSEMBLE_STACKED")
                             }
                             className={`${
                               clickable ? "cursor-pointer hover:bg-slate-800/60" : "opacity-85"
                             } ${
-                              activeIso === r.countryIso && activeFanIndicator === "GDP_REAL"
+                              activeIso === r.countryIso && activeFanIndicator === targetGdpInd
                                 ? "bg-cyan-950/30"
                                 : ""
                             }`}
@@ -1016,7 +1061,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                             <td className="border-r border-slate-800 px-2.5 py-1.5 text-right font-mono italic text-indigo-200">
                               {fmt(r.nextYearFcst, 2, "%")}
                             </td>
-                            {r.quarters.map((q) => (
+                            {qCells.map((q) => (
                               <td
                                 key={q.period}
                                 className={`px-2 py-1.5 text-right font-mono ${
@@ -1048,7 +1093,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
       {subTab === "nowcast" && (
         <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setNowcastTarget("GDP_REAL")}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium ${
@@ -1058,6 +1103,16 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 }`}
               >
                 Real GDP Nowcast (YoY %)
+              </button>
+              <button
+                onClick={() => setNowcastTarget("GDP_REAL_QOQ_SAAR")}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                  nowcastTarget === "GDP_REAL_QOQ_SAAR"
+                    ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
+                    : "text-slate-400 hover:bg-slate-800"
+                }`}
+              >
+                Real GDP Nowcast (QoQ SAAR %)
               </button>
               <button
                 onClick={() => setNowcastTarget("CPI_HEADLINE")}
@@ -1104,7 +1159,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   <th className="px-2 py-2 text-right text-cyan-300">Stacked Ensemble</th>
                   <th className="px-2 py-2 text-right">80% Fan [q10, q90]</th>
                   <th className="px-2 py-2 text-right text-pink-300">DFM-MQ</th>
-                  {nowcastTarget === "GDP_REAL" && (
+                  {(nowcastTarget === "GDP_REAL" || nowcastTarget === "GDP_REAL_QOQ_SAAR") && (
                     <th className="px-2 py-2 text-right text-emerald-300">Bottom-Up</th>
                   )}
                   <th className="px-2 py-2 text-right text-indigo-300">GLP-BVAR</th>
@@ -1161,7 +1216,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                       <td className="px-2 py-2 text-right text-pink-200">
                         {fmt(dfm?.pointForecast, 2, "%")}
                       </td>
-                      {nowcastTarget === "GDP_REAL" && (
+                      {(nowcastTarget === "GDP_REAL" || nowcastTarget === "GDP_REAL_QOQ_SAAR") && (
                         <td className="px-2 py-2 text-right text-emerald-200">
                           {fmt(bu?.pointForecast, 2, "%")}
                         </td>

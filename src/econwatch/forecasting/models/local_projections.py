@@ -90,6 +90,7 @@ def fit_nonlinear_lp_forecast(
         c
         for c in [
             "GDP_YOY",
+            "GDP_QOQ_SAAR",
             "CORE_CPI_YOY",
             "CPI_YOY",
             "UNEMP",
@@ -100,6 +101,7 @@ def fit_nonlinear_lp_forecast(
             "EQUITY_YOY",
             "HY_OAS",
             "US_GDP_YOY",
+            "US_GDP_QOQ_SAAR",
             "US_POLICY_RATE",
             "US_YIELD_10Y",
             "US_HY_OAS",
@@ -131,7 +133,7 @@ def fit_nonlinear_lp_forecast(
 
     target_cols = [
         c
-        for c in ("GDP_YOY", "CORE_CPI_YOY", "CPI_YOY", "UNEMP", "POLICY_RATE", "YIELD_10Y")
+        for c in ("GDP_YOY", "GDP_QOQ_SAAR", "CORE_CPI_YOY", "CPI_YOY", "UNEMP", "POLICY_RATE", "YIELD_10Y")
         if c in df.columns
         and df[c].notna().sum() >= 28
         and df[c].dropna().index.max() >= stale_cutoff
@@ -163,10 +165,12 @@ def fit_nonlinear_lp_forecast(
             if step_h <= 0:
                 continue
 
-            # Direct horizon-h target change: y_{t + step_h} - y_t (stabilizes levels & preserves direct LP)
+            # Direct horizon-h target: predict future level directly for stationary mean-reverting QoQ SAAR,
+            # or h-step change (y_{t+h} - y_t) to stabilize persistent rates/inflation/YoY series.
             y_future = y_ser.shift(-step_h)
-            y_delta = y_future - y_ser
-            aligned = pd.concat([y_delta.rename("y_delta"), X_full], axis=1).dropna()
+            predict_direct_level = tcol == "GDP_QOQ_SAAR"
+            y_target_ser = y_future if predict_direct_level else (y_future - y_ser)
+            aligned = pd.concat([y_target_ser.rename("y_delta"), X_full], axis=1).dropna()
             if len(aligned) < 24:
                 continue
 
@@ -194,8 +198,8 @@ def fit_nonlinear_lp_forecast(
             model = RidgeCV(alphas=alphas, cv=tscv)
             model.fit(X_tr_s, y_train, sample_weight=sample_weights)
 
-            pred_delta = float(model.predict(x_now_s)[0])
-            pt = base_val + pred_delta
+            pred_val = float(model.predict(x_now_s)[0])
+            pt = pred_val if predict_direct_level else (base_val + pred_val)
 
             # Out-of-fold CV residuals for realistic uncertainty bands (not in-sample!)
             oof_resids: list[float] = []

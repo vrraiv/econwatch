@@ -25,6 +25,7 @@ from econwatch.forecasting.panel import CountryForecastPanel, add_quarters
 
 _COL_FOR_INDICATOR: dict[str, str] = {
     "GDP_REAL": "GDP_YOY",
+    "GDP_REAL_QOQ_SAAR": "GDP_QOQ_SAAR",
     "CPI_HEADLINE": "CPI_YOY",
     "CPI_CORE": "CORE_CPI_YOY",
     "UNEMPLOYMENT_RATE": "UNEMP",
@@ -168,7 +169,13 @@ def _solve_convex_stacking_weights(
     return inv_sq / inv_sq.sum()
 
 
-_LAGGED_MACRO_INDS = {"GDP_REAL", "CPI_HEADLINE", "CPI_CORE", "UNEMPLOYMENT_RATE"}
+_LAGGED_MACRO_INDS = {
+    "GDP_REAL",
+    "GDP_REAL_QOQ_SAAR",
+    "CPI_HEADLINE",
+    "CPI_CORE",
+    "UNEMPLOYMENT_RATE",
+}
 
 
 def _obs_cutoff_for_indicator(cid: str, origin_dt: date) -> date:
@@ -340,6 +347,7 @@ def run_country_backtest_and_stack(
         # 1. Benchmarks (skip h=0 for real-time POLICY_RATE which is already observed at origin_dt)
         for col_name, (ind_code, tfm) in [
             ("GDP_YOY", ("GDP_REAL", "YOY_PCT")),
+            ("GDP_QOQ_SAAR", ("GDP_REAL_QOQ_SAAR", "QOQ_SAAR")),
             ("CPI_YOY", ("CPI_HEADLINE", "YOY_PCT")),
             ("CORE_CPI_YOY", ("CPI_CORE", "YOY_PCT")),
             ("UNEMP", ("UNEMPLOYMENT_RATE", "LEVEL")),

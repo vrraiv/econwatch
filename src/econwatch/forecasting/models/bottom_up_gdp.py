@@ -353,4 +353,144 @@ def fit_bottom_up_gdp_forecast(
             )
         )
 
+    # --- Parallel Native QoQ SAAR Expenditure Bridge (C + I + G + X - M + Inv in SAAR pp) ---
+    gdp_saar = q_core["GDP_QOQ_SAAR"].dropna() if "GDP_QOQ_SAAR" in q_core.columns else pd.Series(dtype=float)
+    if len(gdp_saar) >= 20 and not comp_lvl.empty:
+        _SAAR_FEEDERS: dict[str, list[str]] = {
+            "GDP_CONSUMPTION_REAL": ["RETAIL_SALES_LOG_MOM", "CONSUMER_CONFIDENCE", "UNEMPLOYMENT_RATE"],
+            "GDP_INV_RESIDENTIAL_REAL": ["HOUSING_STARTS_PERMITS_LOG_MOM", "CONSTRUCTION_OUTPUT_LOG_MOM", "YIELD_10Y"],
+            "GDP_INV_NONRES_REAL": ["IND_PROD_LOG_MOM", "BUSINESS_CONFIDENCE", "OECD_CLI", "EQUITY_INDEX_LOG_MOM"],
+            "GDP_GFCF_REAL": ["IND_PROD_LOG_MOM", "CONSTRUCTION_OUTPUT_LOG_MOM", "BUSINESS_CONFIDENCE"],
+            "GDP_EXPORTS_REAL": ["EXPORTS_GOODS_LOG_MOM", "OECD_CLI", "IND_PROD_LOG_MOM"],
+            "GDP_IMPORTS_REAL": ["IMPORTS_GOODS_LOG_MOM", "RETAIL_SALES_LOG_MOM", "IND_PROD_LOG_MOM"],
+            "GDP_GOVT_REAL": ["UNEMPLOYMENT_RATE"],
+            "GDP_INVENTORIES_REAL": ["IND_PROD_LOG_MOM", "RETAIL_SALES_LOG_MOM", "BUSINESS_CONFIDENCE"],
+        }
+        comp_saar_map: dict[str, pd.Series] = {}
+        for comp in valid_share_comps:
+            if comp not in comp_lvl.columns:
+                continue
+            s_lvl = comp_lvl[comp].dropna().sort_index()
+            if len(s_lvl) < 20:
+                continue
+            if comp == "GDP_INVENTORIES_REAL":
+                # Inventory change contribution in annualized % of prior-quarter GDP
+                if not gdp_lvl.empty:
+                    inv_c = (400.0 * s_lvl.diff() / gdp_lvl.reindex(s_lvl.index).shift(1)).dropna()
+                    comp_saar_map[comp] = inv_c.clip(-8.0, 8.0)
+            else:
+                ratio_q = (s_lvl / s_lvl.shift(1)).dropna()
+                ratio_q = ratio_q[ratio_q > 0]
+                saar_c = ((np.power(ratio_q, 4.0) - 1.0) * 100.0).clip(-60.0, 60.0)
+                comp_saar_map[comp] = saar_c
+
+        saar_fcsts: dict[tuple[str, date], float] = {}
+        saar_in_sample: dict[str, pd.Series] = {}
+        for comp, y_comp_s in comp_saar_map.items():
+            f_cands = [f for f in _SAAR_FEEDERS.get(comp, []) if f in q_feeders.columns]
+            if not f_cands:
+                f_cands = [f for f in ("IND_PROD_LOG_MOM", "RETAIL_SALES_LOG_MOM", "OECD_CLI") if f in q_feeders.columns]
+            df_f = q_feeders[f_cands].copy() if f_cands else pd.DataFrame(index=y_comp_s.index)
+            df_f["SELF_L1"] = y_comp_s.shift(1)
+            df_f["SELF_L2"] = y_comp_s.shift(2)
+            tr_s = pd.concat([y_comp_s.rename("target"), df_f], axis=1).dropna()
+            if len(tr_s) < 18:
+                continue
+            fc_cols = [c for c in df_f.columns if c in tr_s.columns]
+            X_tr_q = tr_s[fc_cols].to_numpy(dtype=float)
+            y_tr_q = tr_s["target"].to_numpy(dtype=float)
+            w_tr_q = 1.0 / (covid_scale_vector(tr_s.index, covid_scale=4.5) ** 2)
+            sc_q = StandardScaler()
+            X_tr_qs = sc_q.fit_transform(X_tr_q)
+            mod_q = RidgeCV(alphas=alphas)
+            mod_q.fit(X_tr_qs, y_tr_q, sample_weight=w_tr_q)
+            saar_in_sample[comp] = pd.Series(mod_q.predict(X_tr_qs), index=tr_s.index)
+
+            last_dt_q = y_comp_s.index[-1].date()
+            h_vals = list(y_comp_s.tail(2).to_numpy(dtype=float))
+            st_dt = last_dt_q
+            for _ in range(12):
+                st_dt = add_quarters(st_dt, 1)
+                if st_dt > max_target_dt:
+                    break
+                ts_q = pd.Timestamp(st_dt)
+                r_vals: list[float] = []
+                for fc in fc_cols:
+                    if fc == "SELF_L1":
+                        r_vals.append(h_vals[-1])
+                    elif fc == "SELF_L2":
+                        r_vals.append(h_vals[-2])
+                    else:
+                        if ts_q in q_feeders.index and pd.notna(q_feeders.loc[ts_q, fc]):
+                            r_vals.append(float(q_feeders.loc[ts_q, fc]))
+                        else:
+                            r_vals.append(float(q_feeders[fc].dropna().iloc[-1]))
+                pred_q = float(mod_q.predict(sc_q.transform(np.array([r_vals], dtype=float)))[0])
+                if comp == "GDP_INVENTORIES_REAL":
+                    pred_q = float(np.clip(pred_q, -5.0, 5.0))
+                else:
+                    pred_q = float(np.clip(pred_q, -25.0, 25.0))
+                h_vals.append(pred_q)
+                saar_fcsts[(comp, st_dt)] = pred_q
+
+        valid_saar_comps = [c for c in valid_share_comps if c in saar_in_sample]
+        if len(valid_saar_comps) >= 3:
+            hdf_s = pd.DataFrame({c: saar_in_sample[c] for c in valid_saar_comps}).dropna()
+            cidx_s = gdp_saar.index.intersection(hdf_s.index)
+            if len(cidx_s) >= 12:
+                recon_s = sum(shares[c] * hdf_s.loc[cidx_s, c] for c in valid_saar_comps)
+                res_s = (gdp_saar.loc[cidx_s] - recon_s).dropna()
+                cm_s = covid_scale_vector(res_s.index, covid_scale=4.0) <= 1.01
+                cr_s = res_s[cm_s] if cm_s.sum() >= 10 else res_s
+                tr_tail = cr_s.tail(max(12, len(cr_s) // 2))
+                bias_s = float(np.clip(tr_tail.mean(), -1.5, 1.5))
+                base_se_s = max(float(tr_tail.std(ddof=1)) * 1.15, 1.2)
+                for h in hs:
+                    target_dt = add_quarters(origin_date, h)
+                    contribs_s: dict[str, float] = {}
+                    tot_s = bias_s
+                    miss_s = False
+                    for c in valid_saar_comps:
+                        vc = saar_fcsts.get((c, target_dt))
+                        if vc is None:
+                            ts_t = pd.Timestamp(target_dt)
+                            if c in comp_saar_map and ts_t in comp_saar_map[c].index and pd.notna(comp_saar_map[c].loc[ts_t]):
+                                vc = float(comp_saar_map[c].loc[ts_t])
+                            else:
+                                miss_s = True
+                                break
+                        cpp = shares[c] * vc
+                        contribs_s[_PRETTY_COMP.get(c, c)] = round(float(cpp), 3)
+                        tot_s += cpp
+                    if miss_s or not contribs_s:
+                        continue
+                    se_sh = round(base_se_s * np.sqrt(1.0 + 0.2 * max(h, 0)), 4)
+                    sq10, sq25, sq50, sq75, sq90 = quantiles_from_mean_se(tot_s, se_sh)
+                    outputs.append(
+                        ForecastOutput(
+                            canonical_id=f"{panel.country_iso}.GDP_REAL_QOQ_SAAR",
+                            country_iso=panel.country_iso,
+                            indicator_code="GDP_REAL_QOQ_SAAR",
+                            model_family="NOWCAST",
+                            model_id="BOTTOM_UP_GDP",
+                            model_version="1.1",
+                            origin_date=origin_date,
+                            target_date=target_dt,
+                            target_period_label=quarter_label(target_dt),
+                            horizon_steps=h,
+                            horizon_unit="Q",
+                            horizon_bucket=horizon_bucket_for_quarter(h),
+                            target_transform="QOQ_SAAR",
+                            point_forecast=round(tot_s, 4),
+                            q10=sq10,
+                            q25=sq25,
+                            q50=sq50,
+                            q75=sq75,
+                            q90=sq90,
+                            std_error=se_sh,
+                            is_backtest=is_backtest,
+                            drivers={"component_contributions_pp": contribs_s, "accounting_bias_adj": round(bias_s, 3)},
+                        )
+                    )
+
     return outputs

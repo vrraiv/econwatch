@@ -82,7 +82,9 @@ def run_forecast_pipeline(
         # Load USA historical global block up front even when running a non-US single country
         us_panel = build_country_panel(conn, "USA")
         us_exog_cols = [
-            c for c in ("GDP_YOY", "POLICY_RATE", "YIELD_10Y", "HY_OAS") if c in us_panel.quarterly_core.columns
+            c
+            for c in ("GDP_QOQ_LOG", "GDP_QOQ_SAAR", "GDP_YOY", "POLICY_RATE", "YIELD_10Y", "HY_OAS")
+            if c in us_panel.quarterly_core.columns
         ]
         us_exog_history = us_panel.quarterly_core[us_exog_cols].copy() if us_exog_cols else pd.DataFrame()
         us_exog_future: pd.DataFrame | None = None
@@ -113,6 +115,7 @@ def run_forecast_pipeline(
             # 1. Univariate Benchmarks (AR_BENCHMARK & RW_YIELD)
             for col_name, (ind_code, tfm) in [
                 ("GDP_YOY", ("GDP_REAL", "YOY_PCT")),
+                ("GDP_QOQ_SAAR", ("GDP_REAL_QOQ_SAAR", "QOQ_SAAR")),
                 ("CPI_YOY", ("CPI_HEADLINE", "YOY_PCT")),
                 ("CORE_CPI_YOY", ("CPI_CORE", "YOY_PCT")),
                 ("UNEMP", ("UNEMPLOYMENT_RATE", "LEVEL")),

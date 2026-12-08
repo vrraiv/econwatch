@@ -66,3 +66,42 @@ def quantiles_from_mean_se(mean: float, se: float) -> tuple[float, float, float,
         round(mean + 0.6745 * s, 4),
         round(mean + 1.2816 * s, 4),
     )
+
+
+def qoq_log_to_saar(q_log_pct: np.ndarray | float) -> np.ndarray | float:
+    """Convert quarterly log-growth `100 * ln(Y_t / Y_{t-1})` to exact QoQ SAAR % `((Y_t/Y_{t-1})^4 - 1)*100`."""
+    clipped = np.clip(np.asarray(q_log_pct, dtype=float) * 4.0 / 100.0, -1.5, 1.5)
+    out = (np.exp(clipped) - 1.0) * 100.0
+    if np.ndim(q_log_pct) == 0:
+        return float(out)
+    return out
+
+
+def compound_qoq_log_paths_to_yoy(
+    hist_tail_3: np.ndarray,
+    pred_qoq_log: np.ndarray,
+) -> np.ndarray:
+    """Compound realized trailing 3Q + predicted quarterly log-growth paths into exact YoY % growth.
+
+    Accepts `pred_qoq_log` of shape `(S,)` or `(n_draws, S)` and returns matching shape.
+    """
+    tail = np.asarray(hist_tail_3, dtype=float).ravel()
+    if len(tail) < 3:
+        pad = np.zeros(3 - len(tail), dtype=float)
+        tail = np.concatenate([pad, tail])
+    else:
+        tail = tail[-3:]
+
+    arr = np.asarray(pred_qoq_log, dtype=float)
+    is_1d = arr.ndim == 1
+    if is_1d:
+        arr = arr[None, :]
+    n_draws, n_steps = arr.shape
+    hist_mat = np.broadcast_to(tail[None, :], (n_draws, 3))
+    full = np.concatenate([hist_mat, arr], axis=1)  # (n_draws, 3 + S)
+    # 4-quarter rolling sum ending at each predicted step s = 0..S-1
+    sum4 = np.zeros((n_draws, n_steps), dtype=float)
+    for s in range(n_steps):
+        sum4[:, s] = np.sum(full[:, s : s + 4], axis=1)
+    yoy = (np.exp(np.clip(sum4 / 100.0, -1.5, 1.5)) - 1.0) * 100.0
+    return yoy[0] if is_1d else yoy

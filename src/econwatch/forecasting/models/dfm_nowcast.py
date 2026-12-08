@@ -12,6 +12,7 @@ from statsmodels.tsa.statespace.dynamic_factor_mq import DynamicFactorMQ
 from econwatch.forecasting.models.base import (
     ForecastOutput,
     horizon_bucket_for_quarter,
+    qoq_log_to_saar,
     quantiles_from_mean_se,
 )
 from econwatch.forecasting.panel import CountryForecastPanel, add_quarters, quarter_label
@@ -222,10 +223,19 @@ def fit_dfm_nowcast(
         if is_gdp_qoq:
             pred_q_qoq = pred_ts.resample("QE").last()
             pred_q = _reconstruct_yoy_from_qoq_log(obs_qoq_raw, pred_q_qoq)
+            pred_q_saar = pd.Series(
+                np.asarray(qoq_log_to_saar(pred_q_qoq.to_numpy(dtype=float)), dtype=float),
+                index=pred_q_qoq.index,
+            )
             p1_q_qoq = p1_ts.resample("QE").last()
             # 1-step-ahead innovation SE directly on quarterly growth (which equals 1-quarter YoY error!)
             common = obs_qoq_raw.index.intersection(p1_q_qoq.index)
             hist_obs = panel.quarterly_core["GDP_YOY"].dropna()
+            hist_obs_saar = (
+                panel.quarterly_core["GDP_QOQ_SAAR"].dropna()
+                if "GDP_QOQ_SAAR" in panel.quarterly_core.columns
+                else pd.Series(dtype=float)
+            )
             if len(common) >= 10:
                 err = (obs_qoq_raw.loc[common] - p1_q_qoq.loc[common]).dropna()
                 non_covid = err[(err.index < "2020-01-01") | (err.index > "2021-06-30")]
@@ -233,6 +243,60 @@ def fit_dfm_nowcast(
                 base_se = max(float(err_use.std(ddof=1)), 0.30)
             else:
                 base_se = 0.65
+
+            # Emit native QoQ SAAR nowcast & near-term path directly from Mariano-Murasawa QoQ log-growth!
+            saar_med = float(hist_obs_saar.median()) if len(hist_obs_saar) >= 4 else 2.0
+            saar_mad = (
+                max(float((hist_obs_saar - saar_med).abs().median()) * 1.4826, 1.5)
+                if len(hist_obs_saar) >= 4
+                else 3.0
+            )
+            saar_cap = max(12.0 * saar_mad, 30.0)
+            for h in hs:
+                target_dt = add_quarters(origin_date, h)
+                q_ts = pd.Timestamp(target_dt)
+                if q_ts not in pred_q_saar.index or pd.isna(pred_q_saar.loc[q_ts]):
+                    continue
+                pt_s = float(pred_q_saar.loc[q_ts])
+                if not np.isfinite(pt_s) or abs(pt_s - saar_med) > saar_cap:
+                    continue
+                se_s = round(base_se * 4.0 * np.sqrt(1.0 + 0.15 * max(h, 0)), 4)
+                sq10, sq25, sq50, sq75, sq90 = quantiles_from_mean_se(pt_s, se_s)
+                s_drivers: dict[str, object] = {
+                    "monthly_indicators_used": len(endog_m.columns),
+                    "factors": 2,
+                    "gdp_link": "mariano_murasawa_qoq_saar_native",
+                }
+                if news_delta_gdp is not None:
+                    s_drivers["news_1m_revision_pp"] = round(news_delta_gdp * 4.0, 3)
+                    s_drivers["latest_month_releases"] = latest_releases_list
+                    s_drivers["news_method"] = "fixed_parameter_kalman_apply"
+                outputs.append(
+                    ForecastOutput(
+                        canonical_id=f"{panel.country_iso}.GDP_REAL_QOQ_SAAR",
+                        country_iso=panel.country_iso,
+                        indicator_code="GDP_REAL_QOQ_SAAR",
+                        model_family="NOWCAST",
+                        model_id="DFM_NOWCAST",
+                        model_version="2.1",
+                        origin_date=origin_date,
+                        target_date=target_dt,
+                        target_period_label=quarter_label(target_dt),
+                        horizon_steps=h,
+                        horizon_unit="Q",
+                        horizon_bucket=horizon_bucket_for_quarter(h),
+                        target_transform="QOQ_SAAR",
+                        point_forecast=round(pt_s, 4),
+                        q10=sq10,
+                        q25=sq25,
+                        q50=sq50,
+                        q75=sq75,
+                        q90=sq90,
+                        std_error=se_s,
+                        is_backtest=is_backtest,
+                        drivers=s_drivers,
+                    )
+                )
         else:
             pred_q = pred_ts.resample("QE").mean()
             p1_q = p1_ts.resample("QE").mean()

@@ -12,13 +12,16 @@ from scipy.stats import invwishart
 
 from econwatch.forecasting.models.base import (
     ForecastOutput,
+    compound_qoq_log_paths_to_yoy,
     covid_scale_vector,
     horizon_bucket_for_quarter,
+    qoq_log_to_saar,
 )
 from econwatch.forecasting.panel import add_quarters, quarter_label
 
 ENDO_TARGET_MAP: dict[str, tuple[str, str]] = {
     "GDP_YOY": ("GDP_REAL", "YOY_PCT"),
+    "GDP_QOQ_SAAR": ("GDP_REAL_QOQ_SAAR", "QOQ_SAAR"),
     "CORE_CPI_YOY": ("CPI_CORE", "YOY_PCT"),
     "CPI_YOY": ("CPI_HEADLINE", "YOY_PCT"),
     "UNEMP": ("UNEMPLOYMENT_RATE", "LEVEL"),
@@ -286,11 +289,21 @@ def fit_glp_bvar_forecast(
     n_draws: int = 400,
     is_backtest: bool = False,
 ) -> tuple[list[ForecastOutput], pd.DataFrame]:
-    """Fit GLP Empirical-Bayes BVAR with COVID SV, ragged-edge conditioning, and NIW parameter draws."""
-    candidate_cols = ["GDP_YOY", "CORE_CPI_YOY", "CPI_YOY", "UNEMP", "POLICY_RATE", "YIELD_10Y"]
+    """Fit GLP Empirical-Bayes BVAR with COVID SV, ragged-edge conditioning, and NIW parameter draws.
+
+    Models quarterly log-growth `GDP_QOQ_LOG` natively (when available) and compounds every
+    Monte Carlo draw into path-coherent QoQ SAAR (`GDP_REAL_QOQ_SAAR`) and YoY (`GDP_REAL`)
+    forecasts, eliminating 4-quarter base-effect echoes and MA(3) overlap distortion.
+    """
+    use_qoq_gdp = (
+        "GDP_QOQ_LOG" in quarterly_core.columns
+        and quarterly_core["GDP_QOQ_LOG"].dropna().shape[0] >= 28
+    )
+    gdp_col = "GDP_QOQ_LOG" if use_qoq_gdp else "GDP_YOY"
+    candidate_cols = [gdp_col, "CORE_CPI_YOY", "CPI_YOY", "UNEMP", "POLICY_RATE", "YIELD_10Y"]
     ref_max_ts = (
-        quarterly_core["GDP_YOY"].dropna().index.max()
-        if "GDP_YOY" in quarterly_core.columns and quarterly_core["GDP_YOY"].notna().any()
+        quarterly_core[gdp_col].dropna().index.max()
+        if gdp_col in quarterly_core.columns and quarterly_core[gdp_col].notna().any()
         else pd.Timestamp(origin_date)
     )
     stale_cutoff = ref_max_ts - pd.Timedelta(days=280)
@@ -299,7 +312,7 @@ def fit_glp_bvar_forecast(
     for col in candidate_cols:
         if col in quarterly_core.columns and quarterly_core[col].dropna().shape[0] >= 28:
             col_max = quarterly_core[col].dropna().index.max()
-            if col != "GDP_YOY" and col_max < stale_cutoff:
+            if col != gdp_col and col_max < stale_cutoff:
                 continue
             if col == "CPI_YOY" and "CORE_CPI_YOY" in endo_cols:
                 diff_norm = (quarterly_core["CPI_YOY"] - quarterly_core["CORE_CPI_YOY"]).abs().mean()
@@ -317,10 +330,18 @@ def fit_glp_bvar_forecast(
         return [], pd.DataFrame()
 
     # Align weakly exogenous US/Global spillover block (no bfill lookahead — inner-align strictly!)
+    # Avoid collinear GDP columns in exogenous block: prefer GDP_QOQ_LOG when present, else GDP_YOY.
     exog_cols: list[str] = []
     exog_mat: np.ndarray | None = None
     if country_iso != "USA" and us_exog_history is not None and not us_exog_history.empty:
-        df_us = us_exog_history.reindex(df_endo.index).ffill(limit=2)
+        pref_us = [
+            c
+            for c in ("GDP_QOQ_LOG", "POLICY_RATE", "YIELD_10Y", "HY_OAS")
+            if c in us_exog_history.columns
+        ]
+        if "GDP_QOQ_LOG" not in pref_us and "GDP_YOY" in us_exog_history.columns:
+            pref_us = ["GDP_YOY", *pref_us]
+        df_us = us_exog_history[pref_us].reindex(df_endo.index).ffill(limit=2) if pref_us else pd.DataFrame()
         valid_exog = [c for c in df_us.columns if df_us[c].notna().sum() >= 28]
         if valid_exog:
             joined = df_endo.join(df_us[valid_exog].add_prefix("__EXOG_"), how="inner").dropna()
@@ -343,8 +364,14 @@ def fit_glp_bvar_forecast(
         mad_sig = float(np.median(np.abs(dy - np.median(dy))) * 1.4826)
         ar_scales[j] = max(mad_sig, 0.25)
 
+    # Textbook GLP Minnesota prior persistence: stationary quarterly GDP growth ~0.35, inflation ~0.78, rates/unemp ~0.92
     prior_rho = np.array(
-        [0.92 if c in {"UNEMP", "POLICY_RATE", "YIELD_10Y"} else 0.78 for c in endo_cols],
+        [
+            0.35
+            if c == "GDP_QOQ_LOG"
+            else (0.92 if c in {"UNEMP", "POLICY_RATE", "YIELD_10Y"} else 0.78)
+            for c in endo_cols
+        ],
         dtype=float,
     )
     y_init_mean = np.mean(endo_mat[: min(12, T_all)], axis=0)
@@ -528,6 +555,24 @@ def fit_glp_bvar_forecast(
     proj_dates = [pd.Timestamp(add_quarters(last_obs_dt, s + 1)) for s in range(total_steps)]
     proj_df = pd.DataFrame(mean_path, index=pd.DatetimeIndex(proj_dates), columns=endo_cols)
 
+    # Trailing 3 quarters of actual realized GDP_QOQ_LOG (up to last_obs_dt) for exact path compounding into YoY
+    hist_qoq_tail3 = np.zeros(3, dtype=float)
+    yoy_mean_path: np.ndarray | None = None
+    yoy_sim_paths: np.ndarray | None = None
+    saar_mean_path: np.ndarray | None = None
+    saar_sim_paths: np.ndarray | None = None
+    if use_qoq_gdp and "GDP_QOQ_LOG" in endo_cols:
+        gdp_j = endo_cols.index("GDP_QOQ_LOG")
+        obs_qoq_ser = quarterly_core["GDP_QOQ_LOG"].dropna().sort_index()
+        obs_qoq_ser = obs_qoq_ser[obs_qoq_ser.index <= pd.Timestamp(last_obs_dt)]
+        hist_qoq_tail3 = obs_qoq_ser.tail(3).to_numpy(dtype=float)
+        yoy_mean_path = compound_qoq_log_paths_to_yoy(hist_qoq_tail3, mean_path[:, gdp_j])
+        yoy_sim_paths = compound_qoq_log_paths_to_yoy(hist_qoq_tail3, sim_paths[:, :, gdp_j])
+        saar_mean_path = np.asarray(qoq_log_to_saar(mean_path[:, gdp_j]), dtype=float)
+        saar_sim_paths = np.asarray(qoq_log_to_saar(sim_paths[:, :, gdp_j]), dtype=float)
+        proj_df["GDP_YOY"] = yoy_mean_path
+        proj_df["GDP_QOQ_SAAR"] = saar_mean_path
+
     exog_norm_by_var: dict[str, float] = {}
     if m_exog > 0:
         B_exog = B_stable[n * p : n * p + m_exog, :]
@@ -536,59 +581,69 @@ def fit_glp_bvar_forecast(
 
     outputs: list[ForecastOutput] = []
     for j, col in enumerate(endo_cols):
-        if col not in ENDO_TARGET_MAP:
+        if col == "GDP_QOQ_LOG" and yoy_mean_path is not None and yoy_sim_paths is not None and saar_mean_path is not None and saar_sim_paths is not None:
+            emit_specs = [
+                ("GDP_REAL", "YOY_PCT", yoy_mean_path, yoy_sim_paths),
+                ("GDP_REAL_QOQ_SAAR", "QOQ_SAAR", saar_mean_path, saar_sim_paths),
+            ]
+        elif col in ENDO_TARGET_MAP:
+            ind_code, tfm = ENDO_TARGET_MAP[col]
+            emit_specs = [(ind_code, tfm, mean_path[:, j], sim_paths[:, :, j])]
+        else:
             continue
-        ind_code, tfm = ENDO_TARGET_MAP[col]
-        cid = f"{country_iso}.{ind_code}"
-        for h in horizons:
-            target_dt = add_quarters(origin_date, h)
-            raw_steps = round((target_dt - last_obs_dt).days / 91.25)
-            if raw_steps <= 0:
-                continue
-            step_idx = raw_steps - 1
-            if step_idx < 0 or step_idx >= total_steps:
-                continue
-            # Do not emit a trivial h=0 "forecast" for a variable already observed at origin_date
-            if h == 0 and j in ragged_obs_by_step.get(step_idx, {}):
-                continue
 
-            draws_h = sim_paths[:, step_idx, j]
-            q10, q25, q50, q75, q90 = np.percentile(draws_h, [10, 25, 50, 75, 90])
-            pt = float(mean_path[step_idx, j])
-            se = float(np.std(draws_h, ddof=1))
+        for ind_code, tfm, m_vec, d_mat in emit_specs:
+            cid = f"{country_iso}.{ind_code}"
+            for h in horizons:
+                target_dt = add_quarters(origin_date, h)
+                raw_steps = round((target_dt - last_obs_dt).days / 91.25)
+                if raw_steps <= 0:
+                    continue
+                step_idx = raw_steps - 1
+                if step_idx < 0 or step_idx >= total_steps:
+                    continue
+                # Do not emit a trivial h=0 "forecast" for a variable already observed at origin_date
+                if h == 0 and j in ragged_obs_by_step.get(step_idx, {}):
+                    continue
 
-            outputs.append(
-                ForecastOutput(
-                    canonical_id=cid,
-                    country_iso=country_iso,
-                    indicator_code=ind_code,
-                    model_family="MACRO_BVAR",
-                    model_id="BVAR_GLP_SV_GLOBAL",
-                    model_version="2.0",
-                    origin_date=origin_date,
-                    target_date=target_dt,
-                    target_period_label=quarter_label(target_dt),
-                    horizon_steps=h,
-                    horizon_unit="Q",
-                    horizon_bucket=horizon_bucket_for_quarter(h),
-                    target_transform=tfm,
-                    point_forecast=round(pt, 4),
-                    q10=round(float(q10), 4),
-                    q25=round(float(q25), 4),
-                    q50=round(float(q50), 4),
-                    q75=round(float(q75), 4),
-                    q90=round(float(q90), 4),
-                    std_error=round(max(se, 0.05), 4),
-                    is_backtest=is_backtest,
-                    drivers={
-                        "glp_lambda": best_tuple[0],
-                        "glp_mu_soc": best_tuple[1],
-                        "glp_delta_dio": best_tuple[2],
-                        "covid_vol_scale": best_tuple[3],
-                        "global_spillover_weight": exog_norm_by_var.get(col, 0.0),
-                        "ragged_edge_conditioned": bool(ragged_obs_by_step),
-                    },
+                draws_h = d_mat[:, step_idx]
+                q10, q25, q50, q75, q90 = np.percentile(draws_h, [10, 25, 50, 75, 90])
+                pt = float(m_vec[step_idx])
+                se = float(np.std(draws_h, ddof=1))
+
+                outputs.append(
+                    ForecastOutput(
+                        canonical_id=cid,
+                        country_iso=country_iso,
+                        indicator_code=ind_code,
+                        model_family="MACRO_BVAR",
+                        model_id="BVAR_GLP_SV_GLOBAL",
+                        model_version="2.1",
+                        origin_date=origin_date,
+                        target_date=target_dt,
+                        target_period_label=quarter_label(target_dt),
+                        horizon_steps=h,
+                        horizon_unit="Q",
+                        horizon_bucket=horizon_bucket_for_quarter(h),
+                        target_transform=tfm,
+                        point_forecast=round(pt, 4),
+                        q10=round(float(q10), 4),
+                        q25=round(float(q25), 4),
+                        q50=round(float(q50), 4),
+                        q75=round(float(q75), 4),
+                        q90=round(float(q90), 4),
+                        std_error=round(max(se, 0.05), 4),
+                        is_backtest=is_backtest,
+                        drivers={
+                            "glp_lambda": best_tuple[0],
+                            "glp_mu_soc": best_tuple[1],
+                            "glp_delta_dio": best_tuple[2],
+                            "covid_vol_scale": best_tuple[3],
+                            "global_spillover_weight": exog_norm_by_var.get(col, 0.0),
+                            "ragged_edge_conditioned": bool(ragged_obs_by_step),
+                            "gdp_state": gdp_col,
+                        },
+                    )
                 )
-            )
 
     return outputs, proj_df

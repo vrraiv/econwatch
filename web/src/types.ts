@@ -200,6 +200,7 @@ export interface WeoGdpRow {
   nextYearLabel: string;
   nextYearFcst: number | null;
   quarters: WeoQuarterCell[];
+  quartersSaar?: WeoQuarterCell[];
 }
 
 export interface WeoGdpTablePayload {

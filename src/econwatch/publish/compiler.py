@@ -612,6 +612,41 @@ def compile_static_shards(
     actual_history: dict[str, dict[str, list[Any]]] = {}
     for cid in fcst_cids:
         iso, ind_code = cid.split(".", 1)
+        if ind_code == "GDP_REAL_QOQ_SAAR":
+            gdp_src = next(
+                (s for s in economy_series.get(iso, []) if s["indicatorCode"] == "GDP_REAL"),
+                None,
+            )
+            if gdp_src and gdp_src["frequency"] == "Q" and not (
+                gdp_src["transform"] == "LEVEL" and gdp_src["units"] in {"PCT", "PCT_YOY"}
+            ):
+                q_pts: list[tuple[str, str, float]] = []
+                for d, lv in zip(gdp_src["dates"], gdp_src["levels"]):
+                    if lv is None or float(lv) <= 0:
+                        continue
+                    yr, mo = int(d[:4]), int(d[5:7])
+                    q_pts.append((f"{yr}-Q{(mo - 1) // 3 + 1}", d, float(lv)))
+                # Keep latest observation per quarter and compute exact QoQ SAAR %
+                dedup_q: dict[str, tuple[str, float]] = {}
+                for ql, d, lv in q_pts:
+                    dedup_q[ql] = (d, lv)
+                ordered_q = sorted(dedup_q.items())
+                saar_hist: list[tuple[str, str, float]] = []
+                for idx_q in range(1, len(ordered_q)):
+                    ql_prev, (_, lv_prev) = ordered_q[idx_q - 1]
+                    ql_curr, (d_curr, lv_curr) = ordered_q[idx_q]
+                    if lv_prev > 0 and lv_curr > 0:
+                        saar_v = ((lv_curr / lv_prev) ** 4 - 1.0) * 100.0
+                        saar_hist.append((ql_curr, d_curr, round(saar_v, 3)))
+                tail_s = saar_hist[-20:]
+                if tail_s:
+                    actual_history[cid] = {
+                        "periods": [x[0] for x in tail_s],
+                        "dates": [x[1] for x in tail_s],
+                        "values": [x[2] for x in tail_s],
+                    }
+            continue
+
         matching_s = next(
             (s for s in economy_series.get(iso, []) if s["indicatorCode"] == ind_code),
             None,
@@ -668,9 +703,13 @@ def compile_static_shards(
         weo_q_labels.append(f"{yr_q}-Q{rem_q + 1}")
 
     ens_gdp_by_iso_period: dict[tuple[str, str], float] = {}
+    ens_gdp_saar_by_iso_period: dict[tuple[str, str], float] = {}
     for f in forecasts_payload:
-        if f["indicatorCode"] == "GDP_REAL" and f["modelId"] == "ENSEMBLE_STACKED":
-            ens_gdp_by_iso_period[(f["countryIso"], f["targetPeriod"])] = float(f["pointForecast"])
+        if f["modelId"] == "ENSEMBLE_STACKED":
+            if f["indicatorCode"] == "GDP_REAL":
+                ens_gdp_by_iso_period[(f["countryIso"], f["targetPeriod"])] = float(f["pointForecast"])
+            elif f["indicatorCode"] == "GDP_REAL_QOQ_SAAR":
+                ens_gdp_saar_by_iso_period[(f["countryIso"], f["targetPeriod"])] = float(f["pointForecast"])
 
     weo_gdp_rows: list[dict[str, Any]] = []
     for c_meta in countries_list:
@@ -744,7 +783,21 @@ def compile_static_shards(
         curr_val, curr_is_est = _annual_avg_yoy(cur_yr)
         next_val, _ = _annual_avg_yoy(next_yr)
 
+        # Compute exact quarterly QoQ SAAR actuals from consecutive quarterly SA levels
+        q_saar: dict[str, float] = {}
+        if gdp_s["frequency"] == "Q" and not is_precomputed_yoy and len(q_lvl) >= 2:
+            ord_lvls = sorted(q_lvl.items())
+            for i_q in range(1, len(ord_lvls)):
+                ql_prev, lv_prev = ord_lvls[i_q - 1]
+                ql_curr, lv_curr = ord_lvls[i_q]
+                # Ensure strictly consecutive calendar quarters
+                yp, qp = int(ql_prev[:4]), int(ql_prev[-1])
+                yc, qc = int(ql_curr[:4]), int(ql_curr[-1])
+                if (yc * 4 + qc) - (yp * 4 + qp) == 1 and lv_prev > 0 and lv_curr > 0:
+                    q_saar[ql_curr] = ((lv_curr / lv_prev) ** 4 - 1.0) * 100.0
+
         q_cells: list[dict[str, Any]] = []
+        q_saar_cells: list[dict[str, Any]] = []
         for ql in weo_q_labels:
             if ql in q_yoy:
                 q_cells.append({"period": ql, "value": round(q_yoy[ql], 2), "isForecast": False})
@@ -758,6 +811,19 @@ def compile_static_shards(
                 )
             else:
                 q_cells.append({"period": ql, "value": None, "isForecast": False})
+
+            if ql in q_saar:
+                q_saar_cells.append({"period": ql, "value": round(q_saar[ql], 2), "isForecast": False})
+            elif (iso, ql) in ens_gdp_saar_by_iso_period:
+                q_saar_cells.append(
+                    {
+                        "period": ql,
+                        "value": round(ens_gdp_saar_by_iso_period[(iso, ql)], 2),
+                        "isForecast": True,
+                    }
+                )
+            else:
+                q_saar_cells.append({"period": ql, "value": None, "isForecast": False})
 
         weo_gdp_rows.append(
             {
@@ -777,6 +843,7 @@ def compile_static_shards(
                 "nextYearLabel": f"{next_yr}F",
                 "nextYearFcst": next_val,
                 "quarters": q_cells,
+                "quartersSaar": q_saar_cells,
             }
         )
 
