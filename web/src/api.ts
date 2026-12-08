@@ -8,6 +8,7 @@ import type {
   QualityHealthShard,
   ReleaseEvent,
   ThemeShard,
+  WeeklyReportsIndexShard,
   YieldCurvesShard,
 } from "./types";
 
@@ -41,4 +42,5 @@ export const api = {
   getForecasts: () => fetchShard<ForecastsShard>("forecasts/matrix_latest.json"),
   getHealth: () => fetchShard<QualityHealthShard>("quality/health.json"),
   getYieldCurves: () => fetchShard<YieldCurvesShard>("markets/yield_curves_g10.json"),
+  getWeeklyReports: () => fetchShard<WeeklyReportsIndexShard>("reports/weekly_index.json"),
 };

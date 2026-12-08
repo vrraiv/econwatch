@@ -166,3 +166,68 @@ templates:
     seasonal_adj: NSA
     units: INDEX
     transform: YOY_PCT
+
+  # --- 4. LIVE OFFICIAL PMI-GRADE MANUFACTURING SURVEYS (BTS) & COMPOSITE LEADING INDICATORS (CLI) ---
+  - indicator_code: PMI_MFG_SURVEY
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_BTS"
+    series_id_pattern: "{oecd_code}.M.BCICP.PB.C.Y._Z._Z.N"
+    require_field: oecd_code
+    eligible_countries: [GBR, SWE, CHE, DEU, EA20, FRA, ITA, BRA, KOR, MEX]
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      note: "OECD Direct BTS Manufacturing Business Tendency Survey (live monthly PMI equivalent)"
+
+  - indicator_code: PMI_MFG_SURVEY
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_BTS"
+    series_id_pattern: "{oecd_code}.Q.BCICP.PB.C.Y._Z._Z.N"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, JPN, NOR, NZL]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      note: "OECD Direct Quarterly Manufacturing Survey (BoJ Tankan, BoC BOS, NAB, NZIER, SSB)"
+
+  - indicator_code: BUSINESS_CONFIDENCE
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_BTS"
+    series_id_pattern: "{oecd_code}.M.BCICP.PB.C.Y._Z._Z.N"
+    require_field: oecd_code
+    eligible_countries: [GBR, SWE, CHE, BRA, KOR, MEX]
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+
+  - indicator_code: BUSINESS_CONFIDENCE
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_BTS"
+    series_id_pattern: "{oecd_code}.Q.BCICP.PB.C.Y._Z._Z.N"
+    require_field: oecd_code
+    eligible_countries: [AUS, CAN, JPN, NOR, NZL]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+
+  - indicator_code: OECD_CLI
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_CLI"
+    series_id_pattern: "{oecd_code}.M.LI.IX._Z.AA.IX._Z.H"
+    require_field: oecd_code
+    eligible_countries: [USA, CAN, AUS, GBR, JPN, KOR, BRA, IND, IDN, MEX, ZAF]
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL

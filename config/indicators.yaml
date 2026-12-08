@@ -450,6 +450,18 @@ indicators:
     higher_is_expansionary: true
     description: Standardized consumer confidence index or Univ. of Michigan sentiment.
 
+  - code: PMI_MFG_SURVEY
+    name: Manufacturing Survey / PMI Proxy
+    short_name: Mfg Survey / PMI
+    category: SURVEYS_LEADING
+    default_frequency: M
+    default_units: INDEX
+    default_transform: LEVEL
+    expected_release_lag_days: 10
+    staleness_buffer_days: 25
+    higher_is_expansionary: true
+    description: Official high-frequency manufacturing diffusion survey (NY Fed Empire State, OECD BTS, BoJ Tankan, BoC BOS, NAB).
+
   # ==========================================================================
   # 7. MONETARY_MARKETS
   # ==========================================================================

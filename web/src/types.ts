@@ -131,6 +131,28 @@ export interface ReleaseEvent {
   displayUnit: string;
 }
 
+export interface WindowAttributionDriver {
+  variable: string;
+  label: string;
+  nReleases: number;
+  latestPeriod: string;
+  actual: number;
+  expected: number | null;
+  surprise: number | null;
+  impactYoyPp: number;
+  impactSaarPp: number;
+}
+
+export interface WindowAttributionBucket {
+  windowDays: number;
+  cutoffDate: string;
+  baselineSaar: number;
+  currentSaar: number;
+  totalRevisionSaarPp: number;
+  totalRevisionYoyPp: number;
+  drivers: WindowAttributionDriver[];
+}
+
 export interface ForecastRecord {
   canonicalId: string;
   countryIso: string;
@@ -326,4 +348,76 @@ export interface YieldCurvesShard {
   builtAt: string;
   curvesCount: number;
   curves: YieldCurveEntry[];
+}
+
+export interface WeeklyReleaseHighlight {
+  canonicalId: string;
+  countryIso: string;
+  countryName: string;
+  indicatorCode: string;
+  indicatorName: string;
+  category: string;
+  categoryLabel: string;
+  period: string;
+  releaseDate: string;
+  actualValue: number;
+  priorValue: number | null;
+  delta: number | null;
+  displayUnit: string;
+  direction: "improving" | "declining" | "neutral";
+  zscore5y: number | null;
+}
+
+export interface WeeklyForecastMove {
+  countryIso: string;
+  countryName: string;
+  targetPeriod: string;
+  ensembleGdpYoy: number | null;
+  ensembleGdpSaar: number | null;
+  dfmNowcastSaar: number | null;
+  revision45dSaarPp: number | null;
+  revision45dYoyPp: number | null;
+  revision30dSaarPp: number | null;
+  topDriverLabel: string | null;
+  topDriverVariable: string | null;
+  topDriverImpactSaarPp: number | null;
+  topDriverPeriod: string | null;
+  cpiNext4qYoy: number | null;
+  yield10yNext4q: number | null;
+}
+
+export interface WeeklyNewsScanItem {
+  headline: string;
+  region: string;
+  source: string;
+  publishedDate: string;
+  url: string;
+  takeaway: string;
+  tags: string[];
+}
+
+export interface WeeklyReport {
+  weekId: string;
+  generatedAt: string;
+  asOfDate: string;
+  windowDays: number;
+  headlineSummary: string;
+  stats: {
+    releasesCaptured: number;
+    improvingCount: number;
+    decliningCount: number;
+    neutralCount: number;
+    economiesWithData: number;
+    g10UpgradedCount: number;
+    g10DowngradedCount: number;
+  };
+  releaseHighlights: WeeklyReleaseHighlight[];
+  forecastMoves: WeeklyForecastMove[];
+  newsScan: WeeklyNewsScanItem[];
+}
+
+export interface WeeklyReportsIndexShard {
+  builtAt: string;
+  reportsCount: number;
+  reports: WeeklyReport[];
 }

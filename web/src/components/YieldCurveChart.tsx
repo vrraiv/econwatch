@@ -2,7 +2,11 @@ import { useMemo } from "react";
 import type * as echarts from "echarts";
 import {
   buildBaseChartLayout,
+  CHART_PALETTE,
   ChartShell,
+  SHARED_AXIS_LABEL_STYLE,
+  SHARED_AXIS_LINE_STYLE,
+  SHARED_SPLIT_LINE_STYLE,
   SHARED_TOOLTIP_STYLE,
   SHARED_Y_AXIS_NAME_STYLE,
 } from "./ChartShell";
@@ -23,18 +27,7 @@ interface YieldCurveChartProps {
   height?: number;
 }
 
-const CURVE_PALETTE = [
-  "#22d3ee",
-  "#818cf8",
-  "#34d399",
-  "#fbbf24",
-  "#f472b6",
-  "#fb923c",
-  "#a78bfa",
-  "#38bdf8",
-  "#4ade80",
-  "#f87171",
-];
+const CURVE_PALETTE = CHART_PALETTE;
 
 function formatTenor(t: number): string {
   if (t < 1) return `${Math.round(t * 12)}M`;
@@ -60,8 +53,9 @@ export function YieldCurveChart({
         smooth: 0.2,
         symbol: "circle",
         symbolSize: ln.dashed ? 4 : 6,
+        emphasis: { focus: "series" },
         lineStyle: {
-          width: ln.width ?? (ln.dashed ? 1.6 : 2.3),
+          width: ln.width ?? (ln.dashed ? 1.8 : 2.4),
           type: ln.dashed ? "dashed" : "solid",
           color,
         },
@@ -70,7 +64,7 @@ export function YieldCurveChart({
     });
 
     return {
-      ...buildBaseChartLayout({ showLegend: lines.length > 0, left: 54, right: 24, bottom: 44 }),
+      ...buildBaseChartLayout({ showLegend: lines.length > 0, left: 12, right: 16, bottom: 44 }),
       tooltip: {
         ...SHARED_TOOLTIP_STYLE,
         trigger: "item",
@@ -85,14 +79,14 @@ export function YieldCurveChart({
         name: "Maturity (Years)",
         nameLocation: "middle",
         nameGap: 26,
-        nameTextStyle: { color: "#64748b", fontSize: 11 },
+        nameTextStyle: { color: "#94a3b8", fontSize: 11 },
         min: 0,
         max: maxTenor,
-        axisLine: { lineStyle: { color: "#334155" } },
-        splitLine: { lineStyle: { color: "#1e293b" } },
+        axisLine: SHARED_AXIS_LINE_STYLE,
+        splitLine: SHARED_SPLIT_LINE_STYLE,
         axisLabel: {
-          color: "#94a3b8",
-          fontSize: 11,
+          ...SHARED_AXIS_LABEL_STYLE,
+          hideOverlap: true,
           formatter: (v: number) => (v === 0 ? "0" : `${v}Y`),
         },
       },
@@ -102,10 +96,9 @@ export function YieldCurveChart({
         name: "Yield (%)",
         nameGap: 12,
         nameTextStyle: SHARED_Y_AXIS_NAME_STYLE,
-        splitLine: { lineStyle: { color: "#1e293b" } },
+        splitLine: SHARED_SPLIT_LINE_STYLE,
         axisLabel: {
-          color: "#94a3b8",
-          fontSize: 11,
+          ...SHARED_AXIS_LABEL_STYLE,
           formatter: (v: number) => `${v.toFixed(1)}%`,
         },
       },

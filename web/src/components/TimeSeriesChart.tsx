@@ -2,7 +2,11 @@ import { useMemo } from "react";
 import * as echarts from "echarts";
 import {
   buildBaseChartLayout,
+  CHART_PALETTE,
   ChartShell,
+  SHARED_AXIS_LABEL_STYLE,
+  SHARED_AXIS_LINE_STYLE,
+  SHARED_SPLIT_LINE_STYLE,
   SHARED_TOOLTIP_STYLE,
   SHARED_Y_AXIS_NAME_STYLE,
 } from "./ChartShell";
@@ -23,18 +27,7 @@ interface TimeSeriesChartProps {
   showZeroLine?: boolean;
 }
 
-const PALETTE = [
-  "#22d3ee",
-  "#818cf8",
-  "#34d399",
-  "#fbbf24",
-  "#f472b6",
-  "#fb923c",
-  "#a78bfa",
-  "#38bdf8",
-  "#4ade80",
-  "#f87171",
-];
+const PALETTE = CHART_PALETTE;
 
 export function TimeSeriesChart({
   title,
@@ -68,13 +61,14 @@ export function TimeSeriesChart({
         showSymbol: false,
         connectNulls: true,
         smooth: false,
-        lineStyle: { width: lines.length === 1 ? 2.2 : 1.8, color },
+        emphasis: { focus: "series" },
+        lineStyle: { width: lines.length === 1 ? 2.4 : 2.0, color },
         itemStyle: { color },
         areaStyle:
           lines.length === 1
             ? {
                 color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                  { offset: 0, color: "rgba(34, 211, 238, 0.22)" },
+                  { offset: 0, color: "rgba(34, 211, 238, 0.24)" },
                   { offset: 1, color: "rgba(34, 211, 238, 0.0)" },
                 ]),
               }
@@ -84,7 +78,7 @@ export function TimeSeriesChart({
             ? {
                 silent: true,
                 symbol: "none",
-                lineStyle: { color: "#475569", type: "dashed", width: 1 },
+                lineStyle: { color: "#94a3b8", type: "dashed", width: 1.1 },
                 data: [{ yAxis: 0 }],
                 label: { show: false },
               }
@@ -95,8 +89,8 @@ export function TimeSeriesChart({
     return {
       ...buildBaseChartLayout({
         showLegend: lines.length > 1,
-        left: 56,
-        right: 22,
+        left: 12,
+        right: 16,
         bottom: 54,
       }),
       tooltip: {
@@ -108,8 +102,8 @@ export function TimeSeriesChart({
       xAxis: {
         type: "category",
         data: allDates,
-        axisLine: { lineStyle: { color: "#334155" } },
-        axisLabel: { color: "#94a3b8", fontSize: 11 },
+        axisLine: SHARED_AXIS_LINE_STYLE,
+        axisLabel: { ...SHARED_AXIS_LABEL_STYLE, hideOverlap: true },
       },
       yAxis: {
         type: "value",
@@ -117,19 +111,26 @@ export function TimeSeriesChart({
         name: unitLabel,
         nameGap: 12,
         nameTextStyle: SHARED_Y_AXIS_NAME_STYLE,
-        splitLine: { lineStyle: { color: "#1e293b" } },
-        axisLabel: { color: "#94a3b8", fontSize: 11 },
+        splitLine: SHARED_SPLIT_LINE_STYLE,
+        axisLabel: SHARED_AXIS_LABEL_STYLE,
       },
       dataZoom: [
-        { type: "inside", start: 0, end: 100 },
+        {
+          type: "inside",
+          start: 0,
+          end: 100,
+          zoomOnMouseWheel: "shift",
+          moveOnMouseWheel: false,
+          preventDefaultMouseMove: false,
+        },
         {
           type: "slider",
-          height: 18,
-          bottom: 12,
-          borderColor: "#1e293b",
+          height: 20,
+          bottom: 10,
+          borderColor: "#475569",
           backgroundColor: "#0f172a",
-          fillerColor: "rgba(34, 211, 238, 0.15)",
-          textStyle: { color: "#94a3b8" },
+          fillerColor: "rgba(34, 211, 238, 0.18)",
+          textStyle: { color: "#cbd5e1", fontSize: 11 },
         },
       ],
       series: seriesOption,

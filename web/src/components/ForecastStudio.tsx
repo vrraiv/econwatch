@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import {
   createColumnHelper,
   flexRender,
@@ -7,13 +7,14 @@ import {
   type SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import { Award, BarChart3, Download, Globe2, Layers, Sparkles, TrendingUp } from "lucide-react";
+import { Award, BarChart3, Clock, Download, Globe2, Layers, Sparkles, TrendingUp } from "lucide-react";
 import type {
   BacktestMetricRecord,
   CountryMeta,
   ForecastRecord,
   ForecastsShard,
   WeoGdpRow,
+  WindowAttributionBucket,
 } from "../types";
 import { FanChart, type FanPoint, type OverlayModelLine } from "./FanChart";
 
@@ -116,8 +117,8 @@ const MODEL_META: Record<string, { label: string; short: string; color: string; 
   RW_YIELD: {
     label: "Random-Walk Yield Benchmark",
     short: "RW-Yield",
-    color: "#94a3b8",
-    badge: "bg-slate-800 text-slate-300 border-slate-700",
+    color: "#38bdf8",
+    badge: "bg-sky-500/15 text-sky-200 border-sky-500/40",
   },
 };
 
@@ -198,6 +199,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
   }, [forecasts]);
 
   // Fan-Chart Studio focus state
+  const fanCardRef = useRef<HTMLDivElement | null>(null);
   const [fanIso, setFanIso] = useState<string>("USA");
   const [fanIndicator, setFanIndicator] = useState<string>("GDP_REAL");
   const [fanPrimaryModel, setFanPrimaryModel] = useState<string>("ENSEMBLE_STACKED");
@@ -207,6 +209,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
     "BOTTOM_UP_GDP",
     "AR_BENCHMARK",
   ]);
+  const [attrWindow, setAttrWindow] = useState<"30d" | "45d" | "60d" | "90d">("45d");
 
   // Sub-table state
   const [subTab, setSubTab] = useState<TableSubTab>("weo_gdp");
@@ -324,6 +327,22 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
       matchingAll.find((f) => f.modelId === "DFM_NOWCAST" && f.horizonSteps === 0) ??
       matchingAll.find((f) => f.modelId === "DFM_NOWCAST") ??
       null;
+    const dfmGdpRef =
+      forecasts.find(
+        (f) =>
+          f.countryIso === activeIso &&
+          f.indicatorCode === "GDP_REAL_QOQ_SAAR" &&
+          f.modelId === "DFM_NOWCAST" &&
+          f.horizonSteps === 0,
+      ) ??
+      forecasts.find(
+        (f) =>
+          f.countryIso === activeIso &&
+          f.indicatorCode === "GDP_REAL" &&
+          f.modelId === "DFM_NOWCAST" &&
+          f.horizonSteps === 0,
+      ) ??
+      null;
 
     return {
       cid,
@@ -334,6 +353,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
       primaryRef,
       buRef,
       dfmRef,
+      dfmGdpRef,
     };
   }, [activeIso, activeFanIndicator, activeFanModel, fanOverlays, fanAvailableModels, forecasts, actualHistory]);
 
@@ -377,8 +397,9 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
         header: "Economy",
         cell: (info) => (
           <span className="font-mono font-semibold text-white">
-            {info.getValue()}{" "}
-            <span className="font-sans font-normal text-slate-400">
+            {info.getValue()}
+            <span className="hidden font-sans font-normal text-slate-300 sm:inline">
+              {" "}
               {countryNameMap.get(info.getValue()) ?? ""}
             </span>
           </span>
@@ -403,8 +424,8 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
           const m = MODEL_META[mid];
           return (
             <span
-              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                m?.badge ?? "border-slate-700 bg-slate-800 text-slate-300"
+              className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+                m?.badge ?? "border-slate-700 bg-slate-800 text-slate-200"
               }`}
             >
               {m?.short ?? mid}
@@ -456,9 +477,9 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
           const v = info.getValue();
           const row = info.row.original;
           if (row.modelId === "ENSEMBLE_STACKED") {
-            return <span className="font-mono text-[10px] text-cyan-300">STACKED</span>;
+            return <span className="font-mono text-[11px] text-cyan-300">STACKED</span>;
           }
-          if (v === null || v === undefined) return <span className="text-slate-600">—</span>;
+          if (v === null || v === undefined) return <span className="text-slate-500">—</span>;
           return (
             <div className="flex items-center gap-1.5">
               <div className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-800">
@@ -491,6 +512,9 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
     setFanIso(iso);
     setFanIndicator(ind);
     if (model) setFanPrimaryModel(model);
+    if (typeof window !== "undefined" && window.innerWidth < 1280) {
+      fanCardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   };
 
   const toggleOverlay = (mid: string) => {
@@ -547,67 +571,83 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
       ? (fanPayload.dfmRef.drivers.latest_month_releases as string[])
       : [];
 
+  const windowAttributionMap =
+    fanPayload.dfmGdpRef?.drivers &&
+    typeof fanPayload.dfmGdpRef.drivers.window_attribution === "object" &&
+    fanPayload.dfmGdpRef.drivers.window_attribution !== null
+      ? (fanPayload.dfmGdpRef.drivers.window_attribution as Record<string, WindowAttributionBucket>)
+      : null;
+
+  const activeAttrBucket = windowAttributionMap
+    ? (windowAttributionMap[attrWindow] ??
+      windowAttributionMap["45d"] ??
+      Object.values(windowAttributionMap)[0] ??
+      null)
+    : null;
+  const showSaarAttr = activeFanIndicator === "GDP_REAL_QOQ_SAAR";
+
   return (
     <section className="space-y-5">
       {/* Top KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-          <div className="text-[11px] text-slate-400">Forecast Universe</div>
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-3">
+          <div className="text-[11px] font-medium text-slate-400">Forecast Universe</div>
           <div className="mt-1 font-mono text-lg font-bold text-white">
-            {kpiStats.economiesCount} <span className="text-xs font-normal text-cyan-300">G10 Economies</span>
+            {kpiStats.economiesCount}{" "}
+            <span className="text-xs font-normal text-cyan-300">G10 Economies</span>
           </div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-          <div className="text-[11px] text-slate-400">Active Projections</div>
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-3">
+          <div className="text-[11px] font-medium text-slate-400">Active Projections</div>
           <div className="mt-1 font-mono text-lg font-bold text-white">
             {kpiStats.forecastsCount.toLocaleString()}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-          <div className="text-[11px] text-slate-400">Model Suite</div>
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-3">
+          <div className="text-[11px] font-medium text-slate-400">Model Suite</div>
           <div className="mt-1 font-mono text-lg font-bold text-indigo-300">
             5 + <span className="text-xs text-cyan-300">Stacked</span>
           </div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-          <div className="text-[11px] text-slate-400">Ensemble Avg RMSE vs Bench</div>
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-3">
+          <div className="text-[11px] font-medium text-slate-400">Ensemble Avg RMSE vs Bench</div>
           <div className={`mt-1 font-mono text-lg font-bold ${ratioClass(kpiStats.ensAvgRatio)}`}>
             {kpiStats.ensAvgRatio !== null ? `${kpiStats.ensAvgRatio.toFixed(3)}x` : "—"}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-          <div className="text-[11px] text-slate-400">Ensemble Beats AR/RW</div>
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-3">
+          <div className="text-[11px] font-medium text-slate-400">Ensemble Beats AR/RW</div>
           <div className="mt-1 font-mono text-lg font-bold text-emerald-300">
             {kpiStats.ensBeatsPct !== null ? `${kpiStats.ensBeatsPct}%` : "—"}{" "}
-            <span className="text-[10px] font-normal text-slate-400">of cells</span>
+            <span className="text-[11px] font-normal text-slate-400">of cells</span>
           </div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-3">
+          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
             <span>Origin Date</span>
             <button
               onClick={() => exportForecastsCsv(forecasts)}
-              className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-slate-700"
+              className="flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] text-cyan-200 hover:bg-slate-700"
               title="Download all projections as CSV"
             >
               <Download className="h-3 w-3" /> CSV
             </button>
           </div>
-          <div className="mt-1 font-mono text-base font-bold text-slate-200">
+          <div className="mt-1 font-mono text-base font-bold text-slate-100">
             {kpiStats.originDate}
           </div>
         </div>
       </div>
 
       {/* Interactive Fan-Chart Studio + Model Attribution Panel */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 xl:col-span-8">
+      <div ref={fanCardRef} className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-4 xl:col-span-8">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <select
                 value={activeIso}
                 onChange={(e) => setFanIso(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-white sm:w-auto"
               >
                 {availableIsos.map((iso) => (
                   <option key={iso} value={iso}>
@@ -619,7 +659,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
               <select
                 value={activeFanIndicator}
                 onChange={(e) => setFanIndicator(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-cyan-200"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-cyan-200 sm:w-auto"
               >
                 {fanAvailableIndicators.map((ind) => (
                   <option key={ind} value={ind}>
@@ -631,7 +671,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
               <select
                 value={activeFanModel}
                 onChange={(e) => setFanPrimaryModel(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-indigo-200"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-indigo-200 sm:w-auto"
               >
                 {fanAvailableModels.map((mid) => (
                   <option key={mid} value={mid}>
@@ -641,8 +681,8 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
               </select>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-[10px] uppercase tracking-wider text-slate-500">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-slate-400">
                 Overlays:
               </span>
               {fanAvailableModels
@@ -654,10 +694,10 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                     <button
                       key={mid}
                       onClick={() => toggleOverlay(mid)}
-                      className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
+                      className={`rounded-md border px-2 py-1 text-[11px] font-medium transition ${
                         on
                           ? (meta?.badge ?? "border-cyan-500/40 bg-cyan-500/20 text-cyan-200")
-                          : "border-slate-800 bg-slate-950 text-slate-500 hover:text-slate-300"
+                          : "border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200"
                       }`}
                     >
                       {meta?.short ?? mid}
@@ -681,23 +721,134 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
         </div>
 
         {/* Right Side Attribution & Drivers Inspector */}
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4 xl:col-span-4">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-200">
+        <div className="flex flex-col gap-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4 xl:col-span-4">
+          <div className="flex items-center justify-between border-b border-slate-700/80 pb-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-100">
               <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-              Model Diagnostics & Drivers
+              Model Diagnostics &amp; Drivers
             </h3>
             <span className="font-mono text-[11px] text-cyan-300">{fanPayload.cid}</span>
           </div>
 
+          {/* Banbura-Modugno Per-Variable N-Day Forecast Revision Attribution */}
+          {activeAttrBucket && (
+            <div className="space-y-2 rounded-lg border border-cyan-500/35 bg-slate-800/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-cyan-200">
+                  <Clock className="h-3.5 w-3.5 text-cyan-400" />
+                  What Drove {activeIso} GDP Forecast?
+                </span>
+                <div className="flex rounded-md border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+                  {(["30d", "45d", "60d", "90d"] as const).map((win) => (
+                    <button
+                      key={win}
+                      onClick={() => setAttrWindow(win)}
+                      disabled={!windowAttributionMap?.[win]}
+                      className={`rounded px-1.5 py-0.5 font-mono font-medium transition ${
+                        attrWindow === win
+                          ? "bg-cyan-500/25 text-cyan-100"
+                          : windowAttributionMap?.[win]
+                            ? "text-slate-400 hover:text-slate-200"
+                            : "cursor-not-allowed text-slate-600"
+                      }`}
+                    >
+                      {win.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-[11px]">
+                <span className="text-slate-300">
+                  Since <span className="font-mono text-slate-100">{activeAttrBucket.cutoffDate}</span>{" "}
+                  ({activeAttrBucket.baselineSaar.toFixed(2)}% → {activeAttrBucket.currentSaar.toFixed(2)}% SAAR)
+                </span>
+                <span
+                  className={`font-mono font-bold ${
+                    activeAttrBucket.totalRevisionSaarPp >= 0 ? "text-emerald-300" : "text-rose-300"
+                  }`}
+                >
+                  {activeAttrBucket.totalRevisionSaarPp >= 0 ? "+" : ""}
+                  {showSaarAttr
+                    ? `${activeAttrBucket.totalRevisionSaarPp.toFixed(2)}pp SAAR`
+                    : `${activeAttrBucket.totalRevisionYoyPp >= 0 ? "+" : ""}${activeAttrBucket.totalRevisionYoyPp.toFixed(2)}pp YoY (${activeAttrBucket.totalRevisionSaarPp >= 0 ? "+" : ""}${activeAttrBucket.totalRevisionSaarPp.toFixed(2)}pp SAAR)`}
+                </span>
+              </div>
+
+              {activeAttrBucket.drivers.length > 0 ? (
+                <div className="space-y-1.5 pt-0.5">
+                  {(() => {
+                    const topRows = activeAttrBucket.drivers.slice(0, 6);
+                    const maxAbs = Math.max(
+                      0.1,
+                      ...topRows.map((d) => Math.abs(showSaarAttr ? d.impactSaarPp : d.impactYoyPp)),
+                    );
+                    return topRows.map((d, idx) => {
+                      const val = showSaarAttr ? d.impactSaarPp : d.impactYoyPp;
+                      const pos = val >= 0;
+                      const barPct = Math.min(100, Math.max(5, Math.round((Math.abs(val) / maxAbs) * 100)));
+                      return (
+                        <div key={d.variable} className="space-y-0.5 text-[11px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate font-medium text-slate-200">
+                              {idx === 0 && (
+                                <span className="mr-1 rounded bg-cyan-500/20 px-1 py-0.5 font-mono text-[11px] text-cyan-200">
+                                  #1
+                                </span>
+                              )}
+                              {d.label}{" "}
+                              <span className="font-mono text-slate-400">({d.latestPeriod})</span>
+                            </span>
+                            <span
+                              className={`shrink-0 font-mono font-semibold ${
+                                pos ? "text-emerald-300" : "text-rose-300"
+                              }`}
+                            >
+                              {pos ? "+" : ""}
+                              {val.toFixed(2)}pp
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-900">
+                              <div
+                                className={`h-full rounded-full ${
+                                  pos ? "bg-emerald-400" : "bg-rose-400"
+                                }`}
+                                style={{ width: `${barPct}%` }}
+                              />
+                            </div>
+                            {d.surprise !== null && (
+                              <span className="shrink-0 font-mono text-[11px] text-slate-400">
+                                surp {d.surprise >= 0 ? "+" : ""}
+                                {d.surprise.toFixed(2)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-400">
+                  No new monthly indicator releases fell inside the last {activeAttrBucket.windowDays} days.
+                </div>
+              )}
+              <div className="border-t border-slate-700/70 pt-1 text-[11px] text-slate-400">
+                Exact fixed-parameter Banbura-Modugno 2-way Shapley Kalman decomposition of{" "}
+                {fanPayload.dfmGdpRef?.targetPeriod ?? "Q0"} GDP nowcast.
+              </div>
+            </div>
+          )}
+
           {/* Convex Stacking Weights (when Ensemble active) */}
           {stackingWeights && (
-            <div className="space-y-1.5 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
+            <div className="space-y-1.5 rounded-lg border border-slate-700/80 bg-slate-800/65 p-3">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-semibold text-cyan-200">
                   Learned OOS Convex Stacking Weights
                 </span>
-                <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[11px] text-cyan-200">
                   Conformal Bands
                 </span>
               </div>
@@ -706,10 +857,10 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 .map(([mid, w]) => (
                   <div key={mid} className="space-y-0.5">
                     <div className="flex justify-between text-[11px]">
-                      <span className="text-slate-300">{MODEL_META[mid]?.short ?? mid}</span>
-                      <span className="font-mono text-slate-200">{(w * 100).toFixed(1)}%</span>
+                      <span className="text-slate-200">{MODEL_META[mid]?.short ?? mid}</span>
+                      <span className="font-mono text-slate-100">{(w * 100).toFixed(1)}%</span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
                       <div
                         className="h-full rounded-full"
                         style={{
@@ -725,9 +876,9 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
           {/* Bottom-Up Real GDP Expenditure Contributions (shown whenever GDP_REAL is inspected!) */}
           {buContribs && (
-            <div className="space-y-1.5 rounded-lg border border-emerald-900/50 bg-slate-950/60 p-3">
+            <div className="space-y-1.5 rounded-lg border border-emerald-500/35 bg-slate-800/65 p-3">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-emerald-300">
+                <span className="font-semibold text-emerald-200">
                   Bottom-Up GDP Decomposition ({fanPayload.buRef?.targetPeriod})
                 </span>
                 <span className="font-mono font-bold text-white">
@@ -742,12 +893,12 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                     const barPct = Math.min(100, Math.round((Math.abs(pp) / 2.5) * 100));
                     return (
                       <div key={comp} className="flex items-center gap-2 text-[11px]">
-                        <span className="w-28 truncate text-slate-300">{comp}</span>
+                        <span className="w-28 truncate text-slate-200">{comp}</span>
                         <div className="flex flex-1 items-center">
-                          <div className="h-2 w-full overflow-hidden rounded bg-slate-800/80">
+                          <div className="h-2 w-full overflow-hidden rounded bg-slate-900">
                             <div
                               className={`h-full rounded ${
-                                pos ? "bg-emerald-400/85" : "bg-rose-400/85"
+                                pos ? "bg-emerald-400" : "bg-rose-400"
                               }`}
                               style={{ width: `${Math.max(4, barPct)}%` }}
                             />
@@ -769,10 +920,10 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
           )}
 
           {/* DFM 1-Month Release News Revision */}
-          {fanPayload.dfmRef && (
-            <div className="rounded-lg border border-pink-900/40 bg-slate-950/60 p-3 text-[11px]">
+          {fanPayload.dfmRef && !activeAttrBucket && (
+            <div className="rounded-lg border border-pink-500/35 bg-slate-800/65 p-3 text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-pink-300">
+                <span className="font-semibold text-pink-200">
                   DFM-MQ Kalman Nowcast ({fanPayload.dfmRef.targetPeriod})
                 </span>
                 <span className="font-mono font-bold text-white">
@@ -780,7 +931,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 </span>
               </div>
               {dfmNewsDelta !== null && (
-                <div className="mt-1.5 flex items-center justify-between text-slate-400">
+                <div className="mt-1.5 flex items-center justify-between text-slate-300">
                   <span>1-Month Release News Δ:</span>
                   <span
                     className={`font-mono font-semibold ${
@@ -797,7 +948,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   {dfmLatestReleases.slice(0, 4).map((rel) => (
                     <span
                       key={rel}
-                      className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                      className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-200"
                     >
                       {rel}
                     </span>
@@ -809,8 +960,8 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
           {/* Raw Driver KV for non-ensemble individual models (BVAR, LP, DRA-DNS) */}
           {fanPayload.primaryRef?.drivers && !stackingWeights && (
-            <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3 text-[11px]">
-              <div className="mb-1.5 font-semibold text-indigo-300">
+            <div className="rounded-lg border border-slate-700/80 bg-slate-800/65 p-3 text-[11px]">
+              <div className="mb-1.5 font-semibold text-indigo-200">
                 {primaryMeta.short} Calibration Parameters
               </div>
               <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px]">
@@ -819,7 +970,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   .slice(0, 8)
                   .map(([k, v]) => (
                     <div key={k} className="flex justify-between gap-1">
-                      <span className="truncate text-slate-400">{k.replaceAll("_", " ")}:</span>
+                      <span className="truncate text-slate-300">{k.replaceAll("_", " ")}:</span>
                       <span className="text-slate-100">
                         {typeof v === "number" ? v.toFixed(3) : String(v)}
                       </span>
@@ -864,29 +1015,33 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
       {/* TABLE 0 / 1: IMF WEO-STYLE REGIONAL REAL GDP REPORTING TABLE */}
       {subTab === "weo_gdp" && shard.weoGdpTable && (
-        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+        <div className="space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-white">
                 Global Real GDP Growth — Annual Averages &amp; Quarterly Path (
                 {weoQBasis === "saar" ? "QoQ SAAR %" : "YoY %"})
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-300">
                 IMF WEO geographic layout · Annual columns ({shard.weoGdpTable.priorYear},{" "}
                 {shard.weoGdpTable.currentYear}E, {shard.weoGdpTable.nextYear}F) are annual-average
                 YoY %; quarterly columns show{" "}
                 {weoQBasis === "saar"
                   ? "native QoQ annualized (SAAR %) from quarterly log-growth models"
                   : "quarterly YoY % compounded from quarterly paths"}
-                . <span className="text-cyan-300">Cyan italic</span> = Model Forecast.
+                .{" "}
+                <span className="rounded bg-cyan-500/15 px-1 font-medium text-cyan-200">
+                  Cyan-tinted
+                </span>{" "}
+                = Model Forecast.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-xs">
+              <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
                 <button
                   onClick={() => setWeoQBasis("yoy")}
                   className={`rounded-md px-2.5 py-1 ${
-                    weoQBasis === "yoy" ? "bg-indigo-500/25 text-indigo-200" : "text-slate-400"
+                    weoQBasis === "yoy" ? "bg-indigo-500/25 text-indigo-100" : "text-slate-300"
                   }`}
                 >
                   Quarters: YoY %
@@ -894,17 +1049,17 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 <button
                   onClick={() => setWeoQBasis("saar")}
                   className={`rounded-md px-2.5 py-1 ${
-                    weoQBasis === "saar" ? "bg-indigo-500/25 text-indigo-200" : "text-slate-400"
+                    weoQBasis === "saar" ? "bg-indigo-500/25 text-indigo-100" : "text-slate-300"
                   }`}
                 >
                   Quarters: QoQ SAAR %
                 </button>
               </div>
-              <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-xs">
+              <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
                 <button
                   onClick={() => setWeoOnlyG10(false)}
                   className={`rounded-md px-2.5 py-1 ${
-                    !weoOnlyG10 ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400"
+                    !weoOnlyG10 ? "bg-cyan-500/20 text-cyan-100" : "text-slate-300"
                   }`}
                 >
                   All 49 Economies
@@ -912,7 +1067,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 <button
                   onClick={() => setWeoOnlyG10(true)}
                   className={`rounded-md px-2.5 py-1 ${
-                    weoOnlyG10 ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400"
+                    weoOnlyG10 ? "bg-cyan-500/20 text-cyan-100" : "text-slate-300"
                   }`}
                 >
                   G10 Forecasted (13)
@@ -926,7 +1081,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                     weoQBasis,
                   )
                 }
-                className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-cyan-300 hover:bg-slate-800"
+                className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-cyan-200 hover:bg-slate-800"
               >
                 <Download className="h-3.5 w-3.5" /> CSV
               </button>
@@ -935,40 +1090,42 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b-2 border-slate-700 bg-slate-900/95 text-[11px] text-slate-300">
+              <thead className="border-b-2 border-slate-700 bg-slate-900 text-[11px] text-slate-300">
                 <tr>
-                  <th className="px-3 py-2.5 font-semibold">Economy</th>
-                  <th className="px-2 py-2.5 text-center text-[10px] font-normal text-slate-400">
+                  <th className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900 px-3 py-2.5 font-semibold text-slate-100">
+                    Economy
+                  </th>
+                  <th className="px-2 py-2.5 text-center text-[11px] font-normal text-slate-400">
                     Source / Latest
                   </th>
-                  <th className="border-l border-slate-800 px-2.5 py-2.5 text-right font-semibold text-slate-200">
+                  <th className="border-l border-slate-700/80 px-2.5 py-2.5 text-right font-semibold text-slate-100">
                     {shard.weoGdpTable.priorYear}
-                    <div className="text-[9px] font-normal text-slate-500">Annual Avg</div>
+                    <div className="text-[11px] font-normal text-slate-400">Annual Avg</div>
                   </th>
                   <th className="px-2.5 py-2.5 text-right font-semibold text-cyan-200">
                     {shard.weoGdpTable.currentYear}E
-                    <div className="text-[9px] font-normal text-cyan-400/70">Curr Yr Est</div>
+                    <div className="text-[11px] font-normal text-cyan-300/90">Curr Yr Est</div>
                   </th>
-                  <th className="border-r border-slate-800 px-2.5 py-2.5 text-right font-semibold text-indigo-200">
+                  <th className="border-r border-slate-700/80 px-2.5 py-2.5 text-right font-semibold text-indigo-200">
                     {shard.weoGdpTable.nextYear}F
-                    <div className="text-[9px] font-normal text-indigo-400/70">Next Yr Fcst</div>
+                    <div className="text-[11px] font-normal text-indigo-300/90">Next Yr Fcst</div>
                   </th>
                   {shard.weoGdpTable.quarterHeaders.map((qh, idx) => (
                     <th
                       key={qh}
                       className={`px-2 py-2.5 text-right font-mono ${
-                        idx === 0 ? "text-slate-200" : "text-cyan-300"
+                        idx === 0 ? "text-slate-100" : "text-cyan-200"
                       }`}
                     >
                       {qh}
-                      <div className="font-sans text-[9px] font-normal text-slate-500">
+                      <div className="font-sans text-[11px] font-normal text-slate-400">
                         {idx === 0 ? "Actual" : idx === 1 ? "Nowcast" : `+${idx - 1}Q`}
                       </div>
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/50">
+              <tbody className="divide-y divide-slate-800/70">
                 {WEO_REGION_GROUPS.map((grp) => {
                   const rowByIso = new Map(shard.weoGdpTable!.rows.map((r) => [r.countryIso, r]));
                   const grpRows = grp.isos
@@ -988,17 +1145,20 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
                   return (
                     <Fragment key={grp.title}>
-                      <tr className="bg-slate-900/95 font-semibold text-cyan-300">
-                        <td colSpan={2} className="px-3 py-1.5 text-[11px] uppercase tracking-wider">
+                      <tr className="bg-slate-800/90 font-semibold text-cyan-200">
+                        <td
+                          colSpan={2}
+                          className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-800 px-3 py-1.5 text-[11px] uppercase tracking-wider"
+                        >
                           {grp.title} ({grpRows.length})
                         </td>
-                        <td className="border-l border-slate-800 px-2.5 py-1.5 text-right font-mono text-[11px] text-slate-300">
+                        <td className="border-l border-slate-700/80 px-2.5 py-1.5 text-right font-mono text-[11px] text-slate-200">
                           {fmt(regPrior, 2, "%")}
                         </td>
                         <td className="px-2.5 py-1.5 text-right font-mono text-[11px] text-cyan-200">
                           {fmt(regCurr, 2, "%")}
                         </td>
-                        <td className="border-r border-slate-800 px-2.5 py-1.5 text-right font-mono text-[11px] text-indigo-200">
+                        <td className="border-r border-slate-700/80 px-2.5 py-1.5 text-right font-mono text-[11px] text-indigo-200">
                           {fmt(regNext, 2, "%")}
                         </td>
                         {shard.weoGdpTable!.quarterHeaders.map((qh, qi) => {
@@ -1012,7 +1172,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                           return (
                             <td
                               key={qh}
-                              className="px-2 py-1.5 text-right font-mono text-[11px] text-slate-400"
+                              className="px-2 py-1.5 text-right font-mono text-[11px] text-slate-300"
                             >
                               {fmt(qAvg, 2, "%")}
                             </td>
@@ -1031,34 +1191,37 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                               clickable && focusFan(r.countryIso, targetGdpInd, "ENSEMBLE_STACKED")
                             }
                             className={`${
-                              clickable ? "cursor-pointer hover:bg-slate-800/60" : "opacity-85"
+                              clickable ? "cursor-pointer hover:bg-slate-800/70" : ""
                             } ${
                               activeIso === r.countryIso && activeFanIndicator === targetGdpInd
-                                ? "bg-cyan-950/30"
+                                ? "bg-cyan-500/15"
                                 : ""
                             }`}
                           >
-                            <td className="px-3 py-1.5 whitespace-nowrap">
+                            <td className="sticky left-0 z-10 border-r border-slate-800 bg-slate-900 px-3 py-1.5 whitespace-nowrap">
                               <span className="font-mono font-semibold text-white">
                                 {r.countryIso}
-                              </span>{" "}
-                              <span className="text-slate-300">{r.countryName}</span>
+                              </span>
+                              <span className="hidden text-slate-300 sm:inline">
+                                {" "}
+                                {r.countryName}
+                              </span>
                             </td>
-                            <td className="px-2 py-1.5 text-center font-mono text-[10px] text-slate-400 whitespace-nowrap">
+                            <td className="px-2 py-1.5 text-center font-mono text-[11px] text-slate-400 whitespace-nowrap">
                               {r.provider.replace("_DIRECT", "").replace("_WDS", "")} ·{" "}
-                              <span className="text-slate-300">{r.latestPeriod}</span>
+                              <span className="text-slate-200">{r.latestPeriod}</span>
                             </td>
                             <td className="border-l border-slate-800 px-2.5 py-1.5 text-right font-mono text-slate-200">
                               {fmt(r.priorYearAvg, 2, "%")}
                             </td>
                             <td
                               className={`px-2.5 py-1.5 text-right font-mono font-semibold ${
-                                r.currentYearIsEst ? "text-cyan-200 italic" : "text-white"
+                                r.currentYearIsEst ? "bg-cyan-500/10 text-cyan-200" : "text-white"
                               }`}
                             >
                               {fmt(r.currentYearEst, 2, "%")}
                             </td>
-                            <td className="border-r border-slate-800 px-2.5 py-1.5 text-right font-mono italic text-indigo-200">
+                            <td className="border-r border-slate-800 bg-indigo-500/10 px-2.5 py-1.5 text-right font-mono font-medium text-indigo-200">
                               {fmt(r.nextYearFcst, 2, "%")}
                             </td>
                             {qCells.map((q) => (
@@ -1066,9 +1229,9 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                                 key={q.period}
                                 className={`px-2 py-1.5 text-right font-mono ${
                                   q.value === null
-                                    ? "text-slate-700"
+                                    ? "text-slate-500"
                                     : q.isForecast
-                                      ? "bg-cyan-950/20 text-cyan-300 italic"
+                                      ? "bg-cyan-500/10 font-medium text-cyan-200"
                                       : q.value < 0
                                         ? "text-rose-300"
                                         : "text-slate-100"
@@ -1091,15 +1254,15 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
       {/* TABLE 2: NOWCAST & NEAR-TERM STUDIO */}
       {subTab === "nowcast" && (
-        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+        <div className="space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setNowcastTarget("GDP_REAL")}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                   nowcastTarget === "GDP_REAL"
-                    ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                    : "text-slate-400 hover:bg-slate-800"
+                    ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/40"
+                    : "text-slate-300 hover:bg-slate-800"
                 }`}
               >
                 Real GDP Nowcast (YoY %)
@@ -1108,8 +1271,8 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 onClick={() => setNowcastTarget("GDP_REAL_QOQ_SAAR")}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                   nowcastTarget === "GDP_REAL_QOQ_SAAR"
-                    ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                    : "text-slate-400 hover:bg-slate-800"
+                    ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/40"
+                    : "text-slate-300 hover:bg-slate-800"
                 }`}
               >
                 Real GDP Nowcast (QoQ SAAR %)
@@ -1118,31 +1281,31 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 onClick={() => setNowcastTarget("CPI_HEADLINE")}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                   nowcastTarget === "CPI_HEADLINE"
-                    ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                    : "text-slate-400 hover:bg-slate-800"
+                    ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/40"
+                    : "text-slate-300 hover:bg-slate-800"
                 }`}
               >
                 Headline CPI Nowcast (YoY %)
               </button>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-slate-400">Target:</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-slate-300">Target:</span>
               <button
                 onClick={() => setNowcastHorizon(0)}
-                className={`rounded px-2 py-1 text-xs ${
+                className={`rounded px-2.5 py-1 text-xs ${
                   nowcastHorizon === 0
                     ? "bg-slate-700 text-white"
-                    : "bg-slate-900 text-slate-400 hover:text-slate-200"
+                    : "bg-slate-800/70 text-slate-300 hover:text-white"
                 }`}
               >
                 Current Quarter (h=0)
               </button>
               <button
                 onClick={() => setNowcastHorizon(1)}
-                className={`rounded px-2 py-1 text-xs ${
+                className={`rounded px-2.5 py-1 text-xs ${
                   nowcastHorizon === 1
                     ? "bg-slate-700 text-white"
-                    : "bg-slate-900 text-slate-400 hover:text-slate-200"
+                    : "bg-slate-800/70 text-slate-300 hover:text-white"
                 }`}
               >
                 Next Quarter (+1Q)
@@ -1152,9 +1315,11 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+              <thead className="border-b border-slate-700 text-[11px] text-slate-300">
                 <tr>
-                  <th className="px-2 py-2">Economy</th>
+                  <th className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900 px-2.5 py-2">
+                    Economy
+                  </th>
                   <th className="px-2 py-2 text-right">Last Actual</th>
                   <th className="px-2 py-2 text-right text-cyan-300">Stacked Ensemble</th>
                   <th className="px-2 py-2 text-right">80% Fan [q10, q90]</th>
@@ -1164,11 +1329,11 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   )}
                   <th className="px-2 py-2 text-right text-indigo-300">GLP-BVAR</th>
                   <th className="px-2 py-2 text-right text-amber-300">LP-Regime</th>
-                  <th className="px-2 py-2 text-right text-slate-400">AR(p)</th>
-                  <th className="px-2 py-2 text-right">DFM 1M News</th>
+                  <th className="px-2 py-2 text-right text-slate-300">AR(p)</th>
+                  <th className="px-2 py-2 text-right">45D Top Driver</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono">
+              <tbody className="divide-y divide-slate-800/70 font-mono">
                 {availableIsos.map((iso) => {
                   const cid = `${iso}.${nowcastTarget}`;
                   const hist = actualHistory[cid];
@@ -1178,10 +1343,20 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                     hist && hist.periods.length > 0 ? hist.periods[hist.periods.length - 1] : "";
                   const ens = fcstIndex.get(`${iso}|${nowcastTarget}|ENSEMBLE_STACKED|${nowcastHorizon}`);
                   const dfm = fcstIndex.get(`${iso}|${nowcastTarget}|DFM_NOWCAST|${nowcastHorizon}`);
+                  const dfm0 =
+                    fcstIndex.get(`${iso}|GDP_REAL_QOQ_SAAR|DFM_NOWCAST|0`) ??
+                    fcstIndex.get(`${iso}|GDP_REAL|DFM_NOWCAST|0`);
                   const bu = fcstIndex.get(`${iso}|${nowcastTarget}|BOTTOM_UP_GDP|${nowcastHorizon}`);
                   const bvar = fcstIndex.get(`${iso}|${nowcastTarget}|BVAR_GLP_SV_GLOBAL|${nowcastHorizon}`);
                   const lp = fcstIndex.get(`${iso}|${nowcastTarget}|LP_NONLINEAR|${nowcastHorizon}`);
                   const ar = fcstIndex.get(`${iso}|${nowcastTarget}|AR_BENCHMARK|${nowcastHorizon}`);
+                  const attrMap =
+                    dfm0?.drivers &&
+                    typeof dfm0.drivers.window_attribution === "object" &&
+                    dfm0.drivers.window_attribution !== null
+                      ? (dfm0.drivers.window_attribution as Record<string, WindowAttributionBucket>)
+                      : null;
+                  const top45 = attrMap?.["45d"]?.drivers?.[0] ?? null;
                   const newsVal =
                     dfm?.drivers && typeof dfm.drivers.news_1m_revision_pp === "number"
                       ? dfm.drivers.news_1m_revision_pp
@@ -1191,26 +1366,27 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                     <tr
                       key={iso}
                       onClick={() => focusFan(iso, nowcastTarget, "ENSEMBLE_STACKED")}
-                      className={`cursor-pointer hover:bg-slate-800/60 ${
+                      className={`cursor-pointer hover:bg-slate-800/70 ${
                         activeIso === iso && activeFanIndicator === nowcastTarget
-                          ? "bg-cyan-950/30"
+                          ? "bg-cyan-500/15"
                           : ""
                       }`}
                     >
-                      <td className="px-2 py-2">
-                        <span className="font-semibold text-white">{iso}</span>{" "}
-                        <span className="font-sans text-slate-400">
+                      <td className="sticky left-0 z-10 border-r border-slate-800 bg-slate-900 px-2.5 py-2 whitespace-nowrap">
+                        <span className="font-semibold text-white">{iso}</span>
+                        <span className="hidden font-sans text-slate-300 sm:inline">
+                          {" "}
                           {countryNameMap.get(iso) ?? ""}
                         </span>
                       </td>
-                      <td className="px-2 py-2 text-right text-slate-300">
+                      <td className="px-2 py-2 text-right text-slate-200 whitespace-nowrap">
                         {fmt(lastAct, 2, "%")}{" "}
-                        <span className="text-[10px] text-slate-500">{lastPer}</span>
+                        <span className="text-[11px] text-slate-400">{lastPer}</span>
                       </td>
-                      <td className="px-2 py-2 text-right font-bold text-cyan-300">
+                      <td className="px-2 py-2 text-right font-bold text-cyan-200">
                         {fmt(ens?.pointForecast, 2, "%")}
                       </td>
-                      <td className="px-2 py-2 text-right text-[11px] text-slate-400">
+                      <td className="px-2 py-2 text-right text-[11px] text-slate-300 whitespace-nowrap">
                         {ens ? `[${fmt(ens.q10, 2)}, ${fmt(ens.q90, 2)}]` : "—"}
                       </td>
                       <td className="px-2 py-2 text-right text-pink-200">
@@ -1227,17 +1403,29 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                       <td className="px-2 py-2 text-right text-amber-200">
                         {fmt(lp?.pointForecast, 2, "%")}
                       </td>
-                      <td className="px-2 py-2 text-right text-slate-400">
+                      <td className="px-2 py-2 text-right text-slate-300">
                         {fmt(ar?.pointForecast, 2, "%")}
                       </td>
-                      <td className="px-2 py-2 text-right text-[11px]">
-                        {newsVal !== null ? (
+                      <td className="px-2 py-2 text-right text-[11px] whitespace-nowrap">
+                        {top45 && nowcastTarget !== "CPI_HEADLINE" ? (
+                          <span
+                            className={
+                              top45.impactSaarPp >= 0 ? "text-emerald-300" : "text-rose-300"
+                            }
+                          >
+                            <span className="font-sans text-slate-300">{top45.label}: </span>
+                            {top45.impactSaarPp >= 0 ? "+" : ""}
+                            {nowcastTarget === "GDP_REAL_QOQ_SAAR"
+                              ? `${top45.impactSaarPp.toFixed(2)}pp`
+                              : `${top45.impactYoyPp.toFixed(2)}pp`}
+                          </span>
+                        ) : newsVal !== null ? (
                           <span className={newsVal >= 0 ? "text-emerald-300" : "text-rose-300"}>
                             {newsVal >= 0 ? "+" : ""}
                             {newsVal.toFixed(2)}pp
                           </span>
                         ) : (
-                          <span className="text-slate-600">—</span>
+                          <span className="text-slate-500">—</span>
                         )}
                       </td>
                     </tr>
@@ -1251,16 +1439,16 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
       {/* TABLE 2: MULTI-QUARTER MACRO HORIZON MATRIX (Q0..Q+8) */}
       {subTab === "macro_matrix" && (
-        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+        <div className="space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-xs">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
                 <button
                   onClick={() => setMacroMode("cross_country")}
                   className={`rounded-md px-2.5 py-1 ${
                     macroMode === "cross_country"
-                      ? "bg-cyan-500/20 text-cyan-200"
-                      : "text-slate-400"
+                      ? "bg-cyan-500/20 text-cyan-100"
+                      : "text-slate-300"
                   }`}
                 >
                   Cross-Country Grid
@@ -1269,8 +1457,8 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   onClick={() => setMacroMode("model_compare")}
                   className={`rounded-md px-2.5 py-1 ${
                     macroMode === "model_compare"
-                      ? "bg-cyan-500/20 text-cyan-200"
-                      : "text-slate-400"
+                      ? "bg-cyan-500/20 text-cyan-100"
+                      : "text-slate-300"
                   }`}
                 >
                   Compare All Models (1 Economy)
@@ -1280,7 +1468,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
               <select
                 value={macroIndicator}
                 onChange={(e) => setMacroIndicator(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-cyan-200"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-cyan-200 sm:w-auto"
               >
                 {MACRO_INDICATORS.map((ind) => (
                   <option key={ind} value={ind}>
@@ -1293,7 +1481,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 <select
                   value={macroModel}
                   onChange={(e) => setMacroModel(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-indigo-200"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-indigo-200 sm:w-auto"
                 >
                   {["ENSEMBLE_STACKED", "BVAR_GLP_SV_GLOBAL", "LP_NONLINEAR", "AR_BENCHMARK"].map(
                     (mid) => (
@@ -1307,7 +1495,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 <select
                   value={macroSingleIso}
                   onChange={(e) => setMacroSingleIso(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white sm:w-auto"
                 >
                   {availableIsos.map((iso) => (
                     <option key={iso} value={iso}>
@@ -1321,9 +1509,9 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+              <thead className="border-b border-slate-700 text-[11px] text-slate-300">
                 <tr>
-                  <th className="px-2 py-2">
+                  <th className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900 px-2.5 py-2">
                     {macroMode === "cross_country" ? "Economy" : "Model Class"}
                   </th>
                   <th className="px-2 py-2 text-right">Last Actual</th>
@@ -1333,7 +1521,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                       <th key={h} className="px-2 py-2 text-right">
                         {h === 0 ? "Q0" : `+${h}Q`}
                         {sample && (
-                          <div className="font-mono text-[9px] font-normal text-slate-500">
+                          <div className="font-mono text-[11px] font-normal text-slate-400">
                             {sample.targetPeriod}
                           </div>
                         )}
@@ -1344,7 +1532,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   <th className="px-2 py-2 text-right">+4Q RMSE/Bench</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono">
+              <tbody className="divide-y divide-slate-800/70 font-mono">
                 {(macroMode === "cross_country"
                   ? availableIsos.map((iso) => ({ iso, modelId: macroModel }))
                   : [
@@ -1371,19 +1559,20 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                     <tr
                       key={`${iso}-${modelId}`}
                       onClick={() => focusFan(iso, macroIndicator, modelId)}
-                      className="cursor-pointer hover:bg-slate-800/60"
+                      className="cursor-pointer hover:bg-slate-800/70"
                     >
-                      <td className="px-2 py-2">
+                      <td className="sticky left-0 z-10 border-r border-slate-800 bg-slate-900 px-2.5 py-2 whitespace-nowrap">
                         {macroMode === "cross_country" ? (
                           <>
-                            <span className="font-semibold text-white">{iso}</span>{" "}
-                            <span className="font-sans text-slate-400">
+                            <span className="font-semibold text-white">{iso}</span>
+                            <span className="hidden font-sans text-slate-300 sm:inline">
+                              {" "}
                               {countryNameMap.get(iso) ?? ""}
                             </span>
                           </>
                         ) : (
                           <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                            className={`rounded border px-1.5 py-0.5 text-[11px] ${
                               mMeta?.badge ?? ""
                             }`}
                           >
@@ -1391,7 +1580,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                           </span>
                         )}
                       </td>
-                      <td className="px-2 py-2 text-right text-slate-400">
+                      <td className="px-2 py-2 text-right text-slate-300">
                         {fmt(lastAct, 2, "%")}
                       </td>
                       {MACRO_HORIZONS.map((h) => {
@@ -1400,14 +1589,14 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                           <td
                             key={h}
                             className={`px-2 py-2 text-right ${
-                              h === 4 ? "font-bold text-cyan-200" : "text-slate-200"
+                              h === 4 ? "font-bold text-cyan-200" : "text-slate-100"
                             }`}
                           >
                             {fmt(rec?.pointForecast, 2, "%")}
                           </td>
                         );
                       })}
-                      <td className="px-2 py-2 text-right text-[11px] text-slate-400">
+                      <td className="px-2 py-2 text-right text-[11px] text-slate-300 whitespace-nowrap">
                         {f4 ? `[${fmt(f4.q10, 2)}, ${fmt(f4.q90, 2)}]` : "—"}
                       </td>
                       <td className={`px-2 py-2 text-right ${ratioClass(f4?.rmseRatioVsAr)}`}>
@@ -1426,16 +1615,16 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
       {/* TABLE 3: SOVEREIGN YIELD CURVE & POLICY RATE PATH MATRIX */}
       {subTab === "yield_matrix" && (
-        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+        <div className="space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-xs">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
                 <button
                   onClick={() => setYieldMode("cross_country")}
                   className={`rounded-md px-2.5 py-1 ${
                     yieldMode === "cross_country"
-                      ? "bg-orange-500/20 text-orange-200"
-                      : "text-slate-400"
+                      ? "bg-orange-500/20 text-orange-100"
+                      : "text-slate-300"
                   }`}
                 >
                   Cross-Country Tenor Grid
@@ -1444,8 +1633,8 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   onClick={() => setYieldMode("curve_term")}
                   className={`rounded-md px-2.5 py-1 ${
                     yieldMode === "curve_term"
-                      ? "bg-orange-500/20 text-orange-200"
-                      : "text-slate-400"
+                      ? "bg-orange-500/20 text-orange-100"
+                      : "text-slate-300"
                   }`}
                 >
                   Full Curve Term Structure (1 Economy)
@@ -1457,7 +1646,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   <select
                     value={yieldIndicator}
                     onChange={(e) => setYieldIndicator(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-orange-200"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-orange-200 sm:w-auto"
                   >
                     {YIELD_INDICATORS.map((ind) => (
                       <option key={ind} value={ind}>
@@ -1468,7 +1657,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   <select
                     value={yieldModel}
                     onChange={(e) => setYieldModel(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-indigo-200"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-indigo-200 sm:w-auto"
                   >
                     {["ENSEMBLE_STACKED", "DRA_MACRO_DNS", "BVAR_GLP_SV_GLOBAL", "RW_YIELD"].map(
                       (mid) => (
@@ -1483,7 +1672,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 <select
                   value={yieldSingleIso}
                   onChange={(e) => setYieldSingleIso(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white sm:w-auto"
                 >
                   {availableIsos.map((iso) => (
                     <option key={iso} value={iso}>
@@ -1497,9 +1686,9 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+              <thead className="border-b border-slate-700 text-[11px] text-slate-300">
                 <tr>
-                  <th className="px-2 py-2">
+                  <th className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900 px-2.5 py-2">
                     {yieldMode === "cross_country" ? "Economy" : "Curve Tenor / Policy"}
                   </th>
                   <th className="px-2 py-2 text-right">Spot / Last</th>
@@ -1509,7 +1698,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                       <th key={h} className="px-2 py-2 text-right">
                         +{h}Q
                         {sample && (
-                          <div className="font-mono text-[9px] font-normal text-slate-500">
+                          <div className="font-mono text-[11px] font-normal text-slate-400">
                             {sample.targetPeriod}
                           </div>
                         )}
@@ -1520,7 +1709,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   <th className="px-2 py-2 text-right">+4Q 80% Band</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono">
+              <tbody className="divide-y divide-slate-800/70 font-mono">
                 {(yieldMode === "cross_country"
                   ? availableIsos.map((iso) => ({
                       iso,
@@ -1551,13 +1740,14 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                       <tr
                         key={`${iso}-${ind}-${modelId}`}
                         onClick={() => focusFan(iso, ind, modelId)}
-                        className="cursor-pointer hover:bg-slate-800/60"
+                        className="cursor-pointer hover:bg-slate-800/70"
                       >
-                        <td className="px-2 py-2">
+                        <td className="sticky left-0 z-10 border-r border-slate-800 bg-slate-900 px-2.5 py-2 whitespace-nowrap">
                           {yieldMode === "cross_country" ? (
                             <>
-                              <span className="font-semibold text-white">{iso}</span>{" "}
-                              <span className="font-sans text-slate-400">
+                              <span className="font-semibold text-white">{iso}</span>
+                              <span className="hidden font-sans text-slate-300 sm:inline">
+                                {" "}
                                 {countryNameMap.get(iso) ?? ""}
                               </span>
                             </>
@@ -1565,7 +1755,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                             <span className="font-sans font-medium text-white">{meta.label}</span>
                           )}
                         </td>
-                        <td className="px-2 py-2 text-right text-slate-400">
+                        <td className="px-2 py-2 text-right text-slate-300">
                           {fmt(lastAct, meta.digits, suffix)}
                         </td>
                         {YIELD_HORIZONS.map((h) => {
@@ -1574,14 +1764,14 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                             <td
                               key={h}
                               className={`px-2 py-2 text-right ${
-                                h === 4 ? "font-bold text-orange-200" : "text-slate-200"
+                                h === 4 ? "font-bold text-orange-200" : "text-slate-100"
                               }`}
                             >
                               {fmt(rec?.pointForecast, meta.digits, suffix)}
                             </td>
                           );
                         })}
-                        <td className="px-2 py-2 text-right">
+                        <td className="px-2 py-2 text-right whitespace-nowrap">
                           {chg4 !== null ? (
                             <span className={chg4 >= 0 ? "text-rose-300" : "text-emerald-300"}>
                               {chg4 >= 0 ? "+" : ""}
@@ -1591,7 +1781,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                             "—"
                           )}
                         </td>
-                        <td className="px-2 py-2 text-right text-[11px] text-slate-400">
+                        <td className="px-2 py-2 text-right text-[11px] text-slate-300 whitespace-nowrap">
                           {f4
                             ? `[${fmt(f4.q10, meta.digits)}, ${fmt(f4.q90, meta.digits)}]`
                             : "—"}
@@ -1607,14 +1797,14 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
 
       {/* TABLE 4: OUT-OF-SAMPLE BACKTEST ACCURACY LEADERBOARD */}
       {subTab === "backtest" && (
-        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+        <div className="space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <BarChart3 className="h-4 w-4 text-emerald-400" />
               <select
                 value={btIsoFilter}
                 onChange={(e) => setBtIsoFilter(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white sm:w-auto"
               >
                 <option value="ALL">All G10 Economies</option>
                 {availableIsos.map((iso) => (
@@ -1626,7 +1816,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
               <select
                 value={btIndFilter}
                 onChange={(e) => setBtIndFilter(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-cyan-200"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-cyan-200 sm:w-auto"
               >
                 <option value="ALL">All Forecasted Indicators</option>
                 {Object.entries(INDICATOR_META).map(([k, v]) => (
@@ -1638,7 +1828,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
               <select
                 value={btHorizonFilter}
                 onChange={(e) => setBtHorizonFilter(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-indigo-200"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-indigo-200 sm:w-auto"
               >
                 <option value="ALL">All Backtest Horizons</option>
                 <option value="1">+1Q Horizon</option>
@@ -1646,21 +1836,25 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                 <option value="4">+4Q Horizon</option>
               </select>
             </div>
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-slate-300">
               {filteredBtMetrics.length} expanding-window OOS evaluations · Green RMSE Ratio &lt; 1.00 beats AR/RW
             </span>
           </div>
 
-          <div className="max-h-[540px] overflow-auto rounded-lg border border-slate-800/80">
+          <div className="max-h-[540px] overflow-auto rounded-lg border border-slate-700/80">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-slate-800 bg-slate-900 text-[11px] text-slate-400">
+              <thead className="sticky top-0 z-20 border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
                 {btTable.getHeaderGroups().map((hg) => (
                   <tr key={hg.id}>
-                    {hg.headers.map((header) => (
+                    {hg.headers.map((header, idx) => (
                       <th
                         key={header.id}
                         onClick={header.column.getToggleSortingHandler()}
-                        className="cursor-pointer px-3 py-2.5 font-semibold select-none hover:text-cyan-300"
+                        className={`cursor-pointer px-3 py-2.5 font-semibold select-none hover:text-cyan-300 ${
+                          idx === 0
+                            ? "sticky left-0 z-30 border-r border-slate-700/80 bg-slate-900"
+                            : ""
+                        }`}
                       >
                         {flexRender(header.column.columnDef.header, header.getContext())}
                         {{ asc: " ▲", desc: " ▼" }[header.column.getIsSorted() as string] ?? ""}
@@ -1669,7 +1863,7 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                   </tr>
                 ))}
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-slate-800/70">
                 {btTable.getRowModel().rows.slice(0, 300).map((row) => (
                   <tr
                     key={row.id}
@@ -1680,10 +1874,17 @@ export function ForecastStudio({ shard, countries }: ForecastStudioProps) {
                         row.original.modelId,
                       )
                     }
-                    className="cursor-pointer hover:bg-slate-800/60"
+                    className="cursor-pointer hover:bg-slate-800/70"
                   >
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-3 py-2 whitespace-nowrap">
+                    {row.getVisibleCells().map((cell, idx) => (
+                      <td
+                        key={cell.id}
+                        className={`px-3 py-2 whitespace-nowrap ${
+                          idx === 0
+                            ? "sticky left-0 z-10 border-r border-slate-800 bg-slate-900"
+                            : ""
+                        }`}
+                      >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}

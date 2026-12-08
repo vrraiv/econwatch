@@ -1,6 +1,23 @@
 import { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 
+export const CHART_FONT_SANS = '"Inter Variable", Inter, system-ui, sans-serif';
+export const CHART_FONT_MONO = '"JetBrains Mono Variable", ui-monospace, Consolas, monospace';
+
+/** Perceptually distinct high-luminance dark-mode series palette (>= 6.4:1 contrast vs #0f172a). */
+export const CHART_PALETTE = [
+  "#22d3ee", // cyan
+  "#fbbf24", // amber
+  "#f472b6", // pink
+  "#34d399", // emerald
+  "#a78bfa", // violet
+  "#fb923c", // orange
+  "#60a5fa", // blue
+  "#f87171", // rose-red
+  "#a3e635", // lime
+  "#e879f9", // fuchsia
+];
+
 interface BaseLayoutParams {
   showLegend?: boolean;
   left?: number;
@@ -14,23 +31,31 @@ interface BaseLayoutParams {
  */
 export function buildBaseChartLayout({
   showLegend = true,
-  left = 56,
-  right = 22,
+  left = 14,
+  right = 16,
   bottom = 36,
 }: BaseLayoutParams = {}) {
   return {
     backgroundColor: "transparent",
     animationDuration: 220,
+    textStyle: {
+      fontFamily: CHART_FONT_SANS,
+      color: "#cbd5e1",
+    },
     legend: {
       show: showLegend,
       type: "scroll" as const,
       top: 4,
-      left: 8,
-      right: 8,
-      textStyle: { color: "#cbd5e1", fontSize: 11 },
-      pageTextStyle: { color: "#94a3b8" },
+      left: 6,
+      right: 6,
+      textStyle: {
+        color: "#e2e8f0",
+        fontSize: 11,
+        fontFamily: CHART_FONT_SANS,
+      },
+      pageTextStyle: { color: "#cbd5e1", fontSize: 11 },
       pageIconColor: "#22d3ee",
-      pageIconInactiveColor: "#475569",
+      pageIconInactiveColor: "#64748b",
       itemWidth: 14,
       itemHeight: 8,
       itemGap: 14,
@@ -40,20 +65,43 @@ export function buildBaseChartLayout({
       right,
       top: showLegend ? 48 : 30,
       bottom,
+      containLabel: true,
     },
   };
 }
 
 export const SHARED_TOOLTIP_STYLE = {
-  backgroundColor: "rgba(15, 23, 42, 0.96)",
-  borderColor: "#334155",
-  textStyle: { color: "#e2e8f0", fontSize: 12 },
+  confine: true,
+  backgroundColor: "rgba(15, 23, 42, 0.97)",
+  borderColor: "#475569",
+  borderWidth: 1,
+  textStyle: {
+    color: "#f1f5f9",
+    fontSize: 12,
+    fontFamily: CHART_FONT_SANS,
+  },
+  extraCssText: "font-variant-numeric: tabular-nums lining-nums; box-shadow: 0 10px 24px rgba(0,0,0,0.45);",
 };
 
 export const SHARED_Y_AXIS_NAME_STYLE = {
-  color: "#64748b",
-  fontSize: 10,
-  padding: [0, 0, 0, 8],
+  color: "#94a3b8",
+  fontSize: 11,
+  fontFamily: CHART_FONT_SANS,
+  padding: [0, 0, 0, 6],
+};
+
+export const SHARED_AXIS_LABEL_STYLE = {
+  color: "#cbd5e1",
+  fontSize: 11,
+  fontFamily: CHART_FONT_MONO,
+};
+
+export const SHARED_SPLIT_LINE_STYLE = {
+  lineStyle: { color: "rgba(148, 163, 184, 0.16)" },
+};
+
+export const SHARED_AXIS_LINE_STYLE = {
+  lineStyle: { color: "#475569" },
 };
 
 interface ChartShellProps {
@@ -64,7 +112,8 @@ interface ChartShellProps {
 }
 
 /**
- * Reusable EconWatch ECharts container with HTML title/subtitle header and ResizeObserver auto-fit.
+ * Reusable EconWatch ECharts container with HTML title/subtitle header, crisp HiDPI rendering,
+ * and ResizeObserver auto-fit.
  */
 export function ChartShell({ title, subtitle, height = 380, option }: ChartShellProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -74,7 +123,11 @@ export function ChartShell({ title, subtitle, height = 380, option }: ChartShell
     const el = containerRef.current;
     if (!el) return;
     if (!chartRef.current) {
-      chartRef.current = echarts.init(el, undefined, { renderer: "canvas" });
+      const dpr = typeof window !== "undefined" ? Math.max(window.devicePixelRatio || 1, 2) : 2;
+      chartRef.current = echarts.init(el, undefined, {
+        renderer: "canvas",
+        devicePixelRatio: dpr,
+      });
     }
     chartRef.current.setOption(option, true);
   }, [option]);
@@ -95,10 +148,10 @@ export function ChartShell({ title, subtitle, height = 380, option }: ChartShell
 
   return (
     <div className="w-full">
-      <div className="mb-1.5 px-1">
-        <div className="text-sm font-semibold leading-snug text-slate-100">{title}</div>
+      <div className="mb-2 px-1">
+        <div className="text-sm font-semibold leading-snug text-slate-50">{title}</div>
         {subtitle && (
-          <div className="mt-0.5 text-[11px] leading-snug text-slate-400">{subtitle}</div>
+          <div className="mt-0.5 text-xs leading-snug text-slate-300">{subtitle}</div>
         )}
       </div>
       <div ref={containerRef} style={{ height: `${height}px`, width: "100%" }} />

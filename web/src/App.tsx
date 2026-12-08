@@ -17,6 +17,7 @@ import {
   Globe,
   Layers,
   LineChart,
+  Newspaper,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -25,6 +26,7 @@ import { api } from "./api";
 import { ChangeHeatmap } from "./components/ChangeHeatmap";
 import { ForecastStudio } from "./components/ForecastStudio";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
+import { WeeklyTracking } from "./components/WeeklyTracking";
 import { YieldCurveChart, type CurveLineSpec } from "./components/YieldCurveChart";
 import type {
   Catalog,
@@ -37,11 +39,13 @@ import type {
   ReleaseEvent,
   SeriesDetail,
   ThemeShard,
+  WeeklyReportsIndexShard,
   YieldCurveEntry,
 } from "./types";
 
 type WorkspaceTab =
   | "heatmap"
+  | "weekly"
   | "changes"
   | "economy"
   | "theme"
@@ -97,25 +101,25 @@ function formatVal(v: number | null | undefined, digits = 2): string {
 }
 
 function zscoreBadgeClass(z: number | null, higherIsExpansionary: boolean | null): string {
-  if (z === null || z === undefined) return "bg-slate-900 text-slate-400 border-slate-800";
+  if (z === null || z === undefined) return "bg-slate-800/80 text-slate-300 border-slate-700/80";
   const absZ = Math.abs(z);
-  if (absZ < 0.5) return "bg-slate-900/90 text-slate-200 border-slate-800";
+  if (absZ < 0.5) return "bg-slate-800/85 text-slate-100 border-slate-700/80";
 
   if (higherIsExpansionary === null) {
     return z > 0
-      ? "bg-cyan-950/70 text-cyan-200 border-cyan-800/60"
-      : "bg-indigo-950/70 text-indigo-200 border-indigo-800/60";
+      ? "bg-cyan-500/18 text-cyan-100 border-cyan-500/45"
+      : "bg-indigo-500/18 text-indigo-100 border-indigo-500/45";
   }
 
   const favorable = higherIsExpansionary ? z > 0 : z < 0;
   if (favorable) {
     return absZ > 1.5
-      ? "bg-emerald-950/80 text-emerald-200 border-emerald-700/70"
-      : "bg-emerald-950/45 text-emerald-300 border-emerald-800/50";
+      ? "bg-emerald-500/24 text-emerald-100 border-emerald-500/55"
+      : "bg-emerald-500/14 text-emerald-200 border-emerald-500/40";
   }
   return absZ > 1.5
-    ? "bg-rose-950/80 text-rose-200 border-rose-700/70"
-    : "bg-amber-950/55 text-amber-200 border-amber-800/50";
+    ? "bg-rose-500/24 text-rose-100 border-rose-500/55"
+    : "bg-amber-500/16 text-amber-100 border-amber-500/45";
 }
 
 function sliceByRange(
@@ -196,9 +200,10 @@ export default function App() {
     { id: "releaseDate", desc: true },
   ]);
 
-  // Forecasts, Change Tracker & Hygiene state
+  // Forecasts, Change Tracker, Weekly Tracking & Hygiene state
   const [forecastsShard, setForecastsShard] = useState<ForecastsShard | null>(null);
   const [changeTracker, setChangeTracker] = useState<ChangeTrackerShard | null>(null);
+  const [weeklyReports, setWeeklyReports] = useState<WeeklyReportsIndexShard | null>(null);
   const [health, setHealth] = useState<QualityHealthShard | null>(null);
   const [heatmapTheme, setHeatmapTheme] = useState<string>("HEADLINE");
   const [tierFilter, setTierFilter] = useState<TierFilter>("ALL");
@@ -287,6 +292,12 @@ export default function App() {
         .then((ct) => setChangeTracker(ct))
         .catch(() => setChangeTracker(null));
     }
+    if (tab === "weekly" && weeklyReports === null) {
+      api
+        .getWeeklyReports()
+        .then((wr) => setWeeklyReports(wr))
+        .catch(() => setWeeklyReports({ builtAt: "", reportsCount: 0, reports: [] }));
+    }
     if (tab === "forecasts" && forecastsShard === null) {
       api
         .getForecasts()
@@ -299,7 +310,7 @@ export default function App() {
         .then((h) => setHealth(h))
         .catch(() => setHealth(null));
     }
-  }, [tab, releases.length, yieldCurves.length, forecastsShard, changeTracker, health]);
+  }, [tab, releases.length, yieldCurves.length, forecastsShard, changeTracker, weeklyReports, health]);
 
   const activeCountries = useMemo(() => {
     if (!catalog) return [];
@@ -416,7 +427,7 @@ export default function App() {
     return filteredCurves
       .filter((c) => ycSelectedIsos.includes(c.countryIso) && c.snapshots.length > 0)
       .map((c) => ({
-        name: `${c.countryIso} (${c.provider}, ${c.latestDate})`,
+        name: c.countryIso,
         tenors: c.snapshots[0].tenors,
         yields: c.snapshots[0].yields,
       }));
@@ -493,9 +504,12 @@ export default function App() {
       releaseCol.accessor("countryIso", {
         header: "Economy",
         cell: (info) => (
-          <span className="font-semibold text-cyan-300">
-            {info.getValue()}{" "}
-            <span className="font-normal text-slate-400">({info.row.original.countryName})</span>
+          <span className="font-mono font-semibold text-cyan-300">
+            {info.getValue()}
+            <span className="hidden font-sans font-normal text-slate-300 sm:inline">
+              {" "}
+              ({info.row.original.countryName})
+            </span>
           </span>
         ),
       }),
@@ -545,7 +559,7 @@ export default function App() {
       releaseCol.accessor("nextExpectedReleaseDate", {
         header: "Next Expected",
         cell: (info) => (
-          <span className="font-mono text-xs text-slate-500">{info.getValue() ?? "—"}</span>
+          <span className="font-mono text-xs text-slate-400">{info.getValue() ?? "—"}</span>
         ),
       }),
     ],
@@ -587,31 +601,41 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Top Terminal Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-400">
-              <Activity className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight text-white">ECONWATCH</span>
-                <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
-                  STATIC EDGE v1
-                </span>
+      <header className="sticky top-0 z-30 border-b border-slate-700/80 bg-slate-950/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[1600px] flex-col gap-2.5 px-3 py-2.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:px-4 md:py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 md:h-9 md:w-9">
+                <Activity className="h-4 w-4 md:h-5 md:w-5" />
               </div>
-              <p className="text-[11px] text-slate-400">
-                {manifest
-                  ? `${manifest.activeEconomiesCount} Active Economies (${manifest.totalCountriesRegistered} Registered) · ${manifest.activeCanonicalSeriesCount} Live Series · Built ${manifest.builtAt.slice(0, 16).replace("T", " ")} UTC`
-                  : "Loading local static warehouse shards..."}
-              </p>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold tracking-tight text-white md:text-base">
+                    ECONWATCH
+                  </span>
+                  <span className="rounded border border-cyan-500/35 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-cyan-200">
+                    EDGE v1
+                  </span>
+                </div>
+                <p className="hidden text-[11px] text-slate-300 md:block">
+                  {manifest
+                    ? `${manifest.activeEconomiesCount} Active Economies (${manifest.totalCountriesRegistered} Registered) · ${manifest.activeCanonicalSeriesCount} Live Series · Built ${manifest.builtAt.slice(0, 16).replace("T", " ")} UTC`
+                    : "Loading local static warehouse shards..."}
+                </p>
+              </div>
             </div>
+            {manifest && (
+              <span className="font-mono text-[11px] text-slate-400 md:hidden">
+                {manifest.activeEconomiesCount} Econ · {manifest.activeCanonicalSeriesCount} Ser
+              </span>
+            )}
           </div>
 
-          <nav className="flex flex-wrap items-center gap-1.5">
+          <nav className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
             {(
               [
                 ["heatmap", "Regime Matrix", Globe],
+                ["weekly", "Weekly Tracking", Newspaper],
                 ["changes", "Change Monitor", CalendarClock],
                 ["economy", "By Economy", TrendingUp],
                 ["theme", "By Theme", Layers],
@@ -626,10 +650,10 @@ export default function App() {
                 <button
                   key={key}
                   onClick={() => setTab(key)}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition ${
                     active
-                      ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/50"
-                      : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+                      ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/50"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -641,19 +665,19 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1600px] p-4">
+      <main className="mx-auto max-w-[1600px] p-3 md:p-4">
         {/* 1. GLOBAL REGIME HEATMAP */}
         {tab === "heatmap" && (
           <section className="space-y-4">
-            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+            <div className="space-y-2.5 rounded-xl border border-slate-700/80 bg-slate-900 p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={() => setHeatmapTheme("HEADLINE")}
                     className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                       heatmapTheme === "HEADLINE"
-                        ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                        : "text-slate-400 hover:bg-slate-800"
+                        ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/40"
+                        : "text-slate-300 hover:bg-slate-800"
                     }`}
                   >
                     Headline Core (12)
@@ -662,8 +686,8 @@ export default function App() {
                     onClick={() => setHeatmapTheme("GDP_BREAKDOWN")}
                     className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                       heatmapTheme === "GDP_BREAKDOWN"
-                        ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-500/50"
-                        : "text-slate-400 hover:bg-slate-800"
+                        ? "bg-indigo-500/25 text-indigo-100 ring-1 ring-indigo-500/50"
+                        : "text-slate-300 hover:bg-slate-800"
                     }`}
                   >
                     Real GDP Breakdown (10)
@@ -674,8 +698,8 @@ export default function App() {
                       onClick={() => setHeatmapTheme(th.code)}
                       className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                         heatmapTheme === th.code
-                          ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40"
-                          : "text-slate-400 hover:bg-slate-800"
+                          ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/40"
+                          : "text-slate-300 hover:bg-slate-800"
                       }`}
                     >
                       {th.label}
@@ -684,9 +708,9 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-slate-500">Tier:</span>
+                  <span className="text-[11px] font-semibold text-slate-400">Tier:</span>
                   {(
                     [
                       ["ALL", `All (${activeCountries.length})`],
@@ -699,25 +723,25 @@ export default function App() {
                     <button
                       key={tKey}
                       onClick={() => setTierFilter(tKey)}
-                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      className={`rounded px-2 py-1 text-[11px] font-medium ${
                         tierFilter === tKey
                           ? "bg-slate-700 text-white"
-                          : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                          : "bg-slate-950 text-slate-300 hover:text-white"
                       }`}
                     >
                       {tLbl}
                     </button>
                   ))}
 
-                  <span className="ml-2 text-[11px] font-semibold text-slate-500">Region:</span>
+                  <span className="ml-2 text-[11px] font-semibold text-slate-400">Region:</span>
                   {(["ALL", "Americas", "Europe", "Asia-Pacific", "EMEA"] as const).map((reg) => (
                     <button
                       key={reg}
                       onClick={() => setRegionFilter(reg)}
-                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      className={`rounded px-2 py-1 text-[11px] font-medium ${
                         regionFilter === reg
                           ? "bg-slate-700 text-white"
-                          : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                          : "bg-slate-950 text-slate-300 hover:text-white"
                       }`}
                     >
                       {reg === "ALL" ? "All" : reg}
@@ -725,42 +749,42 @@ export default function App() {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   <input
                     type="text"
                     value={countrySearch}
                     onChange={(e) => setCountrySearch(e.target.value)}
                     placeholder="Search economy (e.g. TWN, BRA)..."
-                    className="w-52 rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                    className="w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none sm:w-52"
                   />
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-slate-300">
                     Showing {filteredCountries.length} economies
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
+            <div className="overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-900">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800 bg-slate-900/90 text-[11px] text-slate-400">
-                    <th className="sticky left-0 z-10 bg-slate-900 px-3 py-2.5 font-semibold text-slate-200">
+                  <tr className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
+                    <th className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900 px-3 py-2.5 font-semibold text-slate-100">
                       Economy
                     </th>
                     {heatmapMatrix.cols.map((col) => (
                       <th key={col.code} className="min-w-[114px] px-2.5 py-2.5 font-medium">
-                        <div className="text-slate-200">{col.shortName}</div>
-                        <div className="font-mono text-[10px] text-slate-500">
+                        <div className="text-slate-100">{col.shortName}</div>
+                        <div className="font-mono text-[11px] text-slate-400">
                           {col.defaultFrequency} · {col.defaultTransform}
                         </div>
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-slate-800/80">
                   {filteredCountries.map((c) => (
-                    <tr key={c.iso3} className="hover:bg-slate-900/60">
-                      <td className="sticky left-0 z-10 bg-slate-950/95 px-3 py-2 font-medium whitespace-nowrap">
+                    <tr key={c.iso3} className="hover:bg-slate-800/60">
+                      <td className="sticky left-0 z-10 border-r border-slate-800 bg-slate-900 px-3 py-2 font-medium whitespace-nowrap">
                         <button
                           onClick={() => {
                             setSelectedIso(c.iso3);
@@ -768,9 +792,9 @@ export default function App() {
                           }}
                           className="text-left hover:text-cyan-300"
                         >
-                          <span className="font-mono font-bold text-cyan-400">{c.iso3}</span>{" "}
-                          <span className="text-slate-300">{c.name}</span>
-                          <span className="ml-1.5 font-mono text-[10px] text-slate-500">
+                          <span className="font-mono font-bold text-cyan-300">{c.iso3}</span>
+                          <span className="hidden text-slate-200 sm:inline"> {c.name}</span>
+                          <span className="ml-1.5 hidden font-mono text-[11px] text-slate-400 sm:inline">
                             ({c.activeSeriesCount})
                           </span>
                         </button>
@@ -779,7 +803,7 @@ export default function App() {
                         const cell = heatmapMatrix.byKey.get(`${c.iso3}:${col.code}`);
                         if (!cell) {
                           return (
-                            <td key={col.code} className="px-2.5 py-2 text-center text-slate-700">
+                            <td key={col.code} className="px-2.5 py-2 text-center text-slate-500">
                               —
                             </td>
                           );
@@ -794,13 +818,13 @@ export default function App() {
                                 <span className="font-mono text-xs font-semibold">
                                   {formatVal(cell.latestValue)}
                                 </span>
-                                <span className="font-mono text-[10px] opacity-75">
+                                <span className="font-mono text-[11px] text-slate-200">
                                   {cell.zscore5y !== null
                                     ? `${cell.zscore5y >= 0 ? "+" : ""}${cell.zscore5y.toFixed(1)}σ`
                                     : ""}
                                 </span>
                               </div>
-                              <div className="mt-0.5 flex justify-between text-[10px] opacity-70">
+                              <div className="mt-0.5 flex justify-between gap-1 text-[11px] text-slate-300">
                                 <span>{cell.displayUnit}</span>
                                 <span className="font-mono">{cell.latestPeriod}</span>
                               </div>
@@ -816,69 +840,99 @@ export default function App() {
           </section>
         )}
 
+        {/* 1C. WEEKLY TRACKING BRIEFING */}
+        {tab === "weekly" && (
+          <WeeklyTracking
+            shard={weeklyReports}
+            onJumpToSeries={jumpToSeries}
+            onOpenForecasts={() => setTab("forecasts")}
+          />
+        )}
+
         {/* 2. GROUPED BY ECONOMY */}
         {tab === "economy" && (
           <section className="space-y-4">
-            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      ["ALL", `All (${activeCountries.length})`],
-                      ["G10", "G10"],
-                      ["G20", "G20"],
-                      ["OECD", "OECD"],
-                      ["EM", "EM"],
-                    ] as const
-                  ).map(([tKey, tLbl]) => (
-                    <button
-                      key={tKey}
-                      onClick={() => setTierFilter(tKey)}
-                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                        tierFilter === tKey
-                          ? "bg-slate-700 text-white"
-                          : "bg-slate-950 text-slate-400 hover:text-slate-200"
-                      }`}
-                    >
-                      {tLbl}
-                    </button>
+            <div className="space-y-2.5 rounded-xl border border-slate-700/80 bg-slate-900 p-3">
+              {/* Mobile compact economy dropdown replacing 49-chip wall */}
+              <div className="flex items-center gap-2 md:hidden">
+                <label className="text-xs font-semibold text-slate-300" htmlFor="mobile-econ-select">
+                  Economy:
+                </label>
+                <select
+                  id="mobile-econ-select"
+                  value={selectedIso}
+                  onChange={(e) => setSelectedIso(e.target.value)}
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-white"
+                >
+                  {activeCountries.map((c) => (
+                    <option key={c.iso3} value={c.iso3}>
+                      {c.iso3} — {c.name} ({c.activeSeriesCount})
+                    </option>
                   ))}
-                  {(["ALL", "Americas", "Europe", "Asia-Pacific", "EMEA"] as const).map((reg) => (
+                </select>
+              </div>
+
+              <div className="hidden space-y-2 md:block">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        ["ALL", `All (${activeCountries.length})`],
+                        ["G10", "G10"],
+                        ["G20", "G20"],
+                        ["OECD", "OECD"],
+                        ["EM", "EM"],
+                      ] as const
+                    ).map(([tKey, tLbl]) => (
+                      <button
+                        key={tKey}
+                        onClick={() => setTierFilter(tKey)}
+                        className={`rounded px-2 py-1 text-[11px] font-medium ${
+                          tierFilter === tKey
+                            ? "bg-slate-700 text-white"
+                            : "bg-slate-950 text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {tLbl}
+                      </button>
+                    ))}
+                    {(["ALL", "Americas", "Europe", "Asia-Pacific", "EMEA"] as const).map((reg) => (
+                      <button
+                        key={reg}
+                        onClick={() => setRegionFilter(reg)}
+                        className={`rounded px-2 py-1 text-[11px] font-medium ${
+                          regionFilter === reg
+                            ? "bg-indigo-500/25 text-indigo-100"
+                            : "bg-slate-950 text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {reg === "ALL" ? "All Regions" : reg}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={countrySearch}
+                    onChange={(e) => setCountrySearch(e.target.value)}
+                    placeholder="Filter economies..."
+                    className="w-44 rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {filteredCountries.map((c) => (
                     <button
-                      key={reg}
-                      onClick={() => setRegionFilter(reg)}
-                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                        regionFilter === reg
-                          ? "bg-indigo-500/25 text-indigo-200"
-                          : "bg-slate-950 text-slate-400 hover:text-slate-200"
+                      key={c.iso3}
+                      onClick={() => setSelectedIso(c.iso3)}
+                      className={`rounded-md px-2 py-1 text-xs font-medium transition ${
+                        selectedIso === c.iso3
+                          ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/50"
+                          : "text-slate-300 hover:bg-slate-800 hover:text-white"
                       }`}
                     >
-                      {reg === "ALL" ? "All Regions" : reg}
+                      <span className="font-mono font-semibold">{c.iso3}</span> · {c.name}
                     </button>
                   ))}
                 </div>
-                <input
-                  type="text"
-                  value={countrySearch}
-                  onChange={(e) => setCountrySearch(e.target.value)}
-                  placeholder="Filter economies..."
-                  className="w-44 rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {filteredCountries.map((c) => (
-                  <button
-                    key={c.iso3}
-                    onClick={() => setSelectedIso(c.iso3)}
-                    className={`rounded-md px-2 py-1 text-xs font-medium transition ${
-                      selectedIso === c.iso3
-                        ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/50"
-                        : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                    }`}
-                  >
-                    <span className="font-mono font-semibold">{c.iso3}</span> · {c.name}
-                  </button>
-                ))}
               </div>
             </div>
 
@@ -911,7 +965,7 @@ export default function App() {
                   ))}
                 </div>
 
-                <div className="max-h-[620px] divide-y divide-slate-800/70 overflow-y-auto rounded-xl border border-slate-800 bg-slate-900/40">
+                <div className="max-h-[620px] divide-y divide-slate-800/80 overflow-y-auto rounded-xl border border-slate-700/80 bg-slate-900">
                   {activeEconomySeriesList.map((s) => {
                     const selected = s.indicatorCode === focusedSeries?.indicatorCode;
                     return (
@@ -919,25 +973,25 @@ export default function App() {
                         key={s.canonicalId}
                         onClick={() => setSelectedIndicatorCode(s.indicatorCode)}
                         className={`flex w-full items-center justify-between px-3 py-2.5 text-left transition ${
-                          selected ? "bg-cyan-500/15" : "hover:bg-slate-900"
+                          selected ? "bg-cyan-500/15" : "hover:bg-slate-800/70"
                         }`}
                       >
                         <div>
                           <div className="text-xs font-medium text-slate-100">
                             {s.indicatorName}
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-[11px] text-slate-400">
                             {s.categoryLabel} · {s.frequency} · {s.provider}
                           </div>
                         </div>
                         <div className="text-right">
                           <div className="font-mono text-xs font-semibold text-cyan-300">
                             {formatVal(s.latestValue)}{" "}
-                            <span className="text-[10px] font-normal text-slate-400">
+                            <span className="text-[11px] font-normal text-slate-300">
                               {s.displayUnit}
                             </span>
                           </div>
-                          <div className="font-mono text-[10px] text-slate-500">
+                          <div className="font-mono text-[11px] text-slate-400">
                             {s.latestPeriod}
                           </div>
                         </div>
@@ -950,7 +1004,7 @@ export default function App() {
               {/* Interactive Plot + Metadata + Vintage Revisions */}
               <div className="space-y-4 lg:col-span-8">
                 {focusedSeries && focusedChartPayload && (
-                  <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+                  <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-4">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {(
@@ -975,7 +1029,7 @@ export default function App() {
                         ))}
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {(["3Y", "5Y", "10Y", "MAX"] as const).map((rw) => (
                           <button
                             key={rw}
@@ -983,7 +1037,7 @@ export default function App() {
                             className={`rounded px-2 py-1 font-mono text-xs ${
                               rangeWindow === rw
                                 ? "bg-slate-700 text-white"
-                                : "text-slate-400 hover:bg-slate-800"
+                                : "text-slate-300 hover:bg-slate-800"
                             }`}
                           >
                             {rw}
@@ -991,7 +1045,7 @@ export default function App() {
                         ))}
                         <button
                           onClick={() => exportSeriesCsv(focusedSeries)}
-                          className="ml-2 flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
+                          className="ml-1 flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 sm:ml-2"
                         >
                           <Download className="h-3.5 w-3.5" /> CSV
                         </button>
@@ -1044,11 +1098,11 @@ export default function App() {
                 )}
 
                 {focusedSeries?.revisions && focusedSeries.revisions.length > 0 && (
-                  <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+                  <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-4">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
                       ALFRED Point-in-Time Vintage Revisions ({focusedSeries.canonicalId})
                     </h3>
-                    <div className="mt-2 max-h-48 overflow-y-auto text-xs">
+                    <div className="mt-2 max-h-48 overflow-auto text-xs">
                       <table className="w-full text-left">
                         <thead className="text-[11px] text-slate-400">
                           <tr>
@@ -1110,13 +1164,13 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   onClick={() => setTransformMode("default")}
                   className={`rounded px-2.5 py-1 text-xs ${
                     transformMode !== "level"
-                      ? "bg-cyan-500/20 text-cyan-200"
-                      : "bg-slate-900 text-slate-400"
+                      ? "bg-cyan-500/20 text-cyan-100"
+                      : "bg-slate-800 text-slate-300"
                   }`}
                 >
                   Standardized Growth / Rate
@@ -1125,8 +1179,8 @@ export default function App() {
                   onClick={() => setTransformMode("level")}
                   className={`rounded px-2.5 py-1 text-xs ${
                     transformMode === "level"
-                      ? "bg-cyan-500/20 text-cyan-200"
-                      : "bg-slate-900 text-slate-400"
+                      ? "bg-cyan-500/20 text-cyan-100"
+                      : "bg-slate-800 text-slate-300"
                   }`}
                 >
                   Raw Level
@@ -1136,7 +1190,7 @@ export default function App() {
                     key={rw}
                     onClick={() => setRangeWindow(rw)}
                     className={`rounded px-2 py-1 font-mono text-xs ${
-                      rangeWindow === rw ? "bg-slate-700 text-white" : "text-slate-400"
+                      rangeWindow === rw ? "bg-slate-700 text-white" : "text-slate-300"
                     }`}
                   >
                     {rw}
@@ -1368,11 +1422,13 @@ export default function App() {
             )}
 
             {/* Sovereign Curve Metrics & Svensson Parameters Matrix */}
-            <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
+            <div className="overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-900">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 bg-slate-900/90 text-[11px] text-slate-400">
+                <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
                   <tr>
-                    <th className="px-3 py-2.5">Economy</th>
+                    <th className="sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900 px-3 py-2.5">
+                      Economy
+                    </th>
                     <th className="px-3 py-2.5">Source & Svensson Weights</th>
                     <th className="px-3 py-2.5">As-Of</th>
                     <th className="px-2.5 py-2.5 text-right">2Y</th>
@@ -1386,7 +1442,7 @@ export default function App() {
                     <th className="px-3 py-2.5 text-right">Svensson β0 / β1 (RMSE)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60 font-mono">
+                <tbody className="divide-y divide-slate-800/70 font-mono">
                   {filteredCurves.map((c) => {
                     const m = c.latestMetrics;
                     const isOfficialSvensson = m?.paramSource === "OFFICIAL_CENTRAL_BANK";
@@ -1399,21 +1455,24 @@ export default function App() {
                           setYcReplayIso(c.countryIso);
                           setYcMode("replay");
                         }}
-                        className="cursor-pointer hover:bg-slate-800/50"
+                        className="cursor-pointer hover:bg-slate-800/60"
                       >
-                        <td className="px-3 py-2 font-sans font-semibold text-cyan-300 whitespace-nowrap">
-                          {c.countryIso}{" "}
-                          <span className="font-normal text-slate-300">{c.countryName}</span>
+                        <td className="sticky left-0 z-10 border-r border-slate-800 bg-slate-900 px-3 py-2 font-sans font-semibold text-cyan-300 whitespace-nowrap">
+                          {c.countryIso}
+                          <span className="hidden font-normal text-slate-200 sm:inline">
+                            {" "}
+                            {c.countryName}
+                          </span>
                         </td>
                         <td className="px-3 py-2 font-sans whitespace-nowrap">
-                          <span className="text-slate-200">{c.provider}</span>{" "}
+                          <span className="text-slate-100">{c.provider}</span>{" "}
                           <span
-                            className={`ml-1 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                            className={`ml-1 rounded px-1.5 py-0.5 font-mono text-[11px] ${
                               isOfficialSvensson
-                                ? "bg-emerald-950 text-emerald-300"
+                                ? "bg-emerald-500/20 text-emerald-200"
                                 : isOfficialZero
-                                  ? "bg-cyan-950 text-cyan-300"
-                                  : "bg-indigo-950 text-indigo-300"
+                                  ? "bg-cyan-500/20 text-cyan-200"
+                                  : "bg-indigo-500/20 text-indigo-200"
                             }`}
                           >
                             {isOfficialSvensson
@@ -1471,19 +1530,19 @@ export default function App() {
         {/* 4. GROUPED BY RELEASE DATE */}
         {tab === "releases" && (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/80 bg-slate-900 p-3">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <input
                   type="text"
                   value={releaseSearch}
                   onChange={(e) => setReleaseSearch(e.target.value)}
                   placeholder="Filter by country or indicator (e.g. USA, CPI, GDP)..."
-                  className="w-72 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none sm:w-72"
                 />
                 <select
                   value={releaseTheme}
                   onChange={(e) => setReleaseTheme(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 sm:w-auto"
                 >
                   <option value="ALL">All 7 Themes</option>
                   {catalog?.themes.map((th) => (
@@ -1498,16 +1557,20 @@ export default function App() {
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
+            <div className="overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-900">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 bg-slate-900/90 text-[11px] text-slate-400">
+                <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
                   {releaseTable.getHeaderGroups().map((hg) => (
                     <tr key={hg.id}>
-                      {hg.headers.map((header) => (
+                      {hg.headers.map((header, idx) => (
                         <th
                           key={header.id}
                           onClick={header.column.getToggleSortingHandler()}
-                          className="cursor-pointer px-3 py-2.5 font-semibold select-none hover:text-cyan-300"
+                          className={`cursor-pointer px-3 py-2.5 font-semibold select-none hover:text-cyan-300 ${
+                            idx === 0
+                              ? "sticky left-0 z-10 border-r border-slate-700/80 bg-slate-900"
+                              : ""
+                          }`}
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
                           {{ asc: " ▲", desc: " ▼" }[header.column.getIsSorted() as string] ?? ""}
@@ -1516,17 +1579,24 @@ export default function App() {
                     </tr>
                   ))}
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-slate-800/70">
                   {releaseTable.getRowModel().rows.slice(0, 200).map((row) => (
                     <tr
                       key={row.id}
                       onClick={() =>
                         jumpToSeries(row.original.countryIso, row.original.indicatorCode)
                       }
-                      className="cursor-pointer hover:bg-slate-800/60"
+                      className="cursor-pointer hover:bg-slate-800/70"
                     >
-                      {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id} className="px-3 py-2 whitespace-nowrap">
+                      {row.getVisibleCells().map((cell, idx) => (
+                        <td
+                          key={cell.id}
+                          className={`px-3 py-2 whitespace-nowrap ${
+                            idx === 0
+                              ? "sticky left-0 z-10 border-r border-slate-800 bg-slate-900"
+                              : ""
+                          }`}
+                        >
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </td>
                       ))}
@@ -1605,14 +1675,14 @@ export default function App() {
               </div>
 
               {/* Automated Hygiene Flags */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+              <div className="rounded-xl border border-slate-700/80 bg-slate-900 p-4">
                 <div className="flex items-center justify-between">
                   <h3 className="flex items-center gap-1.5 text-sm font-semibold text-white">
                     <AlertTriangle className="h-4 w-4 text-amber-400" />
                     Active Data Hygiene Flags ({health?.flags.length ?? 0})
                   </h3>
                 </div>
-                <div className="mt-3 max-h-80 overflow-y-auto">
+                <div className="mt-3 max-h-80 overflow-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-800 text-[11px] text-slate-400">
                       <tr>

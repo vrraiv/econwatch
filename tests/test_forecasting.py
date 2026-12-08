@@ -15,6 +15,7 @@ from econwatch.forecasting.backtest_ensemble import (
 from econwatch.forecasting.models.ar_benchmark import fit_ar_forecast
 from econwatch.forecasting.models.bottom_up_gdp import fit_bottom_up_gdp_forecast
 from econwatch.forecasting.models.bvar_glp import fit_glp_bvar_forecast
+from econwatch.forecasting.models.dfm_nowcast import fit_dfm_nowcast
 from econwatch.forecasting.models.dra_macro_dns import fit_dra_macro_dns_forecast
 from econwatch.forecasting.models.local_projections import fit_nonlinear_lp_forecast
 from econwatch.forecasting.panel import (
@@ -74,12 +75,14 @@ def _make_synthetic_panel(include_covid_shock: bool = True) -> CountryForecastPa
         )
     gdp_lvl = 1000.0 * np.cumprod(1.0 + np.clip(gdp, -8.0, 8.0) / 400.0)
     gdp_qoq_log = np.concatenate([[np.nan], np.diff(np.log(gdp_lvl)) * 100.0])
+    gdp_qoq_saar = (np.exp(4.0 * gdp_qoq_log / 100.0) - 1.0) * 100.0
 
     q_core = pd.DataFrame(
         {
             "GDP_LEVEL": gdp_lvl,
             "GDP_YOY": gdp,
             "GDP_QOQ_LOG": gdp_qoq_log,
+            "GDP_QOQ_SAAR": gdp_qoq_saar,
             "CPI_YOY": cpi,
             "CORE_CPI_YOY": core,
             "UNEMP": unemp,
@@ -129,6 +132,8 @@ def _make_synthetic_panel(include_covid_shock: bool = True) -> CountryForecastPa
     n_m = len(m_idx)
     monthly = pd.DataFrame(
         {
+            "IND_PROD_LOG_MOM": 0.2 + 0.08 * np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.35, n_m),
+            "RETAIL_SALES_LOG_MOM": 0.2 + 0.07 * np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.35, n_m),
             "IND_PROD_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.5, n_m),
             "RETAIL_SALES_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.5, n_m),
             "HOUSING_STARTS_PERMITS_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) * 1.5 + rng.normal(0, 1.0, n_m),
@@ -136,6 +141,7 @@ def _make_synthetic_panel(include_covid_shock: bool = True) -> CountryForecastPa
             "IMPORTS_GOODS_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp) + rng.normal(0, 0.8, n_m),
             "UNEMPLOYMENT_RATE": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), unemp),
             "OECD_CLI": 100.0 + 0.5 * np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp - 2.0),
+            "PMI_MFG_SURVEY": 5.0 * np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), gdp - 2.0) + rng.normal(0, 2.5, n_m),
             "YIELD_10Y": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), y10),
             "POLICY_RATE": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), pol),
             "CPI_HEADLINE_YOY": np.interp(np.linspace(0, n_q - 1, n_m), np.arange(n_q), cpi),
@@ -202,7 +208,10 @@ def test_nonlinear_lp_bottom_up_and_dra_dns_outputs() -> None:
         assert 0.0 <= float(f.drivers["regime_stress_state"]) <= 1.0
 
     bu_out = fit_bottom_up_gdp_forecast(panel, origin_date=origin, horizons=[0, 1, 2])
-    assert len(bu_out) == 3
+    bu_yoy = [f for f in bu_out if f.indicator_code == "GDP_REAL"]
+    bu_saar = [f for f in bu_out if f.indicator_code == "GDP_REAL_QOQ_SAAR"]
+    assert len(bu_yoy) == 3
+    assert len(bu_saar) == 3
     for f in bu_out:
         assert np.isfinite(f.point_forecast)
         assert -5.0 < f.point_forecast < 10.0
@@ -277,3 +286,25 @@ def test_convex_stacking_weights_and_backtest_ensemble() -> None:
     assert np.isclose(2.0 - q10, 1.2, atol=1e-4)
 
     assert any(m.model_id == "ENSEMBLE_STACKED" for m in metrics)
+
+
+def test_dfm_window_attribution_exact_additivity() -> None:
+    """Banbura-Modugno 2-way Shapley attribution must sum exactly to total window revision."""
+    panel = _make_synthetic_panel(include_covid_shock=False)
+    origin = date(2026, 12, 31)
+    out = fit_dfm_nowcast(panel, origin_date=origin, horizons=[0, 1], is_backtest=False, compute_news=True)
+    saar_q0 = next(
+        (f for f in out if f.indicator_code == "GDP_REAL_QOQ_SAAR" and f.horizon_steps == 0),
+        None,
+    )
+    assert saar_q0 is not None
+    w_attr = saar_q0.drivers.get("window_attribution")
+    assert isinstance(w_attr, dict)
+    assert "45d" in w_attr
+    b45 = w_attr["45d"]
+    drivers = b45["drivers"]
+    assert len(drivers) > 0
+    sum_saar = sum(float(d["impactSaarPp"]) for d in drivers)
+    sum_yoy = sum(float(d["impactYoyPp"]) for d in drivers)
+    assert np.isclose(sum_saar, float(b45["totalRevisionSaarPp"]), atol=0.02)
+    assert np.isclose(sum_yoy, float(b45["totalRevisionYoyPp"]), atol=0.02)

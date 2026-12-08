@@ -18,6 +18,7 @@ from econwatch.publish.compiler import compile_static_shards
 from econwatch.quality.checks import run_staleness_audit
 from econwatch.quality.transforms import refresh_release_events
 from econwatch.registry import sync_registry_to_duckdb
+from econwatch.reports.weekly import generate_weekly_report
 
 app = typer.Typer(
     name="econwatch",
@@ -28,11 +29,13 @@ registry_app = typer.Typer(help="Compile, sync, and audit the Canonical Series R
 quality_app = typer.Typer(help="Run automated staleness and anomaly hygiene checks.")
 curves_app = typer.Typer(help="Ingest official G10 zero-coupon & benchmark sovereign yield curves.")
 forecast_app = typer.Typer(help="Run multi-model quantitative macro & yield curve forecasts + backtests.")
+report_app = typer.Typer(help="Generate structured weekly macro tracking reports.")
 
 app.add_typer(registry_app, name="registry")
 app.add_typer(quality_app, name="quality")
 app.add_typer(curves_app, name="curves")
 app.add_typer(forecast_app, name="forecast")
+app.add_typer(report_app, name="report")
 
 console = Console()
 
@@ -290,6 +293,25 @@ def forecast_run_cmd(
             f"{s.duration_ms / 1000.0:.1f}",
         )
     console.print(table)
+
+
+@report_app.command("weekly")
+def report_weekly_cmd(
+    days: int = typer.Option(7, "--days", help="Lookback window in days for release highlights"),
+    week_id: str | None = typer.Option(None, "--week-id", help="Optional ISO week override (e.g. 2026-W50)"),
+) -> None:
+    """Generate version-controlled weekly refresh & forecast-move report in `reports/weekly/`."""
+    cfg = get_settings()
+    res = generate_weekly_report(cfg, days=days, week_id=week_id)
+    rep = res["report"]
+    st = rep["stats"]
+    console.print(
+        f"[bold green]Weekly report generated[/bold green] -> {res['path']}\n"
+        f"  Week: [cyan]{rep['weekId']}[/cyan] | Releases: [cyan]{st['releasesCaptured']}[/cyan] "
+        f"([green]+{st['improvingCount']}[/green] / [red]-{st['decliningCount']}[/red]) | "
+        f"G10 45D Revisions: [green]{st['g10UpgradedCount']} up[/green] / [red]{st['g10DowngradedCount']} down[/red]\n"
+        f"  {rep['headlineSummary']}"
+    )
 
 
 @app.command("publish")

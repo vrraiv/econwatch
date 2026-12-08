@@ -3,6 +3,9 @@ import type * as echarts from "echarts";
 import {
   buildBaseChartLayout,
   ChartShell,
+  SHARED_AXIS_LABEL_STYLE,
+  SHARED_AXIS_LINE_STYLE,
+  SHARED_SPLIT_LINE_STYLE,
   SHARED_TOOLTIP_STYLE,
   SHARED_Y_AXIS_NAME_STYLE,
 } from "./ChartShell";
@@ -165,8 +168,8 @@ export function FanChart({
     });
 
     const series: echarts.SeriesOption[] = [
-      makePolygonSeries("80% Band (q10–q90)", band80, "rgba(34, 211, 238, 0.14)", "rgba(34, 211, 238, 0.32)", 1),
-      makePolygonSeries("50% Band (q25–q75)", band50, "rgba(34, 211, 238, 0.27)", "rgba(34, 211, 238, 0.62)", 2),
+      makePolygonSeries("80% Band (q10–q90)", band80, "rgba(34, 211, 238, 0.20)", "rgba(34, 211, 238, 0.45)", 1),
+      makePolygonSeries("50% Band (q25–q75)", band50, "rgba(34, 211, 238, 0.36)", "rgba(34, 211, 238, 0.72)", 2),
       {
         name: "Actual History",
         type: "line",
@@ -174,20 +177,20 @@ export function FanChart({
         connectNulls: true,
         symbol: "circle",
         symbolSize: 4,
-        lineStyle: { width: 2.3, color: "#e2e8f0" },
-        itemStyle: { color: "#e2e8f0" },
+        lineStyle: { width: 2.4, color: "#f1f5f9" },
+        itemStyle: { color: "#f1f5f9" },
         z: 6,
         markLine:
           lastHistPeriod !== null
             ? {
                 silent: true,
                 symbol: "none",
-                lineStyle: { color: "#475569", type: "dashed", width: 1.2 },
+                lineStyle: { color: "#94a3b8", type: "dashed", width: 1.2 },
                 label: {
                   show: true,
                   formatter: "Forecast →",
-                  color: "#94a3b8",
-                  fontSize: 10,
+                  color: "#cbd5e1",
+                  fontSize: 11,
                   position: "insideEndTop",
                 },
                 data: [{ xAxis: lastHistPeriod }],
@@ -212,10 +215,10 @@ export function FanChart({
     const fmt = (v: number | null) =>
       v === null || !Number.isFinite(v)
         ? "—"
-        : `${v.toFixed(digits)}${unitLabel === "bps" ? " bps" : unitLabel === "% YoY" || unitLabel === "%" ? "%" : ""}`;
+        : `${v.toFixed(digits)}${unitLabel === "bps" ? " bps" : unitLabel.includes("%") ? "%" : ""}`;
 
     return {
-      ...buildBaseChartLayout({ showLegend: true, left: 56, right: 22, bottom: 32 }),
+      ...buildBaseChartLayout({ showLegend: true, left: 12, right: 16, bottom: 32 }),
       tooltip: {
         ...SHARED_TOOLTIP_STYLE,
         trigger: "axis",
@@ -261,8 +264,8 @@ export function FanChart({
       xAxis: {
         type: "category",
         data: allPeriods,
-        axisLine: { lineStyle: { color: "#334155" } },
-        axisLabel: { color: "#94a3b8", fontSize: 11 },
+        axisLine: SHARED_AXIS_LINE_STYLE,
+        axisLabel: { ...SHARED_AXIS_LABEL_STYLE, hideOverlap: true },
       },
       yAxis: {
         type: "value",
@@ -271,10 +274,9 @@ export function FanChart({
         name: unitLabel,
         nameGap: 12,
         nameTextStyle: SHARED_Y_AXIS_NAME_STYLE,
-        splitLine: { lineStyle: { color: "#1e293b" } },
+        splitLine: SHARED_SPLIT_LINE_STYLE,
         axisLabel: {
-          color: "#94a3b8",
-          fontSize: 11,
+          ...SHARED_AXIS_LABEL_STYLE,
           formatter: (v: number) =>
             unitLabel === "bps" ? `${Math.round(v)}` : `${v.toFixed(1)}%`,
         },

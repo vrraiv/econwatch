@@ -921,6 +921,25 @@ def compile_static_shards(
     bytes_written += yc_bytes
     files_written += 1
 
+    # 7b. Write Weekly Tracking Reports index shard (`reports/weekly_index.json`)
+    weekly_dir = cfg.repo_root / "reports" / "weekly"
+    weekly_reports: list[dict[str, Any]] = []
+    if weekly_dir.exists():
+        for rpath in sorted(weekly_dir.glob("*.json"), reverse=True):
+            try:
+                weekly_reports.append(json.loads(rpath.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+    bytes_written += _write_json(
+        target_dir / "reports" / "weekly_index.json",
+        {
+            "builtAt": built_at,
+            "reportsCount": len(weekly_reports),
+            "reports": weekly_reports,
+        },
+    )
+    files_written += 1
+
     # 8. Write top-level manifest
     manifest = {
         "schemaVersion": "1.0.0",

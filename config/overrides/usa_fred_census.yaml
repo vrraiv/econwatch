@@ -422,6 +422,18 @@ series:
     seasonal_adj: SA
     units: INDEX
     transform: LEVEL
+
+  - country_iso: USA
+    indicator_code: PMI_MFG_SURVEY
+    provider: FRED
+    series_id: GACDISA066MSFRBNY
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      note: "NY Fed Empire State Manufacturing General Business Conditions Diffusion Index (live monthly PMI proxy)"
     metadata: { note: "Philadelphia Fed Manufacturing Business Outlook General Activity Index" }
 
   - country_iso: USA
