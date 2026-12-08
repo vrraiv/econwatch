@@ -49,6 +49,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        populate_by_name=True,
         extra="ignore",
     )
 
@@ -63,7 +64,7 @@ class Settings(BaseSettings):
     )
     web_data_dir: Path = Field(
         default_factory=lambda: _default_repo_root() / "web" / "public" / "data" / "v1",
-        validation_alias=AliasChoices("ECONWATCH_WEB_DATA_DIR"),
+        validation_alias=AliasChoices("ECONWATCH_WEB_DATA_DIR", "WEB_DATA_DIR", "web_data_dir"),
     )
 
     fred_api_key: str | None = Field(

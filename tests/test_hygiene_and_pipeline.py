@@ -57,12 +57,15 @@ def _make_monthly_history(
 @pytest.fixture()
 def temp_settings(tmp_path: Path) -> Settings:
     repo_root = Path(__file__).resolve().parents[1]
-    return Settings(
+    cfg = Settings(
         repo_root=repo_root,
         config_dir=repo_root / "config",
         data_dir=tmp_path / "data",
         web_data_dir=tmp_path / "web_data",
     )
+    assert cfg.data_dir == tmp_path / "data"
+    assert cfg.web_data_dir == tmp_path / "web_data"
+    return cfg
 
 
 def test_period_end_normalization() -> None:
