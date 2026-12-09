@@ -1582,6 +1582,20 @@ export default function App() {
                       </Card>
                     );
                   })()}
+
+                {focusedSeries &&
+                  (focusedSeries.revisionSummary?.rows?.length ?? 0) === 0 &&
+                  (focusedSeries.revisions?.length ?? 0) === 0 && (
+                    <Card className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <span className="text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                        Point-in-Time Vintage Revisions ({focusedSeries.canonicalId})
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        Tracking active — no revisions captured yet; prior vs. latest deltas will
+                        appear automatically on the next upstream revision.
+                      </span>
+                    </Card>
+                  )}
               </div>
             </div>
           </section>
@@ -2855,7 +2869,8 @@ export default function App() {
                                     }`}
                                   >
                                     ({r.revisionDelta > 0 ? "+" : ""}
-                                    {r.revisionDelta.toFixed(2)})
+                                    {r.revisionDelta.toFixed(2)}
+                                    {r.displayUnit.startsWith("%") ? "pp" : ""})
                                   </span>
                                 )}
                               </div>
@@ -2897,8 +2912,8 @@ export default function App() {
                                 {
                                   label: "Vintage Rev Δ",
                                   value:
-                                    r.revisionDelta !== null && r.revisionDelta !== 0
-                                      ? `${r.revisionDelta > 0 ? "+" : ""}${r.revisionDelta.toFixed(3)}`
+                                    r.revisionDelta !== null && Math.abs(r.revisionDelta) > 1e-6
+                                      ? `${r.revisionDelta > 0 ? "+" : ""}${r.revisionDelta.toFixed(2)}${r.displayUnit.startsWith("%") ? " pp" : ""}`
                                       : "—",
                                 },
                                 {

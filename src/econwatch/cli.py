@@ -27,6 +27,7 @@ from econwatch.publish.r2_sync import (
 )
 from econwatch.quality.checks import run_staleness_audit
 from econwatch.quality.transforms import refresh_release_events
+from econwatch.quality.vintages import backfill_eurostat_alfred_vintages
 from econwatch.registry import sync_registry_to_duckdb
 from econwatch.reports.weekly import generate_weekly_report
 
@@ -224,6 +225,19 @@ def quality_check_cmd(
             (det or "")[:85],
         )
     console.print(table)
+
+
+@quality_app.command("backfill-vintages")
+def quality_backfill_vintages_cmd() -> None:
+    """Seed verified ALFRED Eurostat historical vintages for exact-parity Eurozone GDP series."""
+    cfg = get_settings()
+    rows = backfill_eurostat_alfred_vintages(cfg)
+    for r in rows:
+        console.print(f"  {r}")
+    with connect_warehouse(cfg, read_only=False) as conn:
+        refresh_release_events(conn)
+    export_gold_parquet(cfg)
+    console.print(f"[bold green]Backfilled ALFRED Eurostat vintages for {len(rows)} series.[/bold green]")
 
 
 @curves_app.command("ingest")
