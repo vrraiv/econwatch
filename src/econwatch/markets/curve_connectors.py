@@ -1088,10 +1088,10 @@ def fetch_norway_norges(start_date: date) -> CurveFetchResult:
 
 
 # =============================================================================
-# 10. SWITZERLAND — Swiss National Bank Confederation Spot Rates (rendoblid 1Y-30Y)
+# 10. SWITZERLAND — Swiss National Bank Confederation Spot Rates (rendeiduebd 1Y-30Y)
 # =============================================================================
 def fetch_swiss_snb(start_date: date) -> CurveFetchResult:
-    """Fetch official SNB Swiss Confederation spot yields (1Y-30Y)."""
+    """Fetch official SNB Swiss Confederation spot yields (1Y-30Y) from `rendeiduebd`."""
     res = CurveFetchResult(country_iso="CHE", provider="SNB")
     tenor_map = {
         "1J": 1.0,
@@ -1109,11 +1109,11 @@ def fetch_swiss_snb(start_date: date) -> CurveFetchResult:
         "20J": 20.0,
         "30J": 30.0,
     }
-    with httpx.Client(timeout=35.0, follow_redirects=True, headers=_HEADERS) as client:
+    with httpx.Client(timeout=45.0, follow_redirects=True, headers=_HEADERS) as client:
         try:
             resp = client.get(
-                "https://data.snb.ch/api/cube/rendoblid/data/csv/en",
-                params={"fromDate": start_date.isoformat()},
+                "https://data.snb.ch/api/cube/rendeiduebd/data/csv/en",
+                params={"dimSel": "D0(CHF)", "fromDate": start_date.isoformat()},
             )
             res.http_requests += 1
             resp.raise_for_status()
@@ -1123,8 +1123,10 @@ def fetch_swiss_snb(start_date: date) -> CurveFetchResult:
             if hdr_idx is None:
                 return res
             for row in csv.DictReader(lines[hdr_idx:], delimiter=";"):
+                if row.get("D0", "").strip() not in {"", "CHF"}:
+                    continue
                 obs_dt = _parse_iso_or_slash_date(row.get("Date", ""))
-                tenor = tenor_map.get(row.get("D0", "").strip())
+                tenor = tenor_map.get(row.get("D1", "").strip())
                 val = parse_clean_float(row.get("Value"))
                 if obs_dt is None or tenor is None or val is None or obs_dt < start_date:
                     continue

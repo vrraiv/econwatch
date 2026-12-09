@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>EconWatch Technical Methodology — Forecasting &amp; Sovereign Yield Curve Models</title>
+  <style>
+    @page {
+      size: letter portrait;
+      margin: 0.62in 0.66in 0.68in 0.66in;
+      @top-left {
+        content: "ECONWATCH TECHNICAL METHODOLOGY";
+        font-family: "Segoe UI", "Inter", Arial, sans-serif;
+        font-size: 7.3pt;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: #64748b;
+      }
+      @top-right {
+        content: "FORECASTS & SOVEREIGN YIELD CURVES";
+        font-family: "Segoe UI", "Inter", Arial, sans-serif;
+        font-size: 7.3pt;
+        letter-spacing: 0.06em;
+        color: #64748b;
+      }
+      @bottom-left {
+        content: "econwatch.vikramrai.com  ·  Reference Edition: December 2026";
+        font-family: "Segoe UI", "Inter", Arial, sans-serif;
+        font-size: 7.3pt;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: "Segoe UI", "Inter", Arial, sans-serif;
+        font-size: 7.3pt;
+        font-weight: 600;
+        color: #475569;
+      }
+    }
+
+    @page :first {
+      margin-top: 0.52in;
+      @top-left { content: none; }
+      @top-right { content: none; }
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      color: #0f172a;
+      background: #ffffff;
+      font-family: "Georgia", "Cambria", "Times New Roman", serif;
+      font-size: 9.1pt;
+      line-height: 1.39;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .doc-header {
+      border-top: 3.2pt solid #0f172a;
+      border-bottom: 1pt solid #cbd5e1;
+      padding: 11pt 0 9pt 0;
+      margin-bottom: 10pt;
+    }
+
+    .doc-kicker {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 7.6pt;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #0369a1;
+      margin-bottom: 4pt;
+    }
+
+    h1.doc-title {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 17.5pt;
+      font-weight: 700;
+      line-height: 1.18;
+      color: #0f172a;
+      margin: 0 0 5pt 0;
+      letter-spacing: -0.015em;
+    }
+
+    .doc-subtitle {
+      font-family: "Georgia", "Cambria", serif;
+      font-size: 9.6pt;
+      color: #334155;
+      margin: 0 0 8pt 0;
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12pt;
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 7.7pt;
+      color: #475569;
+    }
+
+    .meta-strip strong { color: #0f172a; font-weight: 600; }
+
+    h2 {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 11.6pt;
+      font-weight: 700;
+      color: #0f172a;
+      border-bottom: 1.1pt solid #0f172a;
+      padding-bottom: 2.5pt;
+      margin: 13pt 0 7pt 0;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    h3 {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 9.6pt;
+      font-weight: 700;
+      color: #0369a1;
+      margin: 7.5pt 0 3pt 0;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    p {
+      margin: 0 0 4.6pt 0;
+      text-align: justify;
+      hyphens: auto;
+    }
+
+    ul, ol {
+      margin: 0 0 6pt 0;
+      padding-left: 15pt;
+    }
+
+    li {
+      margin-bottom: 2.5pt;
+      text-align: justify;
+    }
+
+    .summary-box {
+      background: #f8fafc;
+      border: 0.7pt solid #cbd5e1;
+      border-left: 3pt solid #0369a1;
+      padding: 7pt 9.5pt;
+      margin: 6pt 0 9pt 0;
+      break-inside: avoid;
+    }
+
+    .summary-box-title {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #0369a1;
+      margin-bottom: 3.5pt;
+    }
+
+    .summary-box p:last-child,
+    .summary-box ul:last-child { margin-bottom: 0; }
+
+    .caveat-box {
+      background: #fffbeb;
+      border: 0.7pt solid #fde68a;
+      border-left: 3pt solid #b45309;
+      padding: 7pt 9.5pt;
+      margin: 7pt 0 9pt 0;
+      break-inside: avoid;
+    }
+
+    .caveat-box .summary-box-title { color: #92400e; }
+    .caveat-box ul:last-child { margin-bottom: 0; }
+
+    code {
+      font-family: "Consolas", "Cascadia Mono", "Courier New", monospace;
+      font-size: 7.9pt;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 0.4pt 2.5pt;
+      border-radius: 2pt;
+    }
+
+    .eq-block {
+      margin: 4pt 0 5pt 0;
+      padding: 3.5pt 8pt;
+      background: #f8fafc;
+      border-left: 2pt solid #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8pt;
+      break-inside: avoid;
+    }
+
+    .eq-expr { flex: 1; text-align: center; font-size: 9.4pt; }
+
+    .eq-num {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 7.9pt;
+      color: #64748b;
+      white-space: nowrap;
+    }
+
+    math {
+      font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif;
+      font-size: 9.6pt;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 5pt 0 3pt 0;
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 7.45pt;
+      line-height: 1.26;
+    }
+
+    table.compact td, table.compact th {
+      padding: 2.1pt 4pt;
+      font-size: 7.1pt;
+      line-height: 1.16;
+    }
+
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+
+    th {
+      background: #0f172a;
+      color: #f8fafc;
+      font-weight: 600;
+      text-align: left;
+      padding: 4pt 4.5pt;
+      border-bottom: 1pt solid #0f172a;
+      white-space: nowrap;
+    }
+
+    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    th.ctr, td.ctr { text-align: center; }
+
+    td {
+      padding: 3.3pt 4.5pt;
+      border-bottom: 0.5pt solid #e2e8f0;
+      color: #1e293b;
+      vertical-align: top;
+    }
+
+    tbody tr:nth-child(even) { background: #f8fafc; }
+    tbody tr.highlight-row { background: #ecfeff; font-weight: 600; }
+
+    tbody tr.group-row td {
+      background: #e2e8f0;
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 7.2pt;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 3pt 4.5pt;
+    }
+
+    .notrans { text-transform: none; }
+    .good { color: #047857; font-weight: 600; }
+    .warn { color: #b45309; font-weight: 600; }
+    .muted { color: #64748b; }
+
+    .table-caption {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 8.1pt;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 7.5pt 0 2pt 0;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    .table-note {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 7.05pt;
+      color: #475569;
+      margin: 0 0 7pt 0;
+      line-height: 1.32;
+    }
+
+    .two-col-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6pt;
+      margin: 4.5pt 0 6pt 0;
+    }
+
+    .mini-card {
+      border: 0.6pt solid #cbd5e1;
+      border-radius: 3pt;
+      padding: 4.5pt 6.5pt;
+      background: #ffffff;
+      break-inside: avoid;
+    }
+
+    .mini-card h4 {
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 8pt;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 1.8pt 0;
+    }
+
+    .mini-card p {
+      font-size: 7.95pt;
+      line-height: 1.29;
+      margin: 0;
+    }
+
+    .badge {
+      display: inline-block;
+      font-family: "Segoe UI", "Inter", Arial, sans-serif;
+      font-size: 6.9pt;
+      font-weight: 700;
+      padding: 0.6pt 3.5pt;
+      border-radius: 2pt;
+      background: #e0f2fe;
+      color: #0369a1;
+      vertical-align: middle;
+    }
+
+    .badge-ez { background: #dcfce7; color: #15803d; }
+    .badge-ns { background: #f1f5f9; color: #475569; }
+
+    .page-break { page-break-before: always; break-before: page; }
+
+    .ref-list {
+      list-style: none;
+      padding-left: 0;
+      margin: 4pt 0 0 0;
+      font-size: 7.55pt;
+      line-height: 1.29;
+    }
+
+    .ref-list li {
+      padding-left: 14pt;
+      text-indent: -14pt;
+      margin-bottom: 2.2pt;
+      text-align: left;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TITLE BANNER -->
+  <header class="doc-header">
+    <div class="doc-kicker">EconWatch Technical Methodology Note</div>
+    <h1 class="doc-title">Macroeconomic Forecasting, Sovereign Yield Curves, and Daily 10-Year Term Premium Models</h1>
+    <p class="doc-subtitle">Model specifications, data conventions, out-of-sample forecast backtests, and in-sample sovereign curve fit diagnostics for the EconWatch Forecasts and Yield Curves pages.</p>
+    <div class="meta-strip">
+      <span><strong>Coverage:</strong> 23 modeled economies (Forecasts) · 12 nominal &amp; 2 real sovereign curves</span>
+      <span><strong>Reference Snapshot:</strong> December 8, 2026</span>
+      <span><strong>Forecast Origin:</strong> 2026-Q4</span>
+    </div>
+  </header>
+
+  <div class="summary-box">
+    <div class="summary-box-title">Executive Overview</div>
+    <p>On the <strong>Forecasts</strong> page, five macroeconomic and yield-curve model classes—<strong>DFM-MQ</strong>, <strong>Bottom-Up</strong>, <strong>GLP-BVAR</strong>, <strong>LP-Regime</strong>, and <strong>DRA-DNS</strong>—are evaluated alongside univariate benchmarks (<strong>AR(p)</strong> and <strong>RW-Yield</strong>) and combined inside a nested out-of-sample (OOS) convex stacking <strong>Ensemble</strong> with empirical uncertainty bands. Across all 617 evaluated ensemble cells, the pooled mean RMSE ratio matches the benchmark (<strong>1.000&times;</strong>, median <strong>0.993&times;</strong>, beating the benchmark in <strong>52.0%</strong> of cells), reflecting substantial near-term nowcast gains on GDP and inflation (<strong>0.33–0.86&times;</strong> at 0–2 quarters) paired with benchmark parity at 4-quarter horizons and on interest rates. On the <strong>Yield Curves</strong> page, official central-bank zero-coupon and par-yield sovereign curves are standardized onto daily spot and forward grids and decomposed into expected 10-year short rates and 10-year term premia via <strong>5-Factor ACM</strong> (U.S., U.K.), <strong>EZ Joint 5F</strong> (Eurozone sovereigns), and <strong>3-Factor NS</strong> (remaining G10 curves).</p>
+  </div>
+
+  <div class="table-caption">Table 1. Overview of Models Displayed on the Forecasts and Yield Curves Pages</div>
+  <table class="compact">
+    <thead>
+      <tr>
+        <th style="width:16%;">Page &amp; View</th>
+        <th style="width:17%;">Displayed Models</th>
+        <th style="width:31%;">Methodology</th>
+        <th style="width:16%;">Scope &amp; Horizon</th>
+        <th style="width:20%;">Headline Fit Summary</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Forecasts:</strong> Nowcast &amp; News Attribution</td>
+        <td><strong>DFM-MQ</strong><br/><strong>Bottom-Up</strong></td>
+        <td>Mixed-frequency state-space Dynamic Factor Model (Mariano–Murasawa link &amp; Bańbura–Modugno news); share-weighted expenditure bridge.</td>
+        <td>21 economies with SA GDP levels (15–19 for CPI); <code>h = 0..2Q</code>.</td>
+        <td><strong>DFM-MQ</strong> GDP YoY <code>h=0Q</code> median <strong>0.595&times;</strong> AR (20/21); Headline CPI <code>h=0Q</code> <strong>0.358&times;</strong> (15/19). <strong>Bottom-Up</strong> trails on YoY (1.21–1.56&times;) but adds SAAR &amp; component detail.</td>
+      </tr>
+      <tr>
+        <td><strong>Forecasts:</strong> Macro &amp; Curve Paths</td>
+        <td><strong>GLP-BVAR</strong><br/><strong>LP-Regime</strong><br/><strong>DRA-DNS</strong></td>
+        <td>Empirical-Bayes NIW BVAR with U.S. spillovers; state-dependent Ridge local projections; fixed-&tau; Macro–DNS yield BVAR.</td>
+        <td>23 core economies (10 with full DNS curves); <code>h = 0..8Q</code>.</td>
+        <td><strong>DRA-DNS</strong> beats RW on 7/10 curves at <code>h=1Q</code> 10Y (<strong>0.956&times;</strong>) but trails at <code>h=4Q</code> (1.494&times;). <strong>GLP-BVAR</strong> beats AR on <code>h=0Q</code> GDP (0.782&times;) and edges Core CPI (0.96–0.99&times;); <strong>LP-Regime</strong> leads <code>h=0Q</code> SAAR (0.913&times;).</td>
+      </tr>
+      <tr>
+        <td><strong>Forecasts:</strong> Stacked Ensemble</td>
+        <td><strong>Ensemble</strong><br/><span class="muted">(incl. <strong>AR(p)</strong>, <strong>RW-Yield</strong>)</span></td>
+        <td>Ridge-stabilized convex simplex stacking over past OOS errors (including benchmarks) with empirical conformal-style <code>q10–q90</code> bands.</td>
+        <td>23 modeled economies (49 shown in WEO GDP table); <code>h = 0..8Q</code>.</td>
+        <td>Pooled KPI: <strong>1.000&times;</strong> mean, 52% beats. Strong at <code>h=0..2Q</code> GDP (<strong>0.71–0.86&times;</strong>), CPI (<strong>0.33–0.90&times;</strong>), Core CPI (<strong>0.75–0.86&times;</strong>); trails slightly on Policy Rate (1.02–1.03&times;) &amp; 10Y <code>1–2Q</code> (1.07–1.12&times;).</td>
+      </tr>
+      <tr>
+        <td><strong>Yield Curves:</strong> Spot &amp; Forwards</td>
+        <td>Official Svensson / Zero &amp; NSS Fits</td>
+        <td>Direct central-bank zero-coupon curves and variable-projection Nelson–Siegel–Svensson (NSS) fits + PCHIP par-to-zero bootstrap.</td>
+        <td>12 nominal &amp; 2 real curves; daily history (1990–2026).</td>
+        <td>Official Svensson curves use published central-bank parameters; NSS cross-sectional in-sample median RMSE: <strong>0.05–2.15 bp</strong> across full history.</td>
+      </tr>
+      <tr>
+        <td><strong>Yield Curves:</strong> 10Y Term Premium</td>
+        <td><strong>5-Factor ACM</strong><br/><strong>EZ Joint 5F</strong><br/><strong>3-Factor NS</strong></td>
+        <td>5-PC ACM (U.S., U.K.); joint Eurozone &euro;STR + 4 Bund-spread PCs anchored at <code>r* = 2.00%</code>; 3-factor fixed-&tau; NS (JP, CA, CH, AU, NO).</td>
+        <td>All 12 nominal curves; daily in-sample estimation (1,991–9,323 days).</td>
+        <td>In-sample 10Y affine RMSE: <strong>0.72–0.92 bp</strong> (ACM), <strong>5.27 bp</strong> (EZ Bund block), <strong>3.42–8.30 bp</strong> (NS-3F).</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="table-note">Reference snapshot: December 8, 2026. All forecast fit statistics are out-of-sample; all sovereign curve and term premium RMSE diagnostics are in-sample.</p>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 1: MACROECONOMIC FORECASTING & NOWCASTING                     -->
+  <!-- ===================================================================== -->
+  <h2>1. Macroeconomic Forecasting &amp; Nowcasting Suite</h2>
+
+  <h3>1.1 Coverage, Targets, and Data Conventions</h3>
+  <p>Forecasts cover <strong>23 core economies</strong>—13 G10 and Euro Area economies (U.S., Euro Area, Germany, France, Italy, U.K., Japan, Canada, Australia, New Zealand, Switzerland, Norway, Sweden) and 10 Wave-2 economies (Spain, Netherlands, Poland, China, India, South Korea, Taiwan, Indonesia, Brazil, Mexico)—estimated on canonical data from 2000-Q1 onward across horizons <code>h &isin; {0, 1, 2, 3, 4, 6, 8}</code> quarters. Target indicators are Real GDP (YoY % and QoQ SAAR %), Headline CPI (YoY %), Core CPI (YoY %), Unemployment Rate (%), Central Bank Policy Rate (%), sovereign yields (<code>2Y, 5Y, 10Y, 30Y</code>, %), and the <code>2s10s</code> curve slope (bps). Policy rates and sovereign yields begin at <code>h = 1Q</code> because current-quarter market/policy rates are already observed at the forecast origin.</p>
+
+  <p>The WEO-style Regional Real GDP table displays all <strong>49 economies</strong> tracked in EconWatch: non-modeled countries show realized history only, while modeled economies blend realized quarters with <strong>Ensemble</strong> forecasts to compute annual-average YoY growth (summing four quarterly levels over the prior calendar year's sum, or averaging available YoY quarters when level series are unavailable). For the 21 modeled economies with seasonally adjusted real GDP levels, <strong>GLP-BVAR</strong> and <strong>DFM-MQ</strong> model quarterly log-growth <math><mrow><msub><mi>g</mi><mi>t</mi></msub><mo>=</mo><mn>100</mn><mo>&middot;</mo><mi>ln</mi><mo>(</mo><msub><mi>Y</mi><mi>t</mi></msub><mo>/</mo><msub><mi>Y</mi><mrow><mi>t</mi><mo>&minus;</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow></math>, converting projections into exact annualized QoQ SAAR (<math><mrow><mn>100</mn><mo>&middot;</mo><mo>(</mo><msup><mi>e</mi><mrow><mn>4</mn><msub><mi>g</mi><mi>t</mi></msub><mo>/</mo><mn>100</mn></mrow></msup><mo>&minus;</mo><mn>1</mn><mo>)</mo></mrow></math>) and compounding trailing realized quarters with projected <math><msub><mi>g</mi><mi>t</mi></msub></math> to form YoY growth. China and Taiwan publish real GDP natively in YoY % and are modeled on YoY only. <strong>LP-Regime</strong>, <strong>Bottom-Up</strong>, <strong>DRA-DNS</strong>, and <strong>AR(p)</strong> model YoY % or QoQ SAAR % directly. Pandemic quarters (<code>2020-Q1</code>–<code>2021-Q2</code>) are down-weighted via a flat variance scale factor <math><mrow><msub><mi>s</mi><mi>t</mi></msub><mo>&gt;</mo><mn>1</mn></mrow></math> inspired by Lenza &amp; Primiceri (2022)—chosen by grid search in <strong>GLP-BVAR</strong> and fixed at <code>3.0–4.5</code> in other regression models—while <strong>DFM-MQ</strong> relies on MAD winsorization instead of variance scaling.</p>
+
+  <h3>1.2 Component Model Specifications</h3>
+
+  <div class="two-col-cards">
+    <div class="mini-card">
+      <h4>1. Mixed-Frequency Dynamic Factor Model (DFM-MQ)</h4>
+      <p>Estimates a two-factor mixed-frequency state-space model (Bańbura &amp; Modugno, 2014; Bok et al., 2018) with AR(1) factor dynamics, AR(1) idiosyncratic errors, and up to 15 monthly indicators (industrial production, retail sales, construction, housing, trade, CPI, unemployment, OECD CLI, surveys/PMI, 10Y yield, equities; near-duplicate series with <code>|r| &gt; 0.95</code> in differences or <code>&gt; 0.985</code> in levels are dropped). Quarterly GDP log-growth links to monthly latent factors via the Mariano–Murasawa (2003) <code>(1, 2, 3, 2, 1)</code> tent approximation. In-sample outliers are winsorized at <code>&plusmn;5.5 MAD</code> (monthly) and <code>&plusmn;6.0 MAD</code> (quarterly). The <code>30d/45d/60d/90d</code> nowcast driver decompositions shown on the page apply fixed-parameter Kalman news filtering so individual release impacts sum exactly to the total window revision.</p>
+    </div>
+    <div class="mini-card">
+      <h4>2. Bottom-Up GDP Expenditure Bridge (Bottom-Up)</h4>
+      <p>Inspired by the Atlanta Fed GDPNow framework (Higgins, 2014), builds Real GDP growth (both YoY and QoQ SAAR, <code>h = 0..2Q</code>) from the national-accounts expenditure identity—Consumption, Residential and Non-Residential Investment (or total GFCF), Government, Exports, minus Imports, plus Inventories—using static trailing 12-quarter median expenditure shares. Missing ragged-edge monthly feeders are extended through the target quarter via COVID-weighted demeaned AR(2) models. Each expenditure component is projected via COVID-weighted Ridge regression on its mapped monthly feeders plus two own lags, with residual chain-linking discrepancy against headline GDP calibrated on non-COVID history.</p>
+    </div>
+    <div class="mini-card">
+      <h4>3. Empirical-Bayes Global BVAR (GLP-BVAR)</h4>
+      <p>Estimates a conjugate Normal-Inverse-Wishart VAR(2) (Giannone, Lenza &amp; Primiceri, 2015) over domestic GDP, Core/Headline CPI, Unemployment, Policy Rate, and 10Y Yield. Priors combine Minnesota lag decay (own-lag persistence <code>0.35</code> for QoQ GDP, <code>0.78</code> for inflation, <code>0.92</code> for unemployment and rates), Sum-of-Coefficients (Doan, Litterman &amp; Sims, 1984), and Dummy-Initial-Observation (Sims &amp; Zha, 1998) dummies, with Wishart scale <math><mrow><msub><mi>&Psi;</mi><mn>0</mn></msub><mo>=</mo><mi>diag</mi><mo>(</mo><msubsup><mover><mi>&sigma;</mi><mo>^</mo></mover><mi>j</mi><mn>2</mn></msubsup><mo>)</mo></mrow></math>. Four hyperparameters <math><mrow><mo>(</mo><mi>&lambda;</mi><mo>,</mo><msub><mi>&mu;</mi><mi>SOC</mi></msub><mo>,</mo><msub><mi>&delta;</mi><mi>DIO</mi></msub><mo>,</mo><msub><mi>s</mi><mi>COVID</mi></msub><mo>)</mo></mrow></math> are selected over a 72-point grid maximizing the exact NIW log marginal likelihood (including the COVID Jacobian). For ex-U.S. economies, U.S. GDP, policy rate, 10Y yield, and HY OAS enter as a weakly exogenous spillover block conditioned on the U.S. BVAR mean path (with U.S. HY OAS held flat; U.S. parameter/shock uncertainty is not propagated). Live ragged-edge observations condition the forecast via exact Gaussian Schur-complement updates; predictive fans draw <code>400</code> NIW parameter-plus-shock paths (<code>100</code> in backtests) using a <code>65%/35%</code> posterior/EWMA covariance blend and companion root caps of <code>0.965</code> (mean) / <code>0.975</code> (draws).</p>
+    </div>
+    <div class="mini-card">
+      <h4>4. State-Dependent Local Projections (LP-Regime)</h4>
+      <p>Estimates direct horizon-specific Jordà (2005) projections predicting future levels directly for QoQ SAAR GDP and <code>h</code>-step changes <math><mrow><msub><mi>y</mi><mrow><mi>t</mi><mo>+</mo><mi>h</mi></mrow></msub><mo>&minus;</mo><msub><mi>y</mi><mi>t</mi></msub></mrow></math> for persistent series. A smooth logistic macro-financial stress state <math><mrow><msub><mi>S</mi><mi>t</mi></msub><mo>=</mo><msup><mrow><mo>(</mo><mn>1</mn><mo>+</mo><msup><mi>e</mi><mrow><mo>&minus;</mo><msub><mi>z</mi><mi>t</mi></msub></mrow></msup><mo>)</mo></mrow><mrow><mo>&minus;</mo><mn>1</mn></mrow></msup><mo>&isin;</mo><mo>(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo></mrow></math> combines standardized inflation above <code>2.5%</code> (weight <code>0.75</code>), inverted <code>2s10s</code> slope (<code>0.65</code>), and HY spreads (<code>0.60</code>), interacting with rates, slope, core CPI, and spreads alongside the current value and one lag of domestic and U.S. predictors. Estimation applies inverse-variance COVID weights whenever origin <code>t</code> or target <code>t+h</code> falls in <code>2020-Q1..2021-Q2</code> and selects Ridge penalties via <code>h</code>-step embargoed time-series cross-validation, taking predictive quantiles from non-COVID out-of-fold residuals.</p>
+    </div>
+    <div class="mini-card">
+      <h4>5. Joint Macro–Yield DNS (DRA-DNS)</h4>
+      <p>Follows Diebold, Rudebusch &amp; Aruoba (2006) by estimating an Empirical-Bayes NIW VAR (lag 2, or lag 1 if fewer than 28 quarters) over three fixed-&tau; Diebold–Li (2006) yield-curve factors—Level, Slope, and Curvature extracted at constant <math><mrow><mi>&tau;</mi><mo>=</mo><mn>1.65</mn></mrow></math> years over a fixed maturity set per economy—jointly with GDP YoY, Core CPI, and Policy Rate. Near-unit-root priors (<code>0.98</code> Level, <code>0.93</code> Slope and Policy Rate, <code>0.85</code> Curvature; companion caps <code>0.985</code> mean / <code>0.988</code> draws) and Schur-complement ragged-edge updates incorporate live spot curves. Reconstructed <code>2Y, 5Y, 10Y, 30Y</code> yields and <code>2s10s</code> slopes add a geometrically decaying (<code>0.75<sup>h</sup></code>) last-origin cross-sectional residual to anchor spot levels.</p>
+    </div>
+    <div class="mini-card">
+      <h4>6. Univariate Benchmarks (AR(p) &amp; RW-Yield)</h4>
+      <p>All targets except the <code>2s10s</code> slope are benchmarked against a univariate baseline that also enters the stacking simplex. For macro and policy-rate targets, <strong>AR(p)</strong> fits a COVID-weighted, demeaned, AIC-selected <code>AR(p)</code> (<code>p &le; 4</code>, companion root damped at <code>0.985 &rarr; 0.97</code>) with <math><mrow><mi>MA</mi><mo>(</mo><mi>&infin;</mi><mo>)</mo></mrow></math> standard errors. For sovereign yields, <strong>RW-Yield</strong> is a no-change random walk with MAD-scaled quarterly volatility growing as <math><mrow><msub><mover><mi>&sigma;</mi><mo>^</mo></mover><mrow><mn>1</mn><mi>Q</mi></mrow></msub><msqrt><mi>h</mi></msqrt></mrow></math>. The <code>2s10s</code> slope has no benchmark and reports <strong>DRA-DNS</strong> directly with Gaussian bands.</p>
+    </div>
+  </div>
+
+  <h3>1.3 Expanding-Window Backtest, Convex Stacking, and Empirical Fan Bands</h3>
+  <p>Each economy is backtested over up to <strong>16 expanding quarterly origins</strong> (<code>2022-Q3</code>–<code>2026-Q2</code> for economies with <code>2026-Q3</code> GDP; shifted earlier for Norway and New Zealand whose latest GDP is <code>2026-Q2</code>) at <code>h &isin; {0, 1, 2, 4}</code> quarters. Historical origin truncations enforce realistic publication lags: quarterly national accounts and lagged macro variables are masked beyond <code>origin &minus; 1Q</code> and non-market monthly series beyond <code>origin &minus; 28 days</code>, while financial market and policy-rate series remain visible through the origin date. Identical lags apply to U.S. spillover predictors (with U.S. <strong>GLP-BVAR</strong> paths re-estimated at each origin).</p>
+
+  <p>Across healthy candidates (excluding models whose RMSE exceeds <math><mrow><mi>max</mi><mo>(</mo><mn>4</mn><mo>&middot;</mo><msub><mi>RMSE</mi><mi>bench</mi></msub><mo>,</mo><mn>8.0</mn><mo>)</mo></mrow></math>), with historical error matrix <math><mrow><mi>E</mi><mo>&isin;</mo><msup><mi>&Ropf;</mi><mrow><mi>N</mi><mo>&times;</mo><mi>M</mi></mrow></msup></mrow></math> scaled by median model RMSE <math><mover><mi>s</mi><mo>~</mo></mover></math>, the <strong>Ensemble</strong> solves the ridge-regularized convex simplex problem:</p>
+
+  <div class="eq-block">
+    <div class="eq-expr">
+      <math display="block">
+        <mrow>
+          <msup><mi>w</mi><mo>*</mo></msup>
+          <mo>=</mo>
+          <munder><mi>argmin</mi><mrow><mi>w</mi><mo>&ge;</mo><mn>0</mn><mo>,</mo><mspace width="0.3em"/><msup><mn>1</mn><mo>&top;</mo></msup><mi>w</mi><mo>=</mo><mn>1</mn></mrow></munder>
+          <mspace width="0.3em"/>
+          <mfrac><mn>1</mn><mi>N</mi></mfrac>
+          <msubsup><mrow><mo>&Vert;</mo><mo>(</mo><mi>E</mi><mo>/</mo><mover><mi>s</mi><mo>~</mo></mover><mo>)</mo><mi>w</mi><mo>&Vert;</mo></mrow><mn>2</mn><mn>2</mn></msubsup>
+          <mo>+</mo>
+          <mn>0.04</mn>
+          <msubsup><mrow><mo>&Vert;</mo><mi>w</mi><mo>&minus;</mo><mfrac><mn>1</mn><mi>M</mi></mfrac><mn>1</mn><mo>&Vert;</mo></mrow><mn>2</mn><mn>2</mn></msubsup>
+        </mrow>
+      </math>
+    </div>
+    <div class="eq-num">(1)</div>
+  </div>
+
+  <p>Fallback rules assign a combined <code>10%</code> weight share to active candidates lacking backtest history and switch to inverse-MSE weights when fewer than 4 common backtest dates exist. All reported <strong>Ensemble</strong> backtest metrics are nested out-of-sample: at each evaluation date <math><msub><mi>d</mi><mi>k</mi></msub></math>, weights <math><msub><mi>w</mi><mi>k</mi></msub></math> are fitted exclusively on past targets already realized at origin <math><msub><mi>o</mi><mi>k</mi></msub></math> under publication lags (requiring at least 4 past targets). Live <code>q10–q90</code> fan intervals use <strong>conformal-style empirical quantiles</strong> (Lei et al., 2018) of these nested OOS residuals <math><mrow><msub><mi>r</mi><mi>k</mi></msub><mo>=</mo><msub><mi>y</mi><mi>k</mi></msub><mo>&minus;</mo><msub><mover><mi>y</mi><mo>^</mo></mover><mi>k</mi></msub></mrow></math>: asymmetric order-statistic quantiles when <math><mrow><mi>n</mi><mo>&ge;</mo><mn>8</mn></mrow></math> and residuals straddle zero, symmetric quantiles of <math><mrow><mo>|</mo><msub><mi>r</mi><mi>k</mi></msub><mo>|</mo></mrow></math> when <math><mrow><mn>5</mn><mo>&le;</mo><mi>n</mi><mo>&lt;</mo><mn>8</mn></mrow></math> or residuals are one-sided, and variance-blended Gaussian intervals when <math><mrow><mi>n</mi><mo>&lt;</mo><mn>5</mn></mrow></math>. Intermediate and outer horizons borrow the nearest evaluated horizon's residuals and RMSE ratio—<code>h = 3Q</code> scales <code>h = 2Q</code> residuals by <math><msqrt><mrow><mn>3</mn><mo>/</mo><mn>2</mn></mrow></msqrt></math>, and <code>h = 6Q, 8Q</code> scale <code>h = 4Q</code> residuals by <math><msqrt><mrow><mi>h</mi><mo>/</mo><mn>4</mn></mrow></msqrt></math>. In the current live snapshot, <strong>79.7%</strong> (<code>1,080 / 1,355</code>) of live ensemble rows use empirical bands and <strong>20.3%</strong> use Gaussian fallbacks. Because sample sizes are small (<code>n = 5–12</code>), the 80% empirical bands effectively equal the observed <code>[min, max]</code> (for <code>n = 8–12</code>) or <code>&plusmn;max|r|</code> (for <code>n = 5–7</code>) of past errors, and interval coverage is not independently scored.</p>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 1.4: BACKTEST PERFORMANCE                                     -->
+  <!-- ===================================================================== -->
+  <h3 class="page-break">1.4 Out-of-Sample Backtest Performance</h3>
+  <p>The Forecasts page displays two summary KPI tiles across all <strong>617 evaluated Ensemble cells</strong> (pooling every target, horizon, and economy): a mean RMSE ratio of <strong>1.000&times;</strong> (median <strong>0.993&times;</strong>) and a benchmark beat rate of <strong>52.0%</strong> (<code>321 / 617</code> cells). Tables 2A and 2B unpack that pooled result by target, horizon, and individual model. <em>Directional Hit Rate</em> measures the percentage of evaluation origins where the predicted sign of change matches the realized sign of change relative to the last value observed at the origin (excluding zero-change actuals). <em>CRPS</em> is Gaussian Continuous Ranked Probability Score (Gneiting &amp; Raftery, 2007); for the <strong>Ensemble</strong>, CRPS uses <math><mi>&sigma;</mi></math> equal to the sample standard deviation of its own nested OOS residuals rather than the published fan width.</p>
+
+  <div class="table-caption">Table 2A. Nested Out-of-Sample Ensemble Performance vs. Benchmark (by Target and Horizon)</div>
+  <table class="compact">
+    <thead>
+      <tr>
+        <th style="width:18%;">Target Indicator</th>
+        <th class="ctr" style="width:7%;">Hor.</th>
+        <th class="ctr" style="width:7%;">Econ.</th>
+        <th class="ctr" style="width:8%;">Med. <em>n</em></th>
+        <th class="num" style="width:11%;">Med. Ratio<br/>vs Bench</th>
+        <th class="num" style="width:14%;">Beats / Ties<br/>(% Beat)</th>
+        <th class="num" style="width:10%;">Med.<br/>RMSE</th>
+        <th class="num" style="width:10%;">Med.<br/>CRPS</th>
+        <th class="num" style="width:15%;">Med. Dir.<br/>Hit Rate</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="group-row"><td colspan="9">Macroeconomic Series — Benchmark: <span class="notrans">AR(p)</span></td></tr>
+      <tr class="highlight-row"><td>Real GDP (YoY %)</td><td class="ctr"><code>h=0Q</code></td><td class="ctr">23</td><td class="ctr">12</td><td class="num good">0.707&times;</td><td class="num good">19 / 0 (82.6%)</td><td class="num">0.50</td><td class="num">0.28</td><td class="num">75.0%</td></tr>
+      <tr class="highlight-row"><td>Real GDP (YoY %)</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">23</td><td class="ctr">11</td><td class="num good">0.844&times;</td><td class="num good">18 / 0 (78.3%)</td><td class="num">0.63</td><td class="num">0.36</td><td class="num">72.7%</td></tr>
+      <tr><td>Real GDP (YoY %)</td><td class="ctr"><code>h=2Q</code></td><td class="ctr">23</td><td class="ctr">9</td><td class="num good">0.864&times;</td><td class="num">13 / 0 (56.5%)</td><td class="num">0.72</td><td class="num">0.43</td><td class="num">66.7%</td></tr>
+      <tr><td>Real GDP (YoY %)</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">23</td><td class="ctr">5</td><td class="num">1.000&times;</td><td class="num">9 / 5 (39.1%)</td><td class="num">0.67</td><td class="num">0.53</td><td class="num">80.0%</td></tr>
+
+      <tr><td>Real GDP (QoQ SAAR %)</td><td class="ctr"><code>h=0Q</code></td><td class="ctr">21</td><td class="ctr">12</td><td class="num good">0.950&times;</td><td class="num good">15 / 0 (71.4%)</td><td class="num">1.48</td><td class="num">0.86</td><td class="num">75.0%</td></tr>
+      <tr><td>Real GDP (QoQ SAAR %)</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">21</td><td class="ctr">11</td><td class="num">1.006&times;</td><td class="num">9 / 1 (42.9%)</td><td class="num">1.50</td><td class="num">0.87</td><td class="num">72.7%</td></tr>
+      <tr><td>Real GDP (QoQ SAAR %)</td><td class="ctr"><code>h=2Q</code></td><td class="ctr">21</td><td class="ctr">9</td><td class="num">1.010&times;</td><td class="num">7 / 1 (33.3%)</td><td class="num">1.59</td><td class="num">0.92</td><td class="num">66.7%</td></tr>
+      <tr><td>Real GDP (QoQ SAAR %)</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">21</td><td class="ctr">5</td><td class="num good">0.995&times;</td><td class="num">11 / 2 (52.4%)</td><td class="num">1.64</td><td class="num">0.97</td><td class="num">80.0%</td></tr>
+
+      <tr class="highlight-row"><td>Headline CPI (YoY %)</td><td class="ctr"><code>h=0Q</code></td><td class="ctr">23</td><td class="ctr">12</td><td class="num good">0.333&times;</td><td class="num good">19 / 1 (82.6%)</td><td class="num">0.21</td><td class="num">0.12</td><td class="num good">91.7%</td></tr>
+      <tr class="highlight-row"><td>Headline CPI (YoY %)</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">23</td><td class="ctr">11</td><td class="num good">0.802&times;</td><td class="num good">20 / 1 (87.0%)</td><td class="num">0.58</td><td class="num">0.32</td><td class="num">72.7%</td></tr>
+      <tr><td>Headline CPI (YoY %)</td><td class="ctr"><code>h=2Q</code></td><td class="ctr">23</td><td class="ctr">10</td><td class="num good">0.900&times;</td><td class="num">15 / 2 (65.2%)</td><td class="num">0.77</td><td class="num">0.43</td><td class="num">70.0%</td></tr>
+      <tr><td>Headline CPI (YoY %)</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">23</td><td class="ctr">6</td><td class="num">1.000&times;</td><td class="num">10 / 3 (43.5%)</td><td class="num">1.09</td><td class="num">0.64</td><td class="num">80.0%</td></tr>
+
+      <tr class="highlight-row"><td>Core CPI (YoY %)</td><td class="ctr"><code>h=0Q</code></td><td class="ctr">20</td><td class="ctr">11</td><td class="num good">0.769&times;</td><td class="num good">18 / 1 (90.0%)</td><td class="num">0.36</td><td class="num">0.20</td><td class="num">82.5%</td></tr>
+      <tr class="highlight-row"><td>Core CPI (YoY %)</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">20</td><td class="ctr">9</td><td class="num good">0.855&times;</td><td class="num good">15 / 0 (75.0%)</td><td class="num">0.54</td><td class="num">0.29</td><td class="num">73.8%</td></tr>
+      <tr class="highlight-row"><td>Core CPI (YoY %)</td><td class="ctr"><code>h=2Q</code></td><td class="ctr">20</td><td class="ctr">7</td><td class="num good">0.750&times;</td><td class="num good">15 / 0 (75.0%)</td><td class="num">0.65</td><td class="num">0.37</td><td class="num">77.5%</td></tr>
+      <tr class="highlight-row"><td>Core CPI (YoY %)*</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">10</td><td class="ctr">6</td><td class="num good">0.780&times;</td><td class="num good">8 / 1 (80.0%)</td><td class="num">0.93</td><td class="num">0.54</td><td class="num">79.2%</td></tr>
+
+      <tr><td>Unemployment Rate (%)</td><td class="ctr"><code>h=0Q</code></td><td class="ctr">19</td><td class="ctr">12</td><td class="num good">0.982&times;</td><td class="num">10 / 2 (52.6%)</td><td class="num">0.13</td><td class="num">0.08</td><td class="num">66.7%</td></tr>
+      <tr><td>Unemployment Rate (%)</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">19</td><td class="ctr">11</td><td class="num good">0.991&times;</td><td class="num">11 / 1 (57.9%)</td><td class="num">0.22</td><td class="num">0.13</td><td class="num">63.6%</td></tr>
+      <tr><td>Unemployment Rate (%)</td><td class="ctr"><code>h=2Q</code></td><td class="ctr">19</td><td class="ctr">10</td><td class="num good">0.977&times;</td><td class="num">10 / 0 (52.6%)</td><td class="num">0.32</td><td class="num">0.18</td><td class="num">70.0%</td></tr>
+      <tr><td>Unemployment Rate (%)</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">17</td><td class="ctr">6</td><td class="num">1.000&times;</td><td class="num">8 / 1 (47.1%)</td><td class="num">0.32</td><td class="num">0.25</td><td class="num">75.0%</td></tr>
+
+      <tr><td>Policy Rate (%)</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">22</td><td class="ctr">12</td><td class="num warn">1.029&times;</td><td class="num">3 / 2 (13.6%)</td><td class="num">0.22</td><td class="num">0.12</td><td class="num">85.7%</td></tr>
+      <tr><td>Policy Rate (%)</td><td class="ctr"><code>h=2Q</code></td><td class="ctr">22</td><td class="ctr">11</td><td class="num warn">1.034&times;</td><td class="num">5 / 1 (22.7%)</td><td class="num">0.41</td><td class="num">0.23</td><td class="num">81.7%</td></tr>
+      <tr><td>Policy Rate (%)</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">22</td><td class="ctr">7</td><td class="num warn">1.019&times;</td><td class="num">9 / 1 (40.9%)</td><td class="num">0.69</td><td class="num">0.42</td><td class="num">71.4%</td></tr>
+
+      <tr class="group-row"><td colspan="9">Sovereign Yields (%) — Benchmark: No-Change Random Walk (RW-Yield)</td></tr>
+      <tr><td>2Y Sovereign Yield</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">10</td><td class="ctr">12</td><td class="num">1.011&times;</td><td class="num">2 / 2 (20.0%)</td><td class="num">0.28</td><td class="num">0.16</td><td class="num">63.6%</td></tr>
+      <tr><td>2Y Sovereign Yield</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">9</td><td class="ctr">7</td><td class="num good">0.992&times;</td><td class="num good">6 / 1 (66.7%)</td><td class="num">0.62</td><td class="num">0.40</td><td class="num">71.4%</td></tr>
+      <tr><td>5Y Sovereign Yield</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">10</td><td class="ctr">12</td><td class="num">1.007&times;</td><td class="num">1 / 3 (10.0%)</td><td class="num">0.23</td><td class="num">0.13</td><td class="num">54.1%</td></tr>
+      <tr><td>5Y Sovereign Yield</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">8</td><td class="ctr">7</td><td class="num">1.000&times;</td><td class="num">2 / 3 (25.0%)</td><td class="num">0.55</td><td class="num">0.32</td><td class="num">50.0%</td></tr>
+      <tr><td>10Y Sovereign Yield</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">20</td><td class="ctr">11</td><td class="num warn">1.065&times;</td><td class="num">6 / 0 (30.0%)</td><td class="num">0.22</td><td class="num">0.12</td><td class="num">54.5%</td></tr>
+      <tr><td>10Y Sovereign Yield</td><td class="ctr"><code>h=2Q</code></td><td class="ctr">20</td><td class="ctr">9</td><td class="num warn">1.121&times;</td><td class="num">6 / 1 (30.0%)</td><td class="num">0.30</td><td class="num">0.18</td><td class="num">59.6%</td></tr>
+      <tr><td>10Y Sovereign Yield (G10: 0.914&times;<sup>&dagger;</sup>)</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">19</td><td class="ctr">5</td><td class="num">1.000&times;</td><td class="num">9 / 2 (47.4%)</td><td class="num">0.35</td><td class="num">0.20</td><td class="num">80.0%</td></tr>
+      <tr><td>30Y Sovereign Yield</td><td class="ctr"><code>h=1Q</code></td><td class="ctr">8</td><td class="ctr">12</td><td class="num good">0.976&times;</td><td class="num">4 / 3 (50.0%)</td><td class="num">0.17</td><td class="num">0.10</td><td class="num">56.4%</td></tr>
+      <tr><td>30Y Sovereign Yield</td><td class="ctr"><code>h=4Q</code></td><td class="ctr">7</td><td class="ctr">7</td><td class="num">1.010&times;</td><td class="num">0 / 3 (0.0%)</td><td class="num">0.64</td><td class="num">0.55</td><td class="num">57.1%</td></tr>
+    </tbody>
+  </table>
+  <p class="table-note">Notes: Every <strong>Ensemble</strong> ratio compares against the benchmark on the <em>exact same</em> nested OOS target dates (ties = <code>1.000&times;</code> where the stack assigns 100% weight to the benchmark). *Core CPI <code>h=4Q</code> covers only 10 longer-history economies (median <code>n=6</code> origins). <sup>&dagger;</sup>G10 10Y yield <code>h=4Q</code> median is <code>0.914&times;</code> across 12 economies including EA20 (7/12 beat RW, median <code>n=7</code>).</p>
+
+  <div class="table-caption">Table 2B. Individual Component Model Performance (Median RMSE Ratio vs. Benchmark and Economies Beating Benchmark)</div>
+  <table class="compact">
+    <thead>
+      <tr>
+        <th style="width:19%;">Target &amp; Horizon</th>
+        <th class="num" style="width:16%;">DFM-MQ</th>
+        <th class="num" style="width:16%;">Bottom-Up</th>
+        <th class="num" style="width:16%;">GLP-BVAR</th>
+        <th class="num" style="width:16%;">LP-Regime</th>
+        <th class="num" style="width:17%;">DRA-DNS</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>GDP YoY · <code>h=0Q</code></td><td class="num good">0.595&times; (20/21)</td><td class="num">1.560&times; (3/21)</td><td class="num good">0.782&times; (16/23)</td><td class="num">1.109&times; (4/23)</td><td class="num muted">—</td></tr>
+      <tr><td>GDP YoY · <code>h=1Q</code></td><td class="num good">0.704&times; (17/21)</td><td class="num">1.416&times; (3/21)</td><td class="num">1.189&times; (6/23)</td><td class="num">1.369&times; (2/23)</td><td class="num muted">—</td></tr>
+      <tr><td>GDP YoY · <code>h=2Q</code></td><td class="num good">0.841&times; (16/21)</td><td class="num">1.212&times; (6/21)</td><td class="num">1.579&times; (4/23)</td><td class="num">1.629&times; (1/23)</td><td class="num muted">—</td></tr>
+      <tr><td>GDP YoY · <code>h=4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num warn">2.011&times; (2/23)</td><td class="num warn">2.100&times; (1/23)</td><td class="num muted">—</td></tr>
+
+      <tr><td>GDP SAAR · <code>h=0Q</code></td><td class="num good">0.928&times; (14/21)</td><td class="num">1.089&times; (7/21)</td><td class="num">1.171&times; (3/21)</td><td class="num good">0.913&times; (14/21)</td><td class="num muted">—</td></tr>
+      <tr><td>GDP SAAR · <code>h=2Q</code></td><td class="num good">0.992&times; (11/21)</td><td class="num good">0.973&times; (12/21)</td><td class="num">1.342&times; (3/21)</td><td class="num">1.035&times; (10/21)</td><td class="num muted">—</td></tr>
+      <tr><td>GDP SAAR · <code>h=4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num">1.483&times; (2/21)</td><td class="num">1.071&times; (6/21)</td><td class="num muted">—</td></tr>
+
+      <tr><td>Headline CPI · <code>h=0Q</code></td><td class="num good">0.358&times; (15/19)</td><td class="num muted">—</td><td class="num">1.003&times; (8/18)</td><td class="num">1.182&times; (6/23)</td><td class="num muted">—</td></tr>
+      <tr><td>Headline CPI · <code>h=1Q</code></td><td class="num good">0.785&times; (14/19)</td><td class="num muted">—</td><td class="num">1.107&times; (6/18)</td><td class="num">1.159&times; (5/23)</td><td class="num muted">—</td></tr>
+      <tr><td>Headline CPI · <code>h=4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num warn">1.640&times; (3/18)</td><td class="num">1.376&times; (8/23)</td><td class="num muted">—</td></tr>
+
+      <tr><td>Core CPI · <code>h=0Q</code></td><td class="num good">0.586&times; (10/15)</td><td class="num muted">—</td><td class="num good">0.990&times; (11/21)</td><td class="num warn">1.217&times; (5/21)</td><td class="num muted">—</td></tr>
+      <tr><td>Core CPI · <code>h=1Q</code></td><td class="num good">0.896&times; (9/15)</td><td class="num muted">—</td><td class="num good">0.963&times; (12/21)</td><td class="num warn">1.230&times; (3/21)</td><td class="num muted">—</td></tr>
+      <tr><td>Core CPI · <code>h=2Q</code></td><td class="num good">0.793&times; (12/15)</td><td class="num muted">—</td><td class="num good">0.980&times; (12/21)</td><td class="num warn">1.250&times; (5/21)</td><td class="num muted">—</td></tr>
+      <tr><td>Core CPI · <code>h=4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num">1.037&times; (9/21)</td><td class="num good">0.975&times; (11/21)</td><td class="num muted">—</td></tr>
+
+      <tr><td>Unemployment · <code>h=1Q / 4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num">1.22&times; / 1.58&times;</td><td class="num">1.15&times; / 1.82&times;</td><td class="num muted">—</td></tr>
+      <tr><td>Policy Rate · <code>h=1Q / 4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num">1.35&times; / 1.39&times;</td><td class="num warn">3.17&times; / 2.12&times;</td><td class="num muted">—</td></tr>
+      <tr><td>2Y Yield · <code>h=1Q / 4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num">0.994&times; (5/10) / 1.114&times; (4/10)</td></tr>
+      <tr><td>10Y Yield · <code>h=1Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num">1.311&times; (3/22)</td><td class="num">1.567&times; (2/20)</td><td class="num good">0.956&times; (7/10)</td></tr>
+      <tr><td>10Y Yield · <code>h=4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num warn">1.544&times; (1/22)</td><td class="num warn">1.615&times; (0/19)</td><td class="num warn">1.494&times; (1/10)</td></tr>
+      <tr><td>30Y Yield · <code>h=1Q / 4Q</code></td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num">0.964&times; (5/8) / 1.396&times; (0/8)</td></tr>
+    </tbody>
+  </table>
+  <p class="table-note">Notes: Individual models are evaluated on up to 16 origins (per-target median <code>n</code> at <code>h=4Q</code>: <code>11</code> Core CPI, <code>12</code> yields and unemployment AR, <code>13–15</code> GDP/CPI). Unlike Table 2A, individual-model ratios divide each model's RMSE over its available dates by the benchmark's full-sample RMSE; origin counts differ from the benchmark on 24 <strong>DFM-MQ</strong>, 9 <strong>DRA-DNS</strong>, and 2 <strong>LP-Regime</strong> cells.</p>
+
+  <div class="table-caption">Table 3. Major G5 Economy Nested-OOS Ensemble Snapshot (RMSE Ratio vs. Benchmark / Raw Nested RMSE in pp)</div>
+  <table class="compact">
+    <thead>
+      <tr>
+        <th style="width:15%;">Economy</th>
+        <th class="num" style="width:12%;">GDP YoY<br/><code>h=0Q</code></th>
+        <th class="num" style="width:12%;">GDP YoY<br/><code>h=1Q</code></th>
+        <th class="num" style="width:12%;">GDP YoY<br/><code>h=4Q</code></th>
+        <th class="num" style="width:12%;">CPI YoY<br/><code>h=1Q</code></th>
+        <th class="num" style="width:12%;">CPI YoY<br/><code>h=4Q</code></th>
+        <th class="num" style="width:12.5%;">10Y Yield<br/><code>h=1Q</code></th>
+        <th class="num" style="width:12.5%;">10Y Yield<br/><code>h=4Q</code></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>United States</strong></td><td class="num">1.027&times; <span class="muted">(0.37)</span></td><td class="num warn">1.291&times; <span class="muted">(0.36)</span></td><td class="num">1.000&times; <span class="muted">(0.29)</span></td><td class="num good">0.932&times; <span class="muted">(0.46)</span></td><td class="num">1.000&times; <span class="muted">(0.74)</span></td><td class="num">1.103&times; <span class="muted">(0.30)</span></td><td class="num">1.149&times; <span class="muted">(0.48)</span></td></tr>
+      <tr><td><strong>Euro Area</strong></td><td class="num good">0.954&times; <span class="muted">(0.30)</span></td><td class="num warn">1.405&times; <span class="muted">(0.44)</span></td><td class="num good">0.898&times; <span class="muted">(0.46)</span></td><td class="num good">0.576&times; <span class="muted">(0.62)</span></td><td class="num">1.218&times; <span class="muted">(1.09)</span></td><td class="num warn">1.323&times; <span class="muted">(0.21)</span></td><td class="num">1.229&times; <span class="muted">(0.51)</span></td></tr>
+      <tr><td><strong>Germany</strong></td><td class="num good">0.564&times; <span class="muted">(0.26)</span></td><td class="num good">0.710&times; <span class="muted">(0.46)</span></td><td class="num good">0.494&times; <span class="muted">(0.46)</span></td><td class="num good">0.607&times; <span class="muted">(0.60)</span></td><td class="num">1.113&times; <span class="muted">(1.12)</span></td><td class="num">1.033&times; <span class="muted">(0.17)</span></td><td class="num good">0.358&times; <span class="muted">(0.16)</span></td></tr>
+      <tr><td><strong>United Kingdom</strong></td><td class="num good">0.637&times; <span class="muted">(0.38)</span></td><td class="num good">0.740&times; <span class="muted">(0.50)</span></td><td class="num warn">1.407&times; <span class="muted">(1.54)</span></td><td class="num good">0.802&times; <span class="muted">(0.76)</span></td><td class="num good">0.987&times; <span class="muted">(1.39)</span></td><td class="num warn">1.547&times; <span class="muted">(0.32)</span></td><td class="num good">0.736&times; <span class="muted">(0.35)</span></td></tr>
+      <tr><td><strong>Japan</strong></td><td class="num good">0.771&times; <span class="muted">(0.59)</span></td><td class="num good">0.969&times; <span class="muted">(0.75)</span></td><td class="num">1.178&times; <span class="muted">(0.47)</span></td><td class="num good">0.537&times; <span class="muted">(0.58)</span></td><td class="num good">0.612&times; <span class="muted">(0.78)</span></td><td class="num good">0.873&times; <span class="muted">(0.21)</span></td><td class="num good">0.836&times; <span class="muted">(0.78)</span></td></tr>
+    </tbody>
+  </table>
+  <p class="table-note">Nested OOS sample counts per G5 cell: <code>n=12</code> (<code>h=0Q</code>, <code>10Y h=1Q</code>), <code>n=11</code> (<code>h=1Q</code> macro), and <code>n=5–7</code> (<code>h=4Q</code>). Extreme single-country ratios at <code>h=4Q</code> (such as Germany 10Y <code>0.358&times;</code> or U.K. GDP <code>1.407&times;</code>) reflect small 5–7 origin samples.</p>
+
+  <div class="summary-box">
+    <div class="summary-box-title">Balanced Reading of Forecast Accuracy</div>
+    <ul>
+      <li><strong>Where the models add genuine value:</strong> Monthly information inside <strong>DFM-MQ</strong> delivers large near-term gains, cutting median Real GDP YoY <code>h=0Q</code> RMSE to <code>0.595&times;</code> AR (20/21 economies) and Headline CPI <code>h=0Q</code> to <code>0.358&times;</code> (15/19; <strong>Ensemble</strong> achieves <code>0.333&times;</code>, 19/23). <strong>Ensemble</strong> outperforms <strong>AR(p)</strong> across 75–90% of economies at <code>h=0–1Q</code> on GDP YoY and Headline CPI, and at every horizon through <code>h=4Q</code> on Core CPI (<code>0.750–0.855&times;</code>; note <code>h=4Q</code> rests on 10 economies, median <code>n=6</code>). On sovereign curves, <strong>DRA-DNS</strong> beats <strong>RW-Yield</strong> on 7/10 curves at <code>h=1Q</code> 10Y (<code>0.956&times;</code>) and 5/8 at <code>h=1Q</code> 30Y (<code>0.964&times;</code>).</li>
+      <li><strong>Where the models match or trail the benchmark:</strong> Over the post-2022 hiking and disinflation cycle, standalone multi-equation models accumulate large 4-quarter errors (<strong>GLP-BVAR</strong> and <strong>LP-Regime</strong> run <code>1.4–2.1&times;</code> AR on <code>h=4Q</code> GDP/CPI; <strong>DRA-DNS</strong> runs <code>1.494&times;</code> RW on <code>h=4Q</code> 10Y, beating RW on only 1/10 economies; <strong>LP-Regime</strong> trails AR on Core CPI at <code>h=0–2Q</code> at <code>1.22–1.25&times;</code> and on Policy Rates at <code>2.1–3.2&times;</code>). Even after stacking, <strong>Ensemble</strong> slightly trails <strong>AR(p)</strong> on Policy Rates (<code>1.019–1.034&times;</code>, beating AR in 14–41% of economies), trails <strong>RW-Yield</strong> on 10Y yields at <code>h=1–2Q</code> (<code>1.065–1.121&times;</code>, 30% beat), sits near parity on QoQ SAAR GDP at <code>h=1–2Q</code> (<code>1.006–1.010&times;</code>), and underperforms AR at <code>h=1Q</code> GDP in the U.S. (<code>1.291&times;</code>) and Euro Area (<code>1.405&times;</code>).</li>
+      <li><strong>Role of benchmark inclusion and attribution models:</strong> Including <strong>AR(p)</strong> and <strong>RW-Yield</strong> in the stacking simplex allows the <strong>Ensemble</strong> to place <code>59–88%</code> average weight on the benchmark at <code>h=4Q</code> across GDP, CPI, unemployment, policy rates, and yields (<code>43%</code> on Core CPI), holding <code>h=4Q</code> accuracy near <code>1.00&times;</code> (5 of 23 GDP <code>h=4Q</code> cells tie AR exactly). <strong>Bottom-Up</strong> trails AR on YoY GDP (<code>1.21–1.56&times;</code>) but reaches <code>0.973&times;</code> on QoQ SAAR at <code>h=2Q</code> (12/21) and provides expenditure-component attribution.</li>
+    </ul>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 2: SOVEREIGN YIELD CURVES & TERM PREMIUM MODELS               -->
+  <!-- ===================================================================== -->
+  <h2 class="page-break">2. Sovereign Yield Curves &amp; Daily 10-Year Term Premium Models</h2>
+
+  <h3>2.1 Curve Construction, Par-to-Zero Conversion, and Displayed Analytics</h3>
+  <p>The Yield Curves page covers <strong>12 nominal</strong> and <strong>2 real (inflation-indexed)</strong> sovereign curves sourced directly from central banks and finance ministries. Four nominal curves—United States (Federal Reserve GSW), Germany (Bundesbank), Euro Area AAA (ECB), and Euro Area All Governments (ECB)—supply official daily Nelson–Siegel–Svensson (NSS) zero-coupon parameters. Four others—United Kingdom (Bank of England GLC, nominal and real), Australia (RBA F17), Switzerland (SNB), and Canada (Bank of Canada zero curve)—publish official zero-coupon curves on dense tenor grids (note that Canada's recent dates after November 18, 2026 use Bank of Canada benchmark par yields). The remaining four—France (Banque de France), Spain (Banco de España), Japan (Ministry of Finance), and Norway (Norges Bank)—publish daily benchmark par yields.</p>
+
+  <p>Where official Svensson parameters are not published, EconWatch fits Nelson–Siegel–Svensson (1994) curves daily over the trailing 400 calendar days and weekly over prior history via variable projection:</p>
+
+  <div class="eq-block">
+    <div class="eq-expr">
+      <math display="block">
+        <mrow>
+          <mi>y</mi><mo>(</mo><mi>m</mi><mo>)</mo>
+          <mo>=</mo>
+          <msub><mi>&beta;</mi><mn>0</mn></msub>
+          <mo>+</mo>
+          <msub><mi>&beta;</mi><mn>1</mn></msub>
+          <mo>(</mo><mfrac><mrow><mn>1</mn><mo>&minus;</mo><msup><mi>e</mi><mrow><mo>&minus;</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>1</mn></msub></mrow></msup></mrow><mrow><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>1</mn></msub></mrow></mfrac><mo>)</mo>
+          <mo>+</mo>
+          <msub><mi>&beta;</mi><mn>2</mn></msub>
+          <mo>(</mo><mfrac><mrow><mn>1</mn><mo>&minus;</mo><msup><mi>e</mi><mrow><mo>&minus;</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>1</mn></msub></mrow></msup></mrow><mrow><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>1</mn></msub></mrow></mfrac><mo>&minus;</mo><msup><mi>e</mi><mrow><mo>&minus;</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>1</mn></msub></mrow></msup><mo>)</mo>
+          <mo>+</mo>
+          <msub><mi>&beta;</mi><mn>3</mn></msub>
+          <mo>(</mo><mfrac><mrow><mn>1</mn><mo>&minus;</mo><msup><mi>e</mi><mrow><mo>&minus;</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>2</mn></msub></mrow></msup></mrow><mrow><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>2</mn></msub></mrow></mfrac><mo>&minus;</mo><msup><mi>e</mi><mrow><mo>&minus;</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>2</mn></msub></mrow></msup><mo>)</mo>
+        </mrow>
+      </math>
+    </div>
+    <div class="eq-num">(2)</div>
+  </div>
+
+  <p>Linear loadings <math><mrow><mo>(</mo><msub><mi>&beta;</mi><mn>0</mn></msub><mo>,</mo><msub><mi>&beta;</mi><mn>1</mn></msub><mo>,</mo><msub><mi>&beta;</mi><mn>2</mn></msub><mo>,</mo><msub><mi>&beta;</mi><mn>3</mn></msub><mo>)</mo></mrow></math> are solved analytically inside a multi-start Nelder–Mead search over <math><mrow><mo>(</mo><msub><mi>&tau;</mi><mn>1</mn></msub><mo>,</mo><msub><mi>&tau;</mi><mn>2</mn></msub><mo>)</mo></mrow></math> with separation <math><mrow><mo>|</mo><msub><mi>&tau;</mi><mn>2</mn></msub><mo>&minus;</mo><msub><mi>&tau;</mi><mn>1</mn></msub><mo>|</mo><mo>&ge;</mo><mn>0.25</mn></mrow></math> (reducing to 3-factor Nelson–Siegel when fewer than 6 tenors are available). For par-yield markets (France, Spain, Japan, Norway, and recent Canada dates), the chart curve and summary metrics reflect NSS fits to the published par yields, whereas the term premium engine bootstraps pure par-yield histories to annual-effective zero-coupon yields across <code>1Y–10Y</code> via monotone PCHIP coupon interpolation and recursive discount factors <math><mrow><msub><mi>D</mi><mi>k</mi></msub><mo>=</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><msub><mi>c</mi><mi>k</mi></msub><msubsup><mo>&sum;</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mrow><mi>k</mi><mo>&minus;</mo><mn>1</mn></mrow></msubsup><msub><mi>D</mi><mi>j</mi></msub><mo>)</mo><mo>/</mo><mo>(</mo><mn>1</mn><mo>+</mo><msub><mi>c</mi><mi>k</mi></msub><mo>)</mo></mrow></math> (retaining sub-1Y bills as zeros). Consequently, the <code>10Y</code> yield in the curve metrics table (native par or continuously compounded basis) can differ by <code>5–6 bp</code> from the <code>10Y Zero</code> yield in the term premium panel (annual-effective zero basis—for example, Euro Area AAA shows <code>3.26%</code> continuously compounded vs. <code>3.31%</code> annual-effective, and Japan shows <code>2.77%</code> par vs. <code>2.83%</code> bootstrapped zero).</p>
+
+  <p><strong>Displayed Curve Analytics:</strong> The table and Historical Curve Replay view report <code>2Y, 5Y, 10Y, 30Y</code> yields, <code>2s10s</code> and <code>5s30s</code> slopes, the <code>2s5s10s</code> butterfly (<math><mrow><mn>2</mn><msub><mi>y</mi><mn>5</mn></msub><mo>&minus;</mo><msub><mi>y</mi><mn>2</mn></msub><mo>&minus;</mo><msub><mi>y</mi><mn>10</mn></msub></mrow></math>), instantaneous forward curves <math><mrow><mi>f</mi><mo>(</mo><mi>m</mi><mo>)</mo><mo>=</mo><msub><mi>&beta;</mi><mn>0</mn></msub><mo>+</mo><msub><mi>&beta;</mi><mn>1</mn></msub><msup><mi>e</mi><mrow><mo>&minus;</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>1</mn></msub></mrow></msup><mo>+</mo><msub><mi>&beta;</mi><mn>2</mn></msub><mo>(</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>1</mn></msub><mo>)</mo><msup><mi>e</mi><mrow><mo>&minus;</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>1</mn></msub></mrow></msup><mo>+</mo><msub><mi>&beta;</mi><mn>3</mn></msub><mo>(</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>2</mn></msub><mo>)</mo><msup><mi>e</mi><mrow><mo>&minus;</mo><mi>m</mi><mo>/</mo><msub><mi>&tau;</mi><mn>2</mn></msub></mrow></msup></mrow></math>, Svensson long-end level and slope parameters (<math><mrow><msub><mi>&beta;</mi><mn>0</mn></msub><mo>,</mo><msub><mi>&beta;</mi><mn>1</mn></msub></mrow></math>), and 3-month 10Y carry plus roll-down in basis points of 3-month return: <math><mrow><mn>100</mn><mo>&middot;</mo><mo>[</mo><mn>0.25</mn><mo>(</mo><msub><mi>y</mi><mn>10</mn></msub><mo>&minus;</mo><msub><mi>y</mi><mrow><mn>0.25</mn></mrow></msub><mo>)</mo><mo>+</mo><mn>9.75</mn><mo>(</mo><msub><mi>y</mi><mn>10</mn></msub><mo>&minus;</mo><msub><mi>y</mi><mrow><mn>9.75</mn></mrow></msub><mo>)</mo><mo>]</mo></mrow></math> (where <math><msub><mi>y</mi><mrow><mn>0.25</mn></mrow></msub></math> is NSS-extrapolated on curves starting at 1Y). Historical Curve Replay compares the latest curve against snapshots 1M, 3M, 6M, 1Y, 2Y, and 5Y earlier.</p>
+
+  <h3>2.2 Daily 10-Year Term Premium Decomposition</h3>
+  <p>Each nominal curve is decomposed daily into a <strong>10-year expected average short rate</strong> (<math><msubsup><mi>EH</mi><mi>t</mi><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup></math>) and a <strong>10-year term premium</strong> (<math><msubsup><mi>TP</mi><mi>t</mi><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup></math>) across three model tiers, reporting <code>1M</code>/<code>1Y</code> changes (30/365 calendar days) and a 5-year rolling Z-score of the latest level relative to its trailing 5-year daily mean and standard deviation (requiring &ge;120 days).</p>
+
+  <p><strong>Tier 1 — 5-Factor ACM (<span class="badge">ACM-5F</span> · United States, United Kingdom):</strong> Implements the three-step linear-regression Gaussian affine model of Adrian, Crump &amp; Moench (2013) on 5 standardized principal components <math><mrow><msub><mi>X</mi><mi>t</mi></msub><mo>&isin;</mo><msup><mi>&Ropf;</mi><mn>5</mn></msup></mrow></math> extracted from 40 quarterly maturities (<code>3M–10Y</code>) of daily continuously compounded zero yields (capturing <strong>99.9998%</strong> U.S. and <strong>99.9997%</strong> U.K. variance; natural cubic splines interpolate BoE GLC tenors onto the monthly grid):</p>
+  <ol>
+    <li><em>Physical <math><mi>&Popf;</mi></math>-VAR(1):</em> Fit a monthly end-of-month VAR(1), <math><mrow><msub><mi>X</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mi>&mu;</mi><mo>+</mo><mi>&Phi;</mi><msub><mi>X</mi><mi>t</mi></msub><mo>+</mo><msub><mi>v</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow></math>, applying an approximate Pope-type (1990) small-sample bias correction with Kilian (1998) stationarity capping (spectral radius &le;<code>0.993</code>, or <code>0.988</code> when <math><mrow><msub><mi>T</mi><mi>m</mi></msub><mo>&lt;</mo><mn>180</mn></mrow></math> months) and centering <math><mrow><msup><mi>&mu;</mi><mi>&Popf;</mi></msup><mo>=</mo><mn>0</mn></mrow></math> on the standardized factors.</li>
+    <li><em>Excess return regressions:</em> Regress 1-month log excess holding returns across 11 maturities (<code>6M, 12M, 24M, ..., 120M</code>) on a constant, contemporaneous OLS VAR innovations <math><msub><mover><mi>v</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></math>, and lagged factors <math><msub><mi>X</mi><mi>t</mi></msub></math> to recover return exposures <math><mi>&beta;</mi></math>, predictable loadings <math><mi>c</mi></math>, and pooled return-error variance <math><msup><mover><mi>&sigma;</mi><mo>^</mo></mover><mn>2</mn></msup></math>.</li>
+    <li><em>Risk prices &amp; affine pricing:</em> Recover market prices of risk <math><mrow><mo>(</mo><msub><mover><mi>&lambda;</mi><mo>^</mo></mover><mn>0</mn></msub><mo>,</mo><msub><mover><mi>&Lambda;</mi><mo>^</mo></mover><mn>1</mn></msub><mo>)</mo></mrow></math> cross-sectionally against OLS dynamics. Standard affine log-price recursions yield fitted 10Y yields under <math><mrow><mo>(</mo><msup><mi>&mu;</mi><mi>&Qopf;</mi></msup><mo>,</mo><msup><mi>&Phi;</mi><mi>&Qopf;</mi></msup><mo>)</mo></mrow></math> and daily risk-neutral yields <math><msubsup><mi>EH</mi><mi>t</mi><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup></math> (including Jensen's convexity term) under <math><mrow><mo>(</mo><msup><mi>&mu;</mi><mi>&Popf;</mi></msup><mo>,</mo><msup><mi>&Phi;</mi><mi>&Popf;</mi></msup><mo>)</mo></mrow></math>.</li>
+  </ol>
+
+  <p><strong>Tier 2 — Joint Eurozone 5-Factor Model (<span class="badge badge-ez">EZ-5F</span> · Germany, Euro Area AAA, Euro Area All Govts, France, Spain):</strong> Enforces one common ECB policy-rate expectations path across all Eurozone sovereign curves via a five-factor block estimated from January 4, 1999 onward:</p>
+
+  <div class="eq-block">
+    <div class="eq-expr">
+      <math display="block">
+        <mrow>
+          <msub><mi>X</mi><mi>t</mi></msub>
+          <mo>=</mo>
+          <msup>
+            <mrow><mo>[</mo><msubsup><mi>r</mi><mi>t</mi><mrow><mi>&euro;STR</mi><mo>,</mo><mi>cc</mi></mrow></msubsup><mo>,</mo><mspace width="0.25em"/><msub><mi>P</mi><mrow><mn>1</mn><mo>,</mo><mi>t</mi></mrow></msub><mo>,</mo><mspace width="0.25em"/><msub><mi>P</mi><mrow><mn>2</mn><mo>,</mo><mi>t</mi></mrow></msub><mo>,</mo><mspace width="0.25em"/><msub><mi>P</mi><mrow><mn>3</mn><mo>,</mo><mi>t</mi></mrow></msub><mo>,</mo><mspace width="0.25em"/><msub><mi>P</mi><mrow><mn>4</mn><mo>,</mo><mi>t</mi></mrow></msub><mo>]</mo></mrow>
+            <mo>&top;</mo>
+          </msup>
+          <mo>,</mo>
+          <mspace width="1.0em"/>
+          <msubsup><mi>EH</mi><mrow><mi>EZ</mi><mo>,</mo><mi>t</mi></mrow><mrow><mo>(</mo><mn>120</mn><mo>)</mo></mrow></msubsup>
+          <mo>=</mo>
+          <msubsup><mi>e</mi><mn>1</mn><mo>&top;</mo></msubsup>
+          <mo>[</mo><mrow>
+            <msup><mi>&mu;</mi><mi>&Popf;</mi></msup>
+            <mo>+</mo>
+            <mfrac><mn>1</mn><mn>120</mn></mfrac>
+            <mo>(</mo><mi>I</mi><mo>&minus;</mo><msubsup><mi>&Phi;</mi><mi>&Popf;</mi><mn>120</mn></msubsup><mo>)</mo>
+            <msup><mrow><mo>(</mo><mi>I</mi><mo>&minus;</mo><msub><mi>&Phi;</mi><mi>&Popf;</mi></msub><mo>)</mo></mrow><mrow><mo>&minus;</mo><mn>1</mn></mrow></msup>
+            <mo>(</mo><msub><mi>X</mi><mi>t</mi></msub><mo>&minus;</mo><msup><mi>&mu;</mi><mi>&Popf;</mi></msup><mo>)</mo>
+          </mrow><mo>]</mo>
+        </mrow>
+      </math>
+    </div>
+    <div class="eq-num">(3)</div>
+  </div>
+
+  <p>Here <math><msubsup><mi>r</mi><mi>t</mi><mrow><mi>&euro;STR</mi><mo>,</mo><mi>cc</mi></mrow></msubsup></math> is the continuously compounded euro overnight rate constructed by splicing <code>EONIA &minus; 8.5 bp</code> (1999-01-04 to 2019-09-30) into <code>&euro;STR</code> (2019-10-01 to present; <code>1,841</code> &euro;STR days within <code>7,152</code> total spliced daily observations), and <math><msub><mi>P</mi><mrow><mn>1..4</mn><mo>,</mo><mi>t</mi></mrow></msub></math> are the top four principal components of <code>1Y–10Y</code> German Bund zero spreads over <math><msub><mi>r</mi><mi>t</mi></msub></math> (37 quarterly maturities, capturing <strong>99.9988%</strong> of spread variance). The bias-corrected monthly <math><mi>&Popf;</mi></math>-VAR(1) anchors long-run nominal &euro;STR at a calibrated <strong><math><mrow><msup><mi>r</mi><mo>*</mo></msup><mo>=</mo><mn>2.00</mn><mo>%</mo></mrow></math></strong> (annual-effective) with centered Bund-spread PCs at zero, evaluating the pure linear 10-year expected short-rate average (without a convexity adjustment). Every Eurozone curve <math><mi>i</mi></math> then obeys an exact daily three-way additive split on annual-effective 10-year zero yields:</p>
+
+  <div class="eq-block">
+    <div class="eq-expr">
+      <math display="block">
+        <mrow>
+          <msubsup><mi>z</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi></mrow><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup>
+          <mo>&equiv;</mo>
+          <msubsup><mi>EH</mi><mrow><mi>EZ</mi><mo>,</mo><mi>t</mi></mrow><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup>
+          <mo>+</mo>
+          <munder><munder><mrow><mo>(</mo><msubsup><mi>z</mi><mrow><mi>DE</mi><mo>,</mo><mi>t</mi></mrow><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup><mo>&minus;</mo><msubsup><mi>EH</mi><mrow><mi>EZ</mi><mo>,</mo><mi>t</mi></mrow><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup><mo>)</mo></mrow><mo>&UnderBrace;</mo></munder><mtext>Core Bund Term Premium</mtext></munder>
+          <mo>+</mo>
+          <munder><munder><mrow><mo>(</mo><msubsup><mi>z</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi></mrow><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup><mo>&minus;</mo><msubsup><mi>z</mi><mrow><mi>DE</mi><mo>,</mo><mi>t</mi></mrow><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup><mo>)</mo></mrow><mo>&UnderBrace;</mo></munder><mtext>Sovereign Spread vs. Bund</mtext></munder>
+        </mrow>
+      </math>
+    </div>
+    <div class="eq-num">(4)</div>
+  </div>
+
+  <p>The headline <code>10Y TP</code> figure shown for Eurozone curves reports <strong>Total 10Y Risk Premium</strong> (Core Bund Term Premium + Sovereign Spread vs. Bund), while the subline, expandable scorecard, and 5-series <code>10Y Yield Decomposition</code> chart break out both components explicitly.</p>
+
+  <p><strong>Tier 3 — 3-Factor Dynamic Nelson–Siegel (<span class="badge badge-ns">NS-3F</span> · Japan, Canada, Switzerland, Australia, Norway):</strong> Daily zero-coupon yields across <code>0–10Y</code> are projected onto three fixed-&tau; (<math><mrow><mi>&tau;</mi><mo>=</mo><mn>1.65</mn></mrow></math> yr) Nelson–Siegel factors (Level, Slope, Curvature), which feed into the same three-step affine regression as Tier 1. Across all three tiers, reported term premia satisfy <math><mrow><msubsup><mi>TP</mi><mi>t</mi><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup><mo>=</mo><msubsup><mi>z</mi><mi>t</mi><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup><mo>&minus;</mo><msubsup><mi>EH</mi><mi>t</mi><mrow><mo>(</mo><mn>10</mn><mo>)</mo></mrow></msubsup></mrow></math> exactly.</p>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 2.3: YIELD CURVE FIT TABLE & CAVEATS                          -->
+  <!-- ===================================================================== -->
+  <h3 class="page-break">2.3 Sovereign Curve &amp; Term Premium In-Sample Fit Diagnostics</h3>
+
+  <div class="table-caption">Table 4. Sovereign Yield Curve Coverage, In-Sample NSS &amp; Affine Fit RMSE, and Daily 10Y Decomposition</div>
+  <table class="compact">
+    <thead>
+      <tr>
+        <th style="width:15%;">Curve / Economy</th>
+        <th style="width:13%;">Source (Basis)</th>
+        <th class="ctr" style="width:9%;">Tenors<br/>(k pts)</th>
+        <th style="width:12%;">TP Model<br/>&amp; Sample</th>
+        <th class="num" style="width:11%;">NSS RMSE<br/>Med / P90<sup>1</sup></th>
+        <th class="num" style="width:9%;">10Y Aff.<br/>RMSE</th>
+        <th class="num" style="width:7%;">10Y<br/>Zero</th>
+        <th class="num" style="width:7%;">10Y<br/>EH</th>
+        <th class="num" style="width:8%;">10Y TP<br/>(Total)</th>
+        <th class="num" style="width:9%;">EZ Split<br/>Core / Sprd</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="group-row"><td colspan="10">Tier 1 — 5-Factor ACM Affine Model (ACM-5F)</td></tr>
+      <tr><td><strong>United States</strong></td><td>Fed GSW (Zero, cc)</td><td class="ctr">1–30Y (9)</td><td>ACM-5F<br/><span class="muted">1990–26 · 9,217d</span></td><td class="num muted">n/a (official)</td><td class="num good">0.72 bp</td><td class="num">5.00%</td><td class="num">4.12%</td><td class="num">+87.8 bp</td><td class="num muted">—</td></tr>
+      <tr><td><strong>United Kingdom</strong></td><td>BoE GLC (Zero)</td><td class="ctr">3M–30Y (19)</td><td>ACM-5F<br/><span class="muted">1990–26 · 9,323d</span></td><td class="num">0.51 / 1.40 bp</td><td class="num good">0.92 bp</td><td class="num">5.13%</td><td class="num">4.32%</td><td class="num">+81.0 bp</td><td class="num muted">—</td></tr>
+
+      <tr class="group-row"><td colspan="10">Tier 2 — Joint Eurozone 5-Factor Model (EZ-5F, &euro;STR + 4 Bund Spread PCs, <span class="notrans">r* = 2.00%</span>)</td></tr>
+      <tr class="highlight-row"><td><strong>Germany</strong></td><td>Bundesbank (Zero)</td><td class="ctr">1–30Y (9)</td><td>EZ-5F<br/><span class="muted">1999–26 · 7,097d</span></td><td class="num muted">n/a (official)</td><td class="num" rowspan="5" style="vertical-align:middle; background:#f8fafc;">5.27 bp<br/><span class="muted">(Bund block)</span></td><td class="num">3.27%</td><td class="num">2.58%</td><td class="num">+69.0 bp</td><td class="num">+69.0 / +0.0</td></tr>
+      <tr><td><strong>Euro Area (AAA)</strong></td><td>ECB (Zero, cc)</td><td class="ctr">3M–30Y (11)</td><td>EZ-5F<br/><span class="muted">2004–26 · 5,690d</span></td><td class="num muted">n/a (official)</td><td class="num">3.31%</td><td class="num">2.58%</td><td class="num">+72.9 bp</td><td class="num">+70.8 / +2.1</td></tr>
+      <tr><td><strong>Euro Area (All)</strong></td><td>ECB (Zero, cc)</td><td class="ctr">3M–30Y (11)</td><td>EZ-5F<br/><span class="muted">2004–26 · 5,690d</span></td><td class="num muted">n/a (official)</td><td class="num">3.90%</td><td class="num">2.58%</td><td class="num">+131.8 bp</td><td class="num">+70.8 / +61.0</td></tr>
+      <tr><td><strong>France</strong></td><td>BdF (Par)<sup>2</sup></td><td class="ctr">1–30Y (10)</td><td>EZ-5F<br/><span class="muted">2004–26 · 5,656d</span></td><td class="num">1.55 / 2.91 bp</td><td class="num">4.59%</td><td class="num">2.58%</td><td class="num">+200.6 bp</td><td class="num">+70.8 / +129.8</td></tr>
+      <tr><td><strong>Spain</strong></td><td>BdE (Par)<sup>2</sup></td><td class="ctr">3M–15Y (8)</td><td>EZ-5F<br/><span class="muted">1999–26 · 7,117d</span></td><td class="num">2.15 / 7.81 bp</td><td class="num">3.93%</td><td class="num">2.65%<sup>3</sup></td><td class="num">+128.0 bp</td><td class="num">+75.7 / +52.3</td></tr>
+
+      <tr class="group-row"><td colspan="10">Tier 3 — 3-Factor Fixed-<span class="notrans">&tau;</span> Nelson–Siegel Affine Model (NS-3F, <span class="notrans">&tau; = 1.65 yr</span>)</td></tr>
+      <tr><td><strong>Switzerland</strong></td><td>SNB (Zero)</td><td class="ctr">1–30Y (13)</td><td>NS-3F<br/><span class="muted">1990–26 · 7,746d</span></td><td class="num good">0.05 / 0.79 bp</td><td class="num">3.42 bp</td><td class="num">0.58%</td><td class="num">0.72%</td><td class="num">&minus;14.0 bp</td><td class="num muted">—</td></tr>
+      <tr><td><strong>Norway</strong></td><td>Norges Bank (Par)<sup>2</sup></td><td class="ctr">3M–10Y (7)</td><td>NS-3F<br/><span class="muted">2019–26 · 1,991d</span></td><td class="num">0.82 / 2.04 bp</td><td class="num">4.69 bp</td><td class="num">4.18%</td><td class="num">3.68%</td><td class="num">+49.9 bp</td><td class="num muted">—</td></tr>
+      <tr><td><strong>Australia</strong></td><td>RBA F17 (Zero)</td><td class="ctr">3M–10Y (8)</td><td>NS-3F<br/><span class="muted">2017–26 · 2,490d</span></td><td class="num good">0.40 / 0.97 bp</td><td class="num">5.52 bp</td><td class="num">4.83%</td><td class="num">3.58%</td><td class="num">+124.9 bp</td><td class="num muted">—</td></tr>
+      <tr><td><strong>Canada</strong><sup>4</sup></td><td>BoC (Zero + Par)</td><td class="ctr">3M–30Y (11)</td><td>NS-3F<br/><span class="muted">1990–26 · 9,167d</span></td><td class="num">1.81 / 6.77 bp</td><td class="num">7.07 bp</td><td class="num">3.75%<sup>4</sup></td><td class="num">3.03%</td><td class="num">+71.9 bp</td><td class="num muted">—</td></tr>
+      <tr><td><strong>Japan</strong></td><td>MoF (Par)<sup>2</sup></td><td class="ctr">1–30Y (9)</td><td>NS-3F<br/><span class="muted">1990–26 · 9,062d</span></td><td class="num">1.99 / 4.12 bp</td><td class="num">8.30 bp</td><td class="num">2.83%</td><td class="num">1.59%</td><td class="num">+124.0 bp</td><td class="num muted">—</td></tr>
+
+      <tr class="group-row"><td colspan="10">Real (Inflation-Indexed) Zero-Coupon Curves — Curve Analytics Only</td></tr>
+      <tr><td><strong>U.S. TIPS</strong></td><td>Fed GSW Real</td><td class="ctr">2–20Y</td><td>Real Zero</td><td class="num muted">n/a (official)</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td></tr>
+      <tr><td><strong>U.K. Linkers</strong></td><td>BoE GLC Real</td><td class="ctr">3–30Y</td><td>Real Zero</td><td class="num">0.06 bp (latest)</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td></tr>
+    </tbody>
+  </table>
+  <p class="table-note">Snapshot dates: DEU Dec 8; EA20, EA20 All, FRA, GBR, JPN, CAN, NOR Dec 7; USA Dec 4; ESP Dec 2; AUS, CHE Nov 30, 2026. <sup>1</sup>NSS RMSE is pooled across full history (weekly historical fits + last 400 days daily); fitting 6 parameters to 7–8 tenors (NOR, AUS, ESP) yields low in-sample RMSE mechanically, and par curves are fit directly to par yields on the chart. Official Svensson rows report <code>n/a</code> (the page displays 0.0 bp as a placeholder). <sup>2</sup>Bootstrapped from par to annual-effective zero for TP estimation. <sup>3</sup>Spain's Dec 2 print aligns with Bunds on Dec 2 (<code>EH = 2.65%</code>, Core TP <code>+75.7 bp</code>). <sup>4</sup>Canada's BoC zero-curve history ends Nov 18, 2026; dates from Nov 19 onward use Bank of Canada benchmark par yields (6 tenors) without par-to-zero bootstrapping in NS-3F.</p>
+
+  <h3>2.4 Key Caveats &amp; Interpretation Limits</h3>
+  <div class="caveat-box">
+    <div class="summary-box-title">Methodological Scope &amp; Limitations</div>
+    <ul>
+      <li><strong>Forecast backtest scope &amp; vintages:</strong> Backtests are pseudo-real-time (realistic publication lags applied to latest-vintage series, not unrevised historical release vintages), treat partially completed current quarters as complete, and span 16 recent origins (<code>2022-Q3</code>–<code>2026-Q2</code>) dominated by the post-pandemic tightening and disinflation cycle.</li>
+      <li><strong>Empirical fan calibration:</strong> Because nested OOS samples contain only <code>n = 5–12</code> origins and time-series forecast errors are not exchangeable, the 80% empirical bands effectively reflect the observed <code>[min, max]</code> (or <code>&plusmn;max|r|</code>) of past errors rather than a verified coverage guarantee. Intermediate/outer horizons (<code>h = 3, 6, 8Q</code>) extrapolate shorter-horizon error distributions by <math><msqrt><mrow><mi>h</mi><mo>/</mo><msub><mi>n</mi><mi>h</mi></msub></mrow></msqrt></math>, and 20.3% of live ensemble rows fall back to Gaussian intervals.</li>
+      <li><strong>In-sample term-premium estimation &amp; revisions:</strong> All yield-curve and term-premium diagnostics are in-sample. Because <strong>ACM-5F</strong>, <strong>EZ-5F</strong>, and <strong>NS-3F</strong> re-estimate parameters on the full history whenever curves update, historical term-premium levels revise modestly over time.</li>
+      <li><strong>Endpoint, convexity, and risk-premium comparability:</strong> <strong>ACM-5F</strong> and <strong>NS-3F</strong> anchor long-run short rates at each country's historical sample mean (shorter for Australia since 2017 and Norway since 2019) and include Jensen's convexity in <code>EH</code>, whereas <strong>EZ-5F</strong> anchors nominal &euro;STR at <code>r* = 2.00%</code> and computes pure linear short-rate expectations without convexity. On the Yield Curves summary tiles, <em>Highest 10Y TP</em> compares Eurozone total risk premia (which embed sovereign credit, fiscal, and liquidity spreads vs. Bunds) alongside pure duration term premia.</li>
+    </ul>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 3: REFERENCES                                                 -->
+  <!-- ===================================================================== -->
+  <h2>3. References</h2>
+  <ul class="ref-list">
+    <li>Adrian, T., Crump, R. K., &amp; Moench, E. (2013). Pricing the term structure with linear regressions. <em>Journal of Financial Economics</em>, 110(1), 110–138.</li>
+    <li>Bańbura, M., &amp; Modugno, M. (2014). Maximum likelihood estimation of factor models on datasets with arbitrary pattern of missing data. <em>Journal of Applied Econometrics</em>, 29(1), 133–160.</li>
+    <li>Bok, B., Caratelli, D., Giannone, D., Sbordone, A. M., &amp; Tambalotti, A. (2018). Macroeconomic nowcasting and forecasting with big data. <em>Annual Review of Economics</em>, 10, 615–643.</li>
+    <li>Diebold, F. X., &amp; Li, C. (2006). Forecasting the term structure of government bond yields. <em>Journal of Econometrics</em>, 130(2), 337–364.</li>
+    <li>Diebold, F. X., Rudebusch, G. D., &amp; Aruoba, S. B. (2006). The macroeconomy and the yield curve: A dynamic latent factor approach. <em>Journal of Econometrics</em>, 131(1–2), 309–338.</li>
+    <li>Doan, T., Litterman, R., &amp; Sims, C. (1984). Forecasting and conditional projection using realistic prior distributions. <em>Econometric Reviews</em>, 3(1), 1–100.</li>
+    <li>Giannone, D., Lenza, M., &amp; Primiceri, G. E. (2015). Prior selection for vector autoregressions. <em>Review of Economics and Statistics</em>, 97(2), 436–451.</li>
+    <li>Gneiting, T., &amp; Raftery, A. E. (2007). Strictly proper scoring rules, prediction, and estimation. <em>Journal of the American Statistical Association</em>, 102(477), 359–378.</li>
+    <li>Gürkaynak, R. S., Sack, B., &amp; Wright, J. H. (2007). The U.S. Treasury yield curve: 1961 to the present. <em>Journal of Monetary Economics</em>, 54(8), 2291–2304.</li>
+    <li>Higgins, P. (2014). GDPNow: A model for GDP "nowcasting." <em>Federal Reserve Bank of Atlanta Working Paper</em> 2014-7.</li>
+    <li>Jordà, Ò. (2005). Estimation and inference of impulse responses by local projections. <em>American Economic Review</em>, 95(1), 161–182.</li>
+    <li>Kilian, L. (1998). Small-sample confidence intervals for impulse response functions. <em>Review of Economics and Statistics</em>, 80(2), 218–230.</li>
+    <li>Lei, J., G'Sell, M., Rinaldo, A., Tibshirani, R. J., &amp; Wasserman, L. (2018). Distribution-free predictive inference for regression. <em>Journal of the American Statistical Association</em>, 113(523), 1094–1111.</li>
+    <li>Lenza, M., &amp; Primiceri, G. E. (2022). How to estimate a vector autoregression after March 2020. <em>Journal of Applied Econometrics</em>, 37(4), 688–699.</li>
+    <li>Mariano, R. S., &amp; Murasawa, Y. (2003). A new coincident index of business cycles based on monthly and quarterly series. <em>Journal of Applied Econometrics</em>, 18(4), 427–443.</li>
+    <li>Nelson, C. R., &amp; Siegel, A. F. (1987). Parsimonious modeling of yield curves. <em>Journal of Business</em>, 60(4), 473–489.</li>
+    <li>Pope, A. L. (1990). Biases of estimators in multivariate non-Gaussian autoregressions. <em>Journal of Time Series Analysis</em>, 11(3), 249–258.</li>
+    <li>Sims, C. A., &amp; Zha, T. (1998). Bayesian methods for dynamic multivariate models. <em>International Economic Review</em>, 39(4), 949–968.</li>
+    <li>Svensson, L. E. O. (1994). Estimating and interpreting forward interest rates: Sweden 1992–1994. <em>NBER Working Paper</em> No. 4871.</li>
+    <li>Official Curve Data Sources: Federal Reserve Board, European Central Bank, Deutsche Bundesbank, Bank of England, Banque de France, Banco de España, Ministry of Finance Japan, Bank of Canada, Reserve Bank of Australia, Swiss National Bank, and Norges Bank.</li>
+  </ul>
+
+</body>
+</html>

@@ -1615,7 +1615,7 @@ export default function App() {
                           ? "G10 Sovereign Zero-Coupon Yield Curves (0–30Y)"
                           : "Official Real / TIPS Zero-Coupon Yield Curves"
                       }
-                      subtitle="Official Central Bank Zero-Coupon curves (FRB GSW, ECB YC, Bundesbank, BoE GLC, RBA, SNB) + EconWatch NSS fits"
+                      subtitle="Official Central Bank Zero-Coupon curves (FRB GSW, ECB YC, Bundesbank, BoE GLC, BoC, RBA, SNB) + EconWatch NSS fits"
                       lines={ycCrossLines}
                       height={410}
                     />
@@ -1661,7 +1661,7 @@ export default function App() {
                         onClick={() => setYcType("NOMINAL_ZERO")}
                         className="font-semibold text-cyan-300 underline hover:text-cyan-200"
                       >
-                        10 Nominal Zero-Coupon G10 curves
+                        12 Nominal Zero-Coupon &amp; Sovereign curves
                       </button>{" "}
                       (FRB TIPS and BoE Real Gilt curves begin at 2Y–3Y due to indexation-lag
                       seasonality).
@@ -2457,6 +2457,20 @@ export default function App() {
                 </table>
               </CardBleed>
             </Card>
+
+            <footer className="border-t border-slate-800/80 pt-2.5 text-[11px] leading-relaxed text-slate-400">
+              Curve calibration, par-to-zero bootstrapping, 10-year term premium models (ACM-5F,
+              EZ-5F, NS-3F), and in-sample fit diagnostics are documented in the{" "}
+              <a
+                href="/docs/econwatch-methodology.pdf"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-cyan-300 underline decoration-cyan-500/40 underline-offset-2 hover:text-cyan-200"
+              >
+                EconWatch Technical Methodology (PDF)
+              </a>
+              .
+            </footer>
           </section>
         )}
 

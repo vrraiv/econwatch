@@ -734,7 +734,12 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
 
           <FanChart
             title={`${activeIso} (${countryNameMap.get(activeIso) ?? activeIso}) — ${indMeta.label}`}
-            subtitle={`Primary: ${primaryMeta.label} (${indMeta.unit}) · 50% & 80% Conformal Bands`}
+            subtitle={`Primary: ${primaryMeta.label} (${indMeta.unit}) · ${
+              activeFanModel === "ENSEMBLE_STACKED" &&
+              fanPayload.primaryRef?.drivers?.conformalized_bands === true
+                ? "50% & 80% Conformal-Style Bands"
+                : "50% & 80% Uncertainty Bands"
+            }`}
             unitLabel={indMeta.unit}
             historyPeriods={fanPayload.historyPeriods}
             historyValues={fanPayload.historyValues}
@@ -876,7 +881,9 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-semibold text-cyan-200">OOS Convex Stacking Weights</span>
                 <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[11px] text-cyan-200">
-                  Conformal
+                  {fanPayload.primaryRef?.drivers?.conformalized_bands === true
+                    ? "Empirical Bands"
+                    : "Gaussian Fallback"}
                 </span>
               </div>
               {Object.entries(stackingWeights)
@@ -2872,6 +2879,20 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
           </CardBleed>
         </Card>
       )}
+
+      <footer className="border-t border-slate-800/80 pt-2.5 text-[11px] leading-relaxed text-slate-400">
+        Model specifications, citations, and expanding-window out-of-sample backtest diagnostics are
+        documented in the{" "}
+        <a
+          href="/docs/econwatch-methodology.pdf"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-cyan-300 underline decoration-cyan-500/40 underline-offset-2 hover:text-cyan-200"
+        >
+          EconWatch Technical Methodology (PDF)
+        </a>
+        .
+      </footer>
     </section>
   );
 }
