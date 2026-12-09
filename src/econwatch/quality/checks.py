@@ -293,12 +293,22 @@ def run_staleness_audit(
         params,
     ).fetchall()
 
-    # Clear prior open STALENESS flags for audited series before recording fresh state
+    # Clear prior open STALENESS flags for audited series AND any deselected/retired series
     audited_uids = [r[0] for r in rows]
-    for uid in audited_uids:
+    if tier_filter is None:
+        conn.execute("DELETE FROM data_quality_flags WHERE check_type = 'STALENESS'")
+    else:
+        for uid in audited_uids:
+            conn.execute(
+                "DELETE FROM data_quality_flags WHERE series_uid = ? AND check_type = 'STALENESS'",
+                [uid],
+            )
         conn.execute(
-            "DELETE FROM data_quality_flags WHERE series_uid = ? AND check_type = 'STALENESS'",
-            [uid],
+            """
+            DELETE FROM data_quality_flags
+            WHERE check_type = 'STALENESS'
+              AND series_uid NOT IN (SELECT series_uid FROM v_selected_series)
+            """
         )
 
     flags: list[QualityFlagRecord] = []

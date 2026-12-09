@@ -216,6 +216,19 @@ def ingest_raw_observations(
             finally:
                 cur.unregister("_incoming_obs_df")
 
+        # Replace prior open ingestion-time flags for re-ingested series so flags never duplicate
+        # across runs and automatically clear once a series recovers or is rebased cleanly.
+        if by_uid:
+            cur.executemany(
+                """
+                DELETE FROM data_quality_flags
+                WHERE series_uid = ?
+                  AND resolution_status = 'OPEN'
+                  AND check_type IN ('UNIT_OR_BASE_SHIFT', 'MAD_ZSCORE_SPIKE', 'SINGLE_TICK_UNIT_JUMP')
+                """,
+                [[uid] for uid in by_uid.keys()],
+            )
+
         if all_flags:
             cur.executemany(
                 """
@@ -436,7 +449,9 @@ def run_ingestion_pipeline(
                 d_row_map,
                 d_obs,
                 run_id=d_run_id,
-                allow_rebase=allow_rebase,
+                # Derived identities are deterministic arithmetic over already-vetted Rank-1 series;
+                # allow legitimate upstream provider/unit upgrades (e.g. WB annual -> OECD quarterly).
+                allow_rebase=True,
             )
             d_dur_ms = int((time.perf_counter() - d_t0) * 1000)
             d_status = (

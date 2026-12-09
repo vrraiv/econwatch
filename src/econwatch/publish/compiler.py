@@ -405,13 +405,15 @@ def compile_static_shards(
 
         flag_rows = conn.execute(
             """
-            SELECT flag_id, series_uid, canonical_id, obs_date, check_type, severity,
-                   observed_value, reference_value, metric_score, resolution_status, details, created_at
-            FROM data_quality_flags
-            WHERE resolution_status = 'OPEN'
+            SELECT f.flag_id, f.series_uid, f.canonical_id, f.obs_date, f.check_type, f.severity,
+                   f.observed_value, f.reference_value, f.metric_score, f.resolution_status, f.details, f.created_at
+            FROM data_quality_flags f
+            LEFT JOIN v_selected_series s ON f.series_uid = s.series_uid
+            WHERE f.resolution_status = 'OPEN'
+              AND (f.severity = 'CRITICAL_QUARANTINE' OR s.series_uid IS NOT NULL)
             ORDER BY
-                CASE severity WHEN 'CRITICAL_QUARANTINE' THEN 1 WHEN 'WARNING' THEN 2 ELSE 3 END,
-                created_at DESC
+                CASE f.severity WHEN 'CRITICAL_QUARANTINE' THEN 1 WHEN 'WARNING' THEN 2 ELSE 3 END,
+                f.created_at DESC
             LIMIT 500
             """
         ).fetchall()

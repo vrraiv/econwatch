@@ -141,8 +141,6 @@ export function AppHeader({
     NAV_DOMAINS.find((d) => d.id === activeDomainId) ?? NAV_DOMAINS[0];
 
   const criticalCount = manifest?.criticalQuarantinesCount ?? 0;
-  const openFlagsCount = manifest?.openQualityFlagsCount ?? 0;
-  const badgeCount = criticalCount > 0 ? criticalCount : openFlagsCount;
   const healthActive = tab === "health";
 
   return (
@@ -308,15 +306,9 @@ export function AppHeader({
               >
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden lg:inline">Hygiene</span>
-                {badgeCount > 0 && (
-                  <span
-                    className={`rounded px-1 font-mono text-[11px] font-semibold ${
-                      criticalCount > 0
-                        ? "bg-rose-500/25 text-rose-200"
-                        : "bg-amber-500/20 text-amber-200"
-                    }`}
-                  >
-                    {badgeCount}
+                {criticalCount > 0 && (
+                  <span className="rounded bg-rose-500/25 px-1 font-mono text-[11px] font-semibold text-rose-200">
+                    {criticalCount}
                   </span>
                 )}
               </button>
