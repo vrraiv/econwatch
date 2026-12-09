@@ -84,6 +84,27 @@ export interface VintagePoint {
   value: number;
 }
 
+export interface RevisionImpactRow {
+  period: string;
+  kind: "period" | "prior_year";
+  growthUnit: string;
+  priorGrowth: number | null;
+  latestGrowth: number | null;
+  growthDelta: number | null;
+  priorLevel: number | null;
+  latestLevel: number | null;
+  levelDiff: number | null;
+  levelPctDiff: number | null;
+}
+
+export interface RevisionSummary {
+  latestVintageDate: string;
+  priorVintageDate: string | null;
+  historicalPeriodsRevised: number;
+  hasHistoricalRevision: boolean;
+  rows: RevisionImpactRow[];
+}
+
 export interface SeriesDetail extends HeatmapCell {
   dates: string[];
   periods: string[];
@@ -92,6 +113,7 @@ export interface SeriesDetail extends HeatmapCell {
   yoyValues: (number | null)[];
   seqValues?: (number | null)[];
   revisions?: { period: string; vintages: VintagePoint[] }[];
+  revisionSummary?: RevisionSummary;
 }
 
 export interface EconomyShard {

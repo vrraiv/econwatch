@@ -543,3 +543,72 @@ def test_national_accounts_qoq_saar_priority_and_release_surprise_alignment(tmp_
     assert abs(ev[0] - 4.06) < 0.01  # actual in % QoQ SAAR
     assert abs(ev[1] - 3.0604) < 1e-4  # matched QOQ_SAAR forecast (NOT 2.0% YoY!)
     assert abs(ev[2] - 2.0) < 0.02  # (4.0604 - 3.0604) / 0.5 = +2.00σ
+
+
+def test_benchmark_revision_summary_captures_level_vs_growth_divergence() -> None:
+    """Historical benchmark revisions surface both prior/latest growth rates and level % diff across 3Q + prior FY."""
+    from econwatch.publish.compiler import build_series_revision_summary
+
+    base_v = date(1900, 1, 1)
+    v_prev = date(2026, 12, 7)
+    v_new = date(2026, 12, 8)
+
+    # Reproduces Japan Dec 2026 benchmark revision: Q3 level revised UP (+0.82%) while QoQ SAAR revised DOWN (-0.10% -> -0.77%)
+    obs_vintages = [
+        (date(2024, 3, 31), "2024-Q1", base_v, 105.4013),
+        (date(2024, 3, 31), "2024-Q1", v_new, 105.9548),
+        (date(2024, 6, 30), "2024-Q2", base_v, 105.3285),
+        (date(2024, 6, 30), "2024-Q2", v_new, 105.9590),
+        (date(2024, 9, 30), "2024-Q3", base_v, 106.2491),
+        (date(2024, 9, 30), "2024-Q3", v_new, 106.8325),
+        (date(2024, 12, 31), "2024-Q4", base_v, 106.5549),
+        (date(2024, 12, 31), "2024-Q4", v_new, 107.1187),
+        (date(2025, 3, 31), "2025-Q1", base_v, 107.1117),
+        (date(2025, 3, 31), "2025-Q1", v_new, 107.4958),
+        (date(2025, 6, 30), "2025-Q2", base_v, 107.3168),
+        (date(2025, 6, 30), "2025-Q2", v_new, 108.0893),
+        (date(2025, 9, 30), "2025-Q3", base_v, 106.9133),
+        (date(2025, 9, 30), "2025-Q3", v_new, 107.8387),
+        (date(2025, 12, 31), "2025-Q4", base_v, 107.2034),
+        (date(2025, 12, 31), "2025-Q4", v_new, 108.1147),
+        (date(2026, 3, 31), "2026-Q1", base_v, 107.7085),
+        (date(2026, 3, 31), "2026-Q1", v_new, 108.6511),
+        (date(2026, 6, 30), "2026-Q2", base_v, 108.1752),
+        (date(2026, 6, 30), "2026-Q2", v_new, 109.2498),
+        (date(2026, 9, 30), "2026-Q3", v_prev, 108.1494),
+        (date(2026, 9, 30), "2026-Q3", v_new, 109.0383),
+    ]
+
+    summary = build_series_revision_summary(
+        obs_vintages, frequency="Q", transform="QOQ_SAAR", units="INDEX"
+    )
+    assert summary is not None
+    assert summary["latestVintageDate"] == "2026-12-08"
+    assert summary["priorVintageDate"] == "2026-12-07"
+    assert summary["hasHistoricalRevision"] is True
+    assert summary["historicalPeriodsRevised"] == 10
+
+    rows = summary["rows"]
+    assert [r["period"] for r in rows] == ["2026-Q3", "2026-Q2", "2026-Q1", "2025 (FY)"]
+
+    q3, q2, q1, fy25 = rows
+    # Q3 level rose +0.82% while QoQ SAAR revised down from -0.10% to -0.77% (-0.68 pp)
+    assert q3["growthUnit"] == "% QoQ SAAR"
+    assert abs(q3["priorGrowth"] - (-0.10)) <= 0.01
+    assert abs(q3["latestGrowth"] - (-0.77)) <= 0.01
+    assert q3["growthDelta"] < -0.6
+    assert abs(q3["levelPctDiff"] - 0.82) <= 0.02
+
+    # Q2 revised up +0.99% in level and +0.48 pp in QoQ SAAR
+    assert q2["growthDelta"] > 0.4
+    assert abs(q2["levelPctDiff"] - 0.99) <= 0.02
+
+    # Q1 revised up +0.88% in level
+    assert abs(q1["levelPctDiff"] - 0.88) <= 0.02
+
+    # Prior calendar year 2025 (FY) reports YoY annual average growth & level % diff
+    assert fy25["kind"] == "prior_year"
+    assert fy25["growthUnit"] == "% YoY"
+    assert abs(fy25["priorGrowth"] - 1.18) <= 0.02
+    assert abs(fy25["latestGrowth"] - 1.33) <= 0.02
+    assert abs(fy25["levelPctDiff"] - 0.70) <= 0.02

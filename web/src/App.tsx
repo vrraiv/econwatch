@@ -262,6 +262,7 @@ export default function App() {
   const [selectedIndicatorCode, setSelectedIndicatorCode] = useState<string>("GDP_REAL");
   const [transformMode, setTransformMode] = useState<ChartTransformMode>("default");
   const [rangeWindow, setRangeWindow] = useState<RangeWindow>("10Y");
+  const [vintageView, setVintageView] = useState<"impact" | "history">("impact");
 
   // Theme workspace state
   const [activeThemeCat, setActiveThemeCat] = useState<string>("INFLATION_LABOR");
@@ -1309,71 +1310,278 @@ export default function App() {
                   </Card>
                 )}
 
-                {/* Table #2: Zero-Scroll 3-Column Composite ALFRED Vintage Revisions */}
-                {focusedSeries?.revisions && focusedSeries.revisions.length > 0 && (
-                  <Card className="space-y-2.5">
-                    <h3 className="break-words text-xs font-semibold tracking-wider text-cyan-300 uppercase">
-                      ALFRED Point-in-Time Vintage Revisions ({focusedSeries.canonicalId})
-                    </h3>
-                    <CardBleed className="border-t border-slate-800">
-                      <div className="max-h-56 overflow-x-hidden overflow-y-auto">
-                        <table className="w-full table-fixed text-left text-xs">
-                          <thead className="sticky top-0 z-10 border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
-                            <tr>
-                              <th className="w-[22%] px-2.5 py-2 md:px-4">Period</th>
-                              <th className="w-[54%] px-1.5 py-2">Initial → Latest</th>
-                              <th className="w-[24%] px-2.5 py-2 text-right md:px-4">Net Δ</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-800/70 font-mono">
-                            {focusedSeries.revisions
-                              .slice(-8)
-                              .reverse()
-                              .map((rev) => {
-                                const first = rev.vintages[0];
-                                const last = rev.vintages[rev.vintages.length - 1];
-                                const diff = last.value - first.value;
-                                return (
-                                  <tr key={rev.period}>
-                                    <td
-                                      title={rev.period}
-                                      className="px-2.5 py-1.5 text-slate-200 md:px-4"
-                                    >
-                                      <span className="sm:hidden">{compactPeriod(rev.period)}</span>
-                                      <span className="hidden sm:inline">{rev.period}</span>
-                                    </td>
-                                    <td
-                                      title={`Init ${first.value.toFixed(2)} (${first.vintageDate}) -> Curr ${last.value.toFixed(2)} (${last.vintageDate})`}
-                                      className="px-1.5 py-1.5 text-[11px]"
-                                    >
-                                      <div className="truncate text-slate-400">
-                                        {compactNumber(first.value)} · {compactPeriod(first.vintageDate)}
-                                      </div>
-                                      <div className="truncate text-slate-100">
-                                        {compactNumber(last.value)} · {compactPeriod(last.vintageDate)}
-                                      </div>
-                                    </td>
-                                    <td
-                                      className={`px-2.5 py-1.5 text-right font-semibold md:px-4 ${
-                                        diff >= 0 ? "text-emerald-400" : "text-rose-400"
-                                      }`}
-                                    >
-                                      <span className="sm:hidden">
-                                        {diff >= 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)}
-                                      </span>
-                                      <span className="hidden sm:inline">
-                                        {diff >= 0 ? `+${diff.toFixed(3)}` : diff.toFixed(3)}
-                                      </span>
-                                    </td>
+                {/* Table #2: Zero-Scroll Point-in-Time Vintage & Benchmark Revisions */}
+                {focusedSeries &&
+                  ((focusedSeries.revisionSummary?.rows?.length ?? 0) > 0 ||
+                    (focusedSeries.revisions?.length ?? 0) > 0) && (() => {
+                    const summary = focusedSeries.revisionSummary;
+                    const hasImpact = (summary?.rows?.length ?? 0) > 0;
+                    const activeVintageTab = hasImpact ? vintageView : "history";
+                    const latestRow = summary?.rows.find((r) => r.kind === "period");
+                    const hasDivergence =
+                      Boolean(summary?.hasHistoricalRevision) &&
+                      latestRow != null &&
+                      latestRow.levelPctDiff !== null &&
+                      latestRow.growthDelta !== null &&
+                      Math.abs(latestRow.levelPctDiff) >= 0.05 &&
+                      Math.abs(latestRow.growthDelta) >= 0.05 &&
+                      Math.sign(latestRow.levelPctDiff) !== Math.sign(latestRow.growthDelta);
+                    const isRateSeries =
+                      focusedSeries.units === "PCT" ||
+                      focusedSeries.units === "BPS" ||
+                      focusedSeries.transform === "LEVEL";
+                    const growthDeltaUnit = isRateSeries
+                      ? focusedSeries.units === "BPS"
+                        ? "bps"
+                        : "pp"
+                      : "pp";
+                    const titlePrefix =
+                      focusedSeries.provider === "FRED"
+                        ? "ALFRED Point-in-Time Vintage Revisions"
+                        : "Point-in-Time Vintage & Benchmark Revisions";
+                    const formatVintageTag = (vd: string) =>
+                      vd.startsWith("1900-") ? "Baseline" : compactPeriod(vd);
+
+                    return (
+                      <Card className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <h3 className="break-words text-xs font-semibold tracking-wider text-cyan-300 uppercase">
+                              {titlePrefix} ({focusedSeries.canonicalId})
+                            </h3>
+                            {summary && (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span className="font-mono text-slate-400">
+                                  {summary.priorVintageDate ?? "Prior Baseline"} →{" "}
+                                  <span className="text-slate-200">{summary.latestVintageDate}</span>
+                                </span>
+                                {summary.hasHistoricalRevision ? (
+                                  <span className="inline-flex items-center rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-300 ring-1 ring-amber-500/30">
+                                    Historical revision · {summary.historicalPeriodsRevised} prior{" "}
+                                    {summary.historicalPeriodsRevised === 1 ? "period" : "periods"}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">
+                                    Latest period only
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {hasImpact && (focusedSeries.revisions?.length ?? 0) > 0 && (
+                            <Segmented
+                              options={[
+                                { value: "impact", shortLabel: "Impact", label: "Growth & Level" },
+                                { value: "history", shortLabel: "Trail", label: "Period Trail" },
+                              ]}
+                              value={activeVintageTab}
+                              onChange={setVintageView}
+                              accent="slate"
+                              ariaLabel="Vintage table view"
+                              className="w-full sm:w-56"
+                            />
+                          )}
+                        </div>
+
+                        {hasDivergence && latestRow && (
+                          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                            <span className="font-semibold">{latestRow.period} level moved </span>
+                            <span className="font-mono font-semibold">
+                              {latestRow.levelPctDiff! >= 0 ? "+" : ""}
+                              {latestRow.levelPctDiff!.toFixed(2)}%
+                            </span>
+                            <span> while growth revised </span>
+                            <span className="font-mono font-semibold">
+                              {latestRow.growthDelta! >= 0 ? "+" : ""}
+                              {latestRow.growthDelta!.toFixed(2)} {growthDeltaUnit}
+                            </span>
+                            <span>
+                              {" "}
+                              — driven by larger historical revisions in prior periods.
+                            </span>
+                          </div>
+                        )}
+
+                        <CardBleed className="border-t border-slate-800">
+                          {activeVintageTab === "impact" && summary ? (
+                            <div className="overflow-x-hidden">
+                              <table className="w-full table-fixed text-left text-xs">
+                                <thead className="border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
+                                  <tr>
+                                    <th className="w-[23%] px-2.5 py-2 md:px-4">Period</th>
+                                    <th className="w-[35%] px-1.5 py-2">Prior → Latest</th>
+                                    <th className="w-[21%] px-1.5 py-2 text-right">
+                                      {isRateSeries ? "Net Δ" : "Growth Δ"}
+                                    </th>
+                                    <th className="w-[21%] px-2.5 py-2 text-right md:px-4">
+                                      {isRateSeries ? "Lvl Δ" : "Level % Δ"}
+                                    </th>
                                   </tr>
-                                );
-                              })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </CardBleed>
-                  </Card>
-                )}
+                                </thead>
+                                <tbody className="divide-y divide-slate-800/70 font-mono">
+                                  {summary.rows.map((row) => {
+                                    const gChanged =
+                                      row.growthDelta !== null && Math.abs(row.growthDelta) >= 0.005;
+                                    const gColor = !gChanged
+                                      ? "text-slate-400"
+                                      : row.growthDelta! > 0
+                                        ? "text-emerald-400"
+                                        : "text-rose-400";
+                                    const lvlMetric = isRateSeries
+                                      ? row.levelDiff
+                                      : row.levelPctDiff;
+                                    const lChanged =
+                                      lvlMetric !== null && Math.abs(lvlMetric) >= 0.005;
+                                    const lColor = !lChanged
+                                      ? "text-slate-400"
+                                      : lvlMetric! > 0
+                                        ? "text-emerald-400"
+                                        : "text-rose-400";
+                                    const shortUnit =
+                                      row.growthUnit === "% QoQ SAAR"
+                                        ? "SAAR"
+                                        : row.growthUnit === "% YoY"
+                                          ? "YoY"
+                                          : row.growthUnit;
+                                    const pctSuffix =
+                                      row.growthUnit.startsWith("%") ? "%" : "";
+
+                                    return (
+                                      <tr
+                                        key={row.period}
+                                        className={
+                                          row.kind === "prior_year" ? "bg-slate-900/50" : undefined
+                                        }
+                                      >
+                                        <td
+                                          title={row.period}
+                                          className="px-2.5 py-2 text-slate-200 md:px-4"
+                                        >
+                                          <div className="truncate font-semibold">
+                                            <span className="sm:hidden">
+                                              {row.kind === "prior_year"
+                                                ? row.period
+                                                : compactPeriod(row.period)}
+                                            </span>
+                                            <span className="hidden sm:inline">{row.period}</span>
+                                          </div>
+                                          <div className="truncate font-sans text-[10px] text-slate-400">
+                                            {shortUnit}
+                                          </div>
+                                        </td>
+                                        <td
+                                          title={
+                                            row.priorLevel !== null && row.latestLevel !== null
+                                              ? `Level ${compactNumber(row.priorLevel)} -> ${compactNumber(row.latestLevel)}`
+                                              : undefined
+                                          }
+                                          className="px-1.5 py-2 text-[11px]"
+                                        >
+                                          <div className="truncate text-slate-400">
+                                            {row.priorGrowth !== null
+                                              ? `${row.priorGrowth.toFixed(2)}${pctSuffix}`
+                                              : "New"}
+                                          </div>
+                                          <div className="truncate font-semibold text-slate-100">
+                                            {row.latestGrowth !== null
+                                              ? `${row.latestGrowth.toFixed(2)}${pctSuffix}`
+                                              : "—"}
+                                          </div>
+                                        </td>
+                                        <td className={`px-1.5 py-2 text-right font-semibold ${gColor}`}>
+                                          {row.growthDelta !== null
+                                            ? `${row.growthDelta >= 0 ? "+" : ""}${row.growthDelta.toFixed(2)} ${growthDeltaUnit}`
+                                            : "—"}
+                                        </td>
+                                        <td
+                                          title={
+                                            row.priorLevel !== null && row.latestLevel !== null
+                                              ? `${compactNumber(row.priorLevel)} -> ${compactNumber(row.latestLevel)}`
+                                              : undefined
+                                          }
+                                          className={`px-2.5 py-2 text-right font-semibold md:px-4 ${lColor}`}
+                                        >
+                                          {lvlMetric !== null
+                                            ? isRateSeries
+                                              ? `${lvlMetric >= 0 ? "+" : ""}${lvlMetric.toFixed(2)}`
+                                              : `${lvlMetric >= 0 ? "+" : ""}${lvlMetric.toFixed(2)}%`
+                                            : "—"}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <div className="max-h-56 overflow-x-hidden overflow-y-auto">
+                              <table className="w-full table-fixed text-left text-xs">
+                                <thead className="sticky top-0 z-10 border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
+                                  <tr>
+                                    <th className="w-[22%] px-2.5 py-2 md:px-4">Period</th>
+                                    <th className="w-[54%] px-1.5 py-2">Initial → Latest Level</th>
+                                    <th className="w-[24%] px-2.5 py-2 text-right md:px-4">
+                                      {isRateSeries ? "Net Δ" : "Lvl % Δ"}
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-800/70 font-mono">
+                                  {(focusedSeries.revisions ?? [])
+                                    .slice(-12)
+                                    .reverse()
+                                    .map((rev) => {
+                                      const first = rev.vintages[0];
+                                      const last = rev.vintages[rev.vintages.length - 1];
+                                      const diff = last.value - first.value;
+                                      const pctDiff =
+                                        !isRateSeries && Math.abs(first.value) > 1e-9
+                                          ? ((last.value / first.value) - 1) * 100
+                                          : null;
+                                      return (
+                                        <tr key={rev.period}>
+                                          <td
+                                            title={rev.period}
+                                            className="px-2.5 py-1.5 text-slate-200 md:px-4"
+                                          >
+                                            <span className="sm:hidden">
+                                              {compactPeriod(rev.period)}
+                                            </span>
+                                            <span className="hidden sm:inline">{rev.period}</span>
+                                          </td>
+                                          <td
+                                            title={`Init ${first.value.toFixed(3)} (${first.vintageDate}) -> Curr ${last.value.toFixed(3)} (${last.vintageDate})`}
+                                            className="px-1.5 py-1.5 text-[11px]"
+                                          >
+                                            <div className="truncate text-slate-400">
+                                              {compactNumber(first.value)} ·{" "}
+                                              {formatVintageTag(first.vintageDate)}
+                                            </div>
+                                            <div className="truncate text-slate-100">
+                                              {compactNumber(last.value)} ·{" "}
+                                              {formatVintageTag(last.vintageDate)}
+                                            </div>
+                                          </td>
+                                          <td
+                                            className={`px-2.5 py-1.5 text-right font-semibold md:px-4 ${
+                                              diff >= 0 ? "text-emerald-400" : "text-rose-400"
+                                            }`}
+                                          >
+                                            {pctDiff !== null
+                                              ? `${pctDiff >= 0 ? "+" : ""}${pctDiff.toFixed(2)}%`
+                                              : `${diff >= 0 ? "+" : ""}${diff.toFixed(2)}`}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </CardBleed>
+                      </Card>
+                    );
+                  })()}
               </div>
             </div>
           </section>

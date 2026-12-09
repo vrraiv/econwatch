@@ -60,6 +60,200 @@ def _clean_num(val: float, decimals: int = 4) -> float | None:
     return round(float(val), decimals)
 
 
+def build_series_revision_summary(
+    obs_vintages: list[tuple[date, str, date, float]],
+    *,
+    frequency: str,
+    transform: str,
+    units: str,
+) -> dict[str, Any] | None:
+    """Compare the latest revision vintage against the immediately prior vintage snapshot.
+
+    Reconstructs consistent point-in-time series (`vintage_date < latest_vdt` vs `<= latest_vdt`)
+    so historical/benchmark revisions are captured cleanly in both growth rates (e.g. QoQ SAAR / YoY)
+    and level % differences across the last 3 periods and the prior calendar year.
+    """
+    if not obs_vintages:
+        return None
+
+    by_odt: dict[date, list[tuple[str, date, float]]] = {}
+    for odt, plbl, vdt, val in obs_vintages:
+        by_odt.setdefault(odt, []).append((plbl, vdt, float(val)))
+
+    baseline_cutoff = date(2000, 1, 1)
+    rev_vdates: set[date] = set()
+    for vlist in by_odt.values():
+        vlist.sort(key=lambda x: x[1])
+        for i in range(1, len(vlist)):
+            if vlist[i][1] >= baseline_cutoff and abs(vlist[i][2] - vlist[i - 1][2]) > 1e-8:
+                rev_vdates.add(vlist[i][1])
+
+    if not rev_vdates:
+        return None
+
+    latest_vdt = max(rev_vdates)
+    all_odts = sorted(by_odt.keys())
+
+    prior_vdt_seen: date | None = None
+    prior_map: dict[date, float] = {}
+    latest_map: dict[date, float] = {}
+    lbl_map: dict[date, str] = {}
+
+    for odt in all_odts:
+        vlist = by_odt[odt]
+        lbl_map[odt] = vlist[-1][0]
+        p_cand = [x for x in vlist if x[1] < latest_vdt]
+        l_cand = [x for x in vlist if x[1] <= latest_vdt]
+        if p_cand:
+            prior_map[odt] = p_cand[-1][2]
+            if p_cand[-1][1] >= baseline_cutoff and (
+                prior_vdt_seen is None or p_cand[-1][1] > prior_vdt_seen
+            ):
+                prior_vdt_seen = p_cand[-1][1]
+        if l_cand:
+            latest_map[odt] = l_cand[-1][2]
+
+    l_dates = sorted(latest_map.keys())
+    p_dates = sorted(prior_map.keys())
+    if not l_dates:
+        return None
+
+    max_odt_at_vdt = l_dates[-1]
+    hist_revised = sum(
+        1
+        for odt in l_dates
+        if odt < max_odt_at_vdt
+        and odt in prior_map
+        and abs(latest_map[odt] - prior_map[odt]) > 1e-8
+    )
+
+    p_disp_map: dict[date, float] = {}
+    if p_dates:
+        p_disp, _, _, _ = compute_transformed_series(
+            np.array([prior_map[d] for d in p_dates], dtype=float),
+            frequency=frequency,
+            transform=transform,
+            units=units,
+        )
+        p_disp_map = dict(zip(p_dates, p_disp))
+
+    l_disp, _, _, unit_label = compute_transformed_series(
+        np.array([latest_map[d] for d in l_dates], dtype=float),
+        frequency=frequency,
+        transform=transform,
+        units=units,
+    )
+    l_disp_map = dict(zip(l_dates, l_disp))
+
+    is_rate_or_level = units in {"PCT", "BPS"} or transform in {
+        "LEVEL",
+        "DIFF_BPS",
+        "YOY_DIFF_PP",
+        "MOM_DIFF",
+    }
+
+    summary_rows: list[dict[str, Any]] = []
+    for odt in l_dates[-3:][::-1]:
+        pg_raw = p_disp_map.get(odt)
+        lg_raw = l_disp_map.get(odt)
+        pg = _clean_num(pg_raw, 2) if pg_raw is not None else None
+        lg = _clean_num(lg_raw, 2) if lg_raw is not None else None
+        g_delta = (
+            round(float(lg_raw) - float(pg_raw), 2)
+            if (pg_raw is not None and lg_raw is not None and np.isfinite(pg_raw) and np.isfinite(lg_raw))
+            else None
+        )
+        pl = prior_map.get(odt)
+        ll = latest_map.get(odt)
+        lvl_diff = round(ll - pl, 4) if (pl is not None and ll is not None) else None
+        lvl_pct = (
+            round(((ll / pl) - 1.0) * 100.0, 2)
+            if (
+                not is_rate_or_level
+                and pl is not None
+                and ll is not None
+                and abs(pl) > 1e-9
+            )
+            else None
+        )
+        summary_rows.append(
+            {
+                "period": lbl_map[odt],
+                "kind": "period",
+                "growthUnit": unit_label,
+                "priorGrowth": pg,
+                "latestGrowth": lg,
+                "growthDelta": g_delta,
+                "priorLevel": round(pl, 4) if pl is not None else None,
+                "latestLevel": round(ll, 4) if ll is not None else None,
+                "levelDiff": lvl_diff,
+                "levelPctDiff": lvl_pct,
+            }
+        )
+
+    # Prior calendar year summary (full-year comparison for Q/M/A series)
+    if frequency in {"Q", "M", "A"}:
+        prior_yr = max_odt_at_vdt.year - 1
+        req_n = 4 if frequency == "Q" else (12 if frequency == "M" else 1)
+        p_py = [prior_map[d] for d in p_dates if d.year == prior_yr]
+        l_py = [latest_map[d] for d in l_dates if d.year == prior_yr]
+        if len(p_py) >= req_n and len(l_py) >= req_n:
+            pl_y = float(np.mean(p_py))
+            ll_y = float(np.mean(l_py))
+            lvl_diff_y = round(ll_y - pl_y, 4)
+            lvl_pct_y = (
+                round(((ll_y / pl_y) - 1.0) * 100.0, 2)
+                if (not is_rate_or_level and abs(pl_y) > 1e-9)
+                else None
+            )
+            if is_rate_or_level:
+                pg_y = round(pl_y, 2)
+                lg_y = round(ll_y, 2)
+                g_delta_y = round(ll_y - pl_y, 2)
+                fy_unit = unit_label
+            else:
+                p_py0 = [prior_map[d] for d in p_dates if d.year == prior_yr - 1]
+                l_py0 = [latest_map[d] for d in l_dates if d.year == prior_yr - 1]
+                if len(p_py0) >= req_n and len(l_py0) >= req_n:
+                    base_p = float(np.mean(p_py0))
+                    base_l = float(np.mean(l_py0))
+                    pg_y_raw = ((pl_y / base_p) - 1.0) * 100.0 if abs(base_p) > 1e-9 else float("nan")
+                    lg_y_raw = ((ll_y / base_l) - 1.0) * 100.0 if abs(base_l) > 1e-9 else float("nan")
+                    pg_y = _clean_num(pg_y_raw, 2)
+                    lg_y = _clean_num(lg_y_raw, 2)
+                    g_delta_y = (
+                        round(lg_y_raw - pg_y_raw, 2)
+                        if (np.isfinite(pg_y_raw) and np.isfinite(lg_y_raw))
+                        else None
+                    )
+                else:
+                    pg_y, lg_y, g_delta_y = None, None, None
+                fy_unit = "% YoY"
+
+            summary_rows.append(
+                {
+                    "period": f"{prior_yr} (FY)",
+                    "kind": "prior_year",
+                    "growthUnit": fy_unit,
+                    "priorGrowth": pg_y,
+                    "latestGrowth": lg_y,
+                    "growthDelta": g_delta_y,
+                    "priorLevel": round(pl_y, 4),
+                    "latestLevel": round(ll_y, 4),
+                    "levelDiff": lvl_diff_y,
+                    "levelPctDiff": lvl_pct_y,
+                }
+            )
+
+    return {
+        "latestVintageDate": latest_vdt.isoformat(),
+        "priorVintageDate": prior_vdt_seen.isoformat() if prior_vdt_seen else None,
+        "historicalPeriodsRevised": hist_revised,
+        "hasHistoricalRevision": hist_revised > 0,
+        "rows": summary_rows,
+    }
+
+
 def compile_weekly_reports_index_shard(
     settings: Settings | None = None,
     *,
@@ -171,15 +365,24 @@ def compile_static_shards(
             """
         ).fetchall()
 
-        # Fetch US ALFRED vintage snapshots where >1 vintage exists
+        # Fetch full multi-vintage history (including 1900-01-01 baselines) for any series with real revisions
         vintage_rows = conn.execute(
             """
+            WITH revised_uids AS (
+                SELECT DISTINCT o.series_uid
+                FROM observations o
+                JOIN v_selected_series s ON o.series_uid = s.series_uid
+                WHERE o.quality_status != 'QUARANTINED'
+                GROUP BY o.series_uid, o.obs_date
+                HAVING COUNT(DISTINCT o.vintage_date) >= 2
+                   AND MAX(o.vintage_date) >= DATE '2000-01-01'
+                   AND MAX(o.value_canonical) - MIN(o.value_canonical) > 1e-8
+            )
             SELECT o.canonical_id, o.obs_date, o.period_label, o.vintage_date, o.value_canonical
             FROM observations o
-            JOIN v_selected_series s ON o.series_uid = s.series_uid
+            JOIN revised_uids r ON o.series_uid = r.series_uid
             WHERE o.quality_status != 'QUARANTINED'
-              AND o.vintage_date >= DATE '2000-01-01'
-            ORDER BY o.canonical_id, o.obs_date, o.vintage_date
+            ORDER BY o.canonical_id, o.obs_date ASC, o.vintage_date ASC
             """
         ).fetchall()
 
@@ -303,18 +506,27 @@ def compile_static_shards(
         bucket[2].append(float(val))
         bucket[3].append(vdt)
 
-    # Group multi-vintage history by canonical_id (only keep dates that actually revised or have vintages)
+    # Group multi-vintage history by canonical_id for both raw period trails and point-in-time revision summaries
+    raw_vintages_by_cid: dict[str, list[tuple[date, str, date, float]]] = {}
     vintages_by_cid: dict[str, list[dict[str, Any]]] = {}
-    tmp_v: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    tmp_v: dict[tuple[str, date, str], list[dict[str, Any]]] = {}
     for cid, odt, plabel, vdt, val in vintage_rows:
-        tmp_v.setdefault((cid, plabel), []).append(
-            {"vintageDate": vdt.isoformat(), "value": round(float(val), 4)}
+        fval = float(val)
+        raw_vintages_by_cid.setdefault(cid, []).append((odt, plabel, vdt, fval))
+        tmp_v.setdefault((cid, odt, plabel), []).append(
+            {"vintageDate": vdt.isoformat(), "value": round(fval, 4)}
         )
-    for (cid, plabel), entries in tmp_v.items():
+    for (cid, _odt, plabel), entries in tmp_v.items():
         if len(entries) >= 2:
-            vintages_by_cid.setdefault(cid, []).append(
-                {"period": plabel, "vintages": entries}
-            )
+            vals_v = [float(e["value"]) for e in entries]
+            if max(vals_v) - min(vals_v) > 1e-8:
+                vintages_by_cid.setdefault(cid, []).append(
+                    {"period": plabel, "vintages": entries}
+                )
+    for cid in list(vintages_by_cid.keys()):
+        # Keep the most recent 24 revised periods so benchmark revisions stay compact in economy shards
+        if len(vintages_by_cid[cid]) > 24:
+            vintages_by_cid[cid] = vintages_by_cid[cid][-24:]
 
     # Precompute series payloads, economy shards, theme shards, and global heatmap cells
     heatmap_cells: list[dict[str, Any]] = []
@@ -409,6 +621,13 @@ def compile_static_shards(
         }
         heatmap_cells.append(cell_meta)
 
+        rev_summary = build_series_revision_summary(
+            raw_vintages_by_cid.get(cid, []),
+            frequency=freq,
+            transform=transform,
+            units=units,
+        )
+
         full_series_obj = {
             **cell_meta,
             "dates": series_dates,
@@ -418,6 +637,7 @@ def compile_static_shards(
             "yoyValues": series_yoy,
             "seqValues": series_seq,
             "revisions": vintages_by_cid.get(cid, []),
+            **({"revisionSummary": rev_summary} if rev_summary is not None else {}),
         }
         economy_series.setdefault(c_iso, []).append(full_series_obj)
 
