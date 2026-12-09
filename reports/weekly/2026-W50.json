@@ -1175,74 +1175,90 @@
   ],
   "newsScan": [
     {
-      "headline": "US Manufacturing Stays in Expansion (S&P Global 53.8 / ISM 55.4) Ahead of Hawkish December FOMC",
-      "region": "United States",
-      "source": "ISM & S&P Global PMI Commentary",
+      "headline": "Fed & Bank of Canada Set for Dec 9 25bp Hikes Amid Sticky Inflation and Tariff Pressures",
+      "region": "United States & Canada",
+      "source": "RBC Economics",
       "publishedDate": "2026-12-04",
-      "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
-      "takeaway": "November US factory activity cooled modestly from October's 54.9 peak but remained solidly expansionary alongside resilient Q3 GDP growth (~4.3% SAAR) and sticky core PCE (~3.3% YoY). Markets are leaning hawkish into the mid-December FOMC meeting, closely watching the 2027 dot plot as lengthening supplier delivery times keep input cost pressures elevated.",
+      "url": "https://www.rbc.com/en/economics/forward-guidance/inflation-worries-driving-boc-and-fed-interest-rate-hikes/",
+      "takeaway": "RBC expects both the FOMC and Bank of Canada to deliver 25bp rate hikes on December 9, lifting the BoC overnight rate to neutral (2.75%) while moving the Fed further into restrictive territory. Sticky services ex-shelter inflation (~0.3% MoM), building producer price pressures, and a 6.2% MoM October surge in US goods imports (+41.5% YoY in EconWatch, driving +0.51pp on USA Q4 GDP tracking) underpin the hawkish stance.",
       "tags": [
         "USA",
+        "CAN",
         "FOMC",
-        "PMI",
+        "BoC",
         "Inflation"
       ]
     },
     {
-      "headline": "Eurozone Manufacturing PMI Hits 4.5-Year High (53.0) as AI & Defense Capex Offset French Drag",
-      "region": "Euro Area",
-      "source": "S&P Global / ECB Policy Watch",
+      "headline": "RBA Unanimously Holds Cash Rate at 4.85% While Flagging Broadly Based Inflation Risks",
+      "region": "Australia",
+      "source": "Reserve Bank of Australia",
+      "publishedDate": "2026-12-08",
+      "url": "https://www.rba.gov.au/media-releases/2026/mr-26-33.html",
+      "takeaway": "Following 125bps of cumulative tightening in 2026, the RBA Board held the cash rate steady at 4.85% on December 8 as restrictive financial conditions cool housing and labor demand. Still, the Board warned inflation will remain above 3% through most of 2027 amid Middle East fuel cost pass-through, domestic capacity constraints, and AI-related tech-goods price gains—matching EconWatch's 3.32% +4Q CPI forecast.",
+      "tags": [
+        "AUS",
+        "RBA",
+        "MonetaryPolicy",
+        "Inflation"
+      ]
+    },
+    {
+      "headline": "US ISM Services PMI Jumps to 55.8 on New Orders Surge (61.9) While Employment Dips to 48.9",
+      "region": "United States",
+      "source": "Institute for Supply Management (ISM)",
       "publishedDate": "2026-12-03",
-      "url": "https://www.ecb.europa.eu/press/pr/date/2026/html/index.en.html",
-      "takeaway": "Eurozone factory output climbed to its strongest reading since May 2022, led by the Netherlands, Germany, and Ireland while France lagged in contraction (echoing EconWatch's negative FRA Q3 GDP print). With energy-driven inflation risks persisting across European importers, ECB rhetoric has turned distinctly defensive into mid-December.",
+      "url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
+      "takeaway": "November ISM Services PMI climbed +1.3pt to 55.8—its highest reading since February—driven by Business Activity (59.4) and New Orders (61.9) on data-center and infrastructure demand, even as Employment slipped into contraction (48.9) and memory components remained in short supply for an 11th consecutive month. Paired with ISM Manufacturing at 55.4, US demand resilience continues to support Q4 growth.",
+      "tags": [
+        "USA",
+        "PMI",
+        "ISM",
+        "Services",
+        "AI-Capex"
+      ]
+    },
+    {
+      "headline": "Eurozone Composite PMI Edges Up to 51.9 Even as France Contracts and German Oct Output Plunges 2.8%",
+      "region": "Euro Area",
+      "source": "S&P Global PMI & Destatis",
+      "publishedDate": "2026-12-03",
+      "url": "https://www.pmi.spglobal.com/Public/Home/PressRelease/491cbaa7d0284285b3de98ca289c577a",
+      "takeaway": "November Eurozone Composite PMI ticked up to 51.9 (Services flat at 51.4, Manufacturing at 53.0) with Germany leading survey gains while France and Italy contracted amid strikes and weak demand. Hard data on December 8 underscored industrial fragility, however, as Destatis reported German October industrial output plunged 2.8% MoM (-2.61% YoY in EconWatch) on a 12.3% drop in auto production.",
       "tags": [
         "EA20",
-        "ECB",
+        "DEU",
+        "FRA",
         "PMI",
-        "Germany",
-        "France"
+        "IndustrialProduction"
       ]
     },
     {
-      "headline": "Japan Manufacturing PMI Rises to 53.6 on AI & Semiconductor Exports Ahead of BOJ Policy Decision",
+      "headline": "Japan Q3 GDP Revised Lower to -0.8% Annualized on Export Drag, Yet AI Capex Jumps +1.8% QoQ",
       "region": "Japan",
-      "source": "S&P Global / BOJ Watch",
-      "publishedDate": "2026-12-03",
-      "url": "https://www.boj.or.jp/en/mopo/mpmdeci/index.htm",
-      "takeaway": "Japanese factory output expanded for an 11th straight month on robust North American and Asian orders for semiconductors and data-center hardware, matching the sharp jump in BoJ Tankan business sentiment (+19). Persistent yen weakness near 160-170 and sticky core inflation keep markets priced for further BOJ normalization toward ~1.5%.",
+      "source": "CEO Magazine Poland (ESRI Data)",
+      "publishedDate": "2026-12-08",
+      "url": "https://ceo.com.pl/en/japan-gdp-q3-2026-business-investment-23985/",
+      "takeaway": "Japan's second preliminary Q3 GDP print was revised down to -0.8% annualized (-0.77% QoQ SAAR in EconWatch) from -0.1% as exports fell 0.9% QoQ and net trade subtracted 0.7pp. Corporate capex was revised up to +1.8% QoQ on AI and data-center investment and FY2025 growth was lifted to 1.2%, keeping consensus anchored on a 25bp BOJ hike toward 1.5%.",
       "tags": [
         "JPN",
+        "GDP",
         "BOJ",
-        "PMI",
-        "Semiconductors"
+        "Capex"
       ]
     },
     {
-      "headline": "China PMI Splits: Official NBS Factory Gauge Holds in Contraction (49.4) vs. Private Survey Expansion (51.6)",
-      "region": "China & Emerging Asia",
-      "source": "NBS China / Macro Market Scan",
+      "headline": "Brazil Q3 GDP Contracts 0.4% QoQ for First Decline Since 2021 Under Restrictive 13.75% Selic Rate",
+      "region": "Latin America",
+      "source": "CEO Magazine Poland (IBGE Data)",
       "publishedDate": "2026-12-02",
-      "url": "https://www.stats.gov.cn/english/",
-      "takeaway": "China's official NBS manufacturing PMI ticked up just 0.1pt to 49.4—a second straight month below 50—reflecting soft domestic demand even as the production sub-index returned to 50.5 and high-tech equipment exports drove a surging trade surplus. Private export-oriented gauges remained expansionary at 51.6.",
+      "url": "https://ceo.com.pl/en/brazil-gdp-contraction-third-quarter-2026/",
+      "takeaway": "IBGE reported Brazil Q3 real GDP fell 0.4% QoQ (+1.1% YoY) alongside a downward Q2 revision to +0.3%, as services contracted 0.4% and gross fixed capital formation dropped 0.7% amid high borrowing costs (13.75% Selic) and above-target inflation (4.63% Oct). The surprise drove EconWatch's steepest 45D CORE downgrade (-2.04pp SAAR to 2.23% SAAR, -1.76pp from GDP_QOQ_LOG).",
       "tags": [
-        "CHN",
-        "PMI",
-        "Trade",
-        "EmergingAsia"
-      ]
-    },
-    {
-      "headline": "AI Hardware Capex Supercycle Widens Global Growth Divergence Across APAC Exporters",
-      "region": "Global / Asia-Pacific",
-      "source": "OECD & BIS Macro Synthesis",
-      "publishedDate": "2026-12-05",
-      "url": "https://www.oecd.org/en/topics/sub-issues/economic-outlook.html",
-      "takeaway": "Global GDP growth is tracking near ~3% despite tighter financial conditions and Middle East energy-cost headwinds, propelled by structural AI infrastructure capex. Tech-export hubs—highlighted by Taiwan's double-digit Q3 real GDP surge (+14.4% YoY) and resilient US/Korean industrial demand—continue to decouple from energy-importing laggards.",
-      "tags": [
-        "Global",
-        "AI-Capex",
-        "TWN",
-        "GDP"
+        "BRA",
+        "GDP",
+        "Selic",
+        "EmergingMarkets"
       ]
     }
   ]
