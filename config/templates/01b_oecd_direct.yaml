@@ -13,7 +13,7 @@ templates:
     frequency: Q
     seasonal_adj: SA
     units: INDEX
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_NOMINAL
     provider: OECD_DIRECT
@@ -27,7 +27,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   # --- 2. REAL GDP EXPENDITURE COMPONENTS (Live 2026-Q3 Chained Volumes LCU Mn -> Bn) ---
   - indicator_code: GDP_CONSUMPTION_REAL
@@ -42,7 +42,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_GFCF_REAL
     provider: OECD_DIRECT
@@ -56,7 +56,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_INV_RESIDENTIAL_REAL
     provider: OECD_DIRECT
@@ -70,7 +70,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_GROSS_CAP_FORM_REAL
     provider: OECD_DIRECT
@@ -84,7 +84,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_INVENTORIES_REAL
     provider: OECD_DIRECT
@@ -112,7 +112,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_EXPORTS_REAL
     provider: OECD_DIRECT
@@ -126,7 +126,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_IMPORTS_REAL
     provider: OECD_DIRECT
@@ -140,7 +140,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   # --- 3. LIVE CPI HEADLINE (Monthly & Quarterly Direct OECD Prices) ---
   - indicator_code: CPI_HEADLINE

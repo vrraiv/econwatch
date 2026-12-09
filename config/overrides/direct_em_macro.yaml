@@ -29,7 +29,7 @@ series:
     units: LCU_BN
     currency: CNY
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       note: "OECD Direct QNA: China Quarterly Nominal GDP (CNY Mn -> Bn)"
 
@@ -100,7 +100,7 @@ series:
     units: LCU_BN
     currency: PEN
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       note: "BCRP PN02538AQ: Real Quarterly GDP (constant 2007 PEN Mn -> Bn)"
 
@@ -194,7 +194,7 @@ series:
     units: LCU_BN
     currency: TWD
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       col_idx: 3
       query_params:

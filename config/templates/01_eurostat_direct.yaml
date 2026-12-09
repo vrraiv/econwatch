@@ -13,7 +13,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: B1GQ }
 
@@ -28,7 +28,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CP_MEUR, s_adj: SCA, na_item: B1GQ }
 
@@ -43,7 +43,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P31_S14_S15 }
 
@@ -58,7 +58,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P31_S14_S15 }
 
@@ -73,7 +73,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P51G }
 
@@ -89,7 +89,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, asset10: N111G }
 
@@ -104,7 +104,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P5G }
 
@@ -119,7 +119,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P3_S13 }
 
@@ -134,7 +134,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P6 }
 
@@ -149,7 +149,7 @@ templates:
     units: LCU_BN
     fixed_currency: EUR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       eurostat_filters: { unit: CLV10_MEUR, s_adj: SCA, na_item: P7 }
 

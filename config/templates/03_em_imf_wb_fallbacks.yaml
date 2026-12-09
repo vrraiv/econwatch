@@ -30,7 +30,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_REAL
     provider: DBNOMICS
@@ -45,7 +45,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: IND_PROD
     provider: DBNOMICS

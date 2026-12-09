@@ -77,9 +77,13 @@ def compute_transformed_series(
     if transform == "YOY_PCT":
         display = yoy
         unit_label = "% YoY"
-    elif transform == "QOQ_SAAR" and frequency == "Q":
-        display = seq
-        unit_label = "% QoQ SAAR"
+    elif transform == "QOQ_SAAR":
+        if frequency == "Q":
+            display = seq
+            unit_label = "% QoQ SAAR"
+        else:
+            display = yoy
+            unit_label = "% YoY"
     elif transform in {"MOM_PCT", "QOQ_PCT"}:
         display = seq
         unit_label = "% MoM" if frequency == "M" else "% QoQ"
@@ -240,7 +244,12 @@ def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
         if len(rev_rows) >= 2:
             revision_delta = round(float(rev_rows[-1][0]) - float(rev_rows[0][0]), 4)
 
-        # Join against pre-release EconWatch forecast matching target transform (origin_date < rel_dt)
+        # Join against pre-release EconWatch forecast matching target transform (origin_date < rel_dt).
+        # For quarterly QOQ_SAAR GDP series, match `<ISO>.GDP_REAL_QOQ_SAAR` so actual and expected share exact units.
+        use_saar_fcst = (
+            transform == "QOQ_SAAR" and freq == "Q" and canonical_id.endswith(".GDP_REAL")
+        )
+        fcst_cid = f"{canonical_id}_QOQ_SAAR" if use_saar_fcst else canonical_id
         fcst_rows = conn.execute(
             """
             SELECT point_forecast, std_error, target_transform
@@ -254,7 +263,7 @@ def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
                 origin_date DESC
             LIMIT 1
             """,
-            [canonical_id, latest_obs_dt, rel_dt],
+            [fcst_cid, latest_obs_dt, rel_dt],
         ).fetchall()
         fcst_row = fcst_rows[0] if fcst_rows else None
         model_exp: float | None = None
@@ -264,9 +273,17 @@ def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
             se = float(fcst_row[1]) if fcst_row[1] and fcst_row[1] > 1e-9 else None
             fcst_tfm = str(fcst_row[2] or "")
             comparable_actual = (
-                summary.yoy_value
-                if fcst_tfm == "YOY_PCT"
-                else (summary.latest_level if fcst_tfm == "LEVEL" else summary.latest_display_value)
+                summary.seq_value
+                if fcst_tfm == "QOQ_SAAR"
+                else (
+                    summary.yoy_value
+                    if fcst_tfm == "YOY_PCT"
+                    else (
+                        summary.latest_level
+                        if fcst_tfm == "LEVEL"
+                        else summary.latest_display_value
+                    )
+                )
             )
             if se is not None and comparable_actual is not None:
                 surprise_z = round((comparable_actual - model_exp) / se, 2)

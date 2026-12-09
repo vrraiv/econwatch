@@ -23,7 +23,7 @@ series:
     seasonal_adj: SAAR
     units: USD_BN
     currency: USD
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata: { track_alfred_vintages: true }
 
   - country_iso: USA

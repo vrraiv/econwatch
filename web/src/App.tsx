@@ -226,11 +226,11 @@ function sliceByRange(
 }
 
 function exportSeriesCsv(s: SeriesDetail) {
-  const header = "date,period,level,display_value,yoy_value\n";
+  const header = "date,period,level,display_value,yoy_value,seq_value\n";
   const rows = s.dates
     .map(
       (d, i) =>
-        `${d},${s.periods[i] ?? ""},${s.levels[i] ?? ""},${s.displayValues[i] ?? ""},${s.yoyValues[i] ?? ""}`,
+        `${d},${s.periods[i] ?? ""},${s.levels[i] ?? ""},${s.displayValues[i] ?? ""},${s.yoyValues[i] ?? ""},${s.seqValues?.[i] ?? ""}`,
     )
     .join("\n");
   const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
@@ -563,7 +563,12 @@ export default function App() {
       unit = focusedSeries.units === "PCT" ? "pp YoY" : "% YoY";
     } else if (transformMode === "seq") {
       rawVals = focusedSeries.seqValues ?? focusedSeries.displayValues;
-      unit = focusedSeries.frequency === "Q" ? "QoQ" : "Seq Chg";
+      unit =
+        focusedSeries.transform === "QOQ_SAAR" && focusedSeries.frequency === "Q"
+          ? "% QoQ SAAR"
+          : focusedSeries.frequency === "Q"
+            ? "% QoQ"
+            : "Seq Chg";
     } else if (transformMode === "level") {
       rawVals = focusedSeries.levels;
       unit = focusedSeries.currency
@@ -586,21 +591,43 @@ export default function App() {
     if (!themeShard) return { codes: [], lines: [], unit: "", rows: [] as SeriesDetail[] };
     const codes = Array.from(new Set(themeShard.series.map((s) => s.indicatorCode)));
     const matching = themeShard.series.filter((s) => s.indicatorCode === themeIndicator);
-    const unit =
-      transformMode === "level"
-        ? (matching[0]?.units ?? "")
-        : (matching[0]?.displayUnit ?? "");
-    const lines: PlotLine[] = matching
-      .filter((s) => comparedIsos.includes(s.countryIso))
-      .map((s) => {
-        const vals = transformMode === "level" ? s.levels : s.displayValues;
-        const sliced = sliceByRange(s.dates, vals, rangeWindow);
-        return {
-          name: `${s.countryIso} (${s.countryName})`,
-          dates: sliced.dates,
-          values: sliced.values,
-        };
-      });
+    const selected = matching.filter((s) => comparedIsos.includes(s.countryIso));
+    const unitPool = selected.length > 0 ? selected : matching;
+    let unit = "";
+    if (transformMode === "level") {
+      unit = unitPool[0]?.units ?? "";
+    } else if (transformMode === "yoy") {
+      unit = unitPool[0]?.units === "PCT" ? "pp YoY" : "% YoY";
+    } else {
+      const distinctUnits = Array.from(
+        new Set(unitPool.map((s) => s.displayUnit).filter(Boolean)),
+      );
+      unit = distinctUnits.length <= 1 ? (distinctUnits[0] ?? "") : distinctUnits.join(" / ");
+    }
+    const lines: PlotLine[] = selected.map((s) => {
+      const isNativeYoyPct =
+        s.transform === "LEVEL" &&
+        (s.units === "PCT" || s.units === "PCT_YOY") &&
+        s.indicatorCode === "GDP_REAL";
+      const vals =
+        transformMode === "level"
+          ? s.levels
+          : transformMode === "yoy"
+            ? isNativeYoyPct
+              ? s.displayValues
+              : s.yoyValues
+            : s.displayValues;
+      const sliced = sliceByRange(s.dates, vals, rangeWindow);
+      const unitSuffix =
+        transformMode === "default" && unit.includes("/") && s.displayUnit
+          ? ` [${s.displayUnit}]`
+          : "";
+      return {
+        name: `${s.countryIso} (${s.countryName})${unitSuffix}`,
+        dates: sliced.dates,
+        values: sliced.values,
+      };
+    });
     return { codes, lines, unit, rows: matching };
   }, [themeShard, themeIndicator, comparedIsos, transformMode, rangeWindow]);
 
@@ -1184,17 +1211,31 @@ export default function App() {
                   <Card className="space-y-3">
                     <div className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
                       <Segmented
-                        options={[
-                          {
-                            value: "default",
-                            shortLabel: "Canon.",
-                            label: `Canonical (${focusedSeries.transform})`,
-                          },
-                          { value: "yoy", shortLabel: "YoY", label: "YoY" },
-                          { value: "seq", shortLabel: "Seq", label: "Sequential" },
-                          { value: "level", shortLabel: "Level", label: "Raw Level" },
-                        ]}
-                        value={transformMode}
+                        options={
+                          focusedSeries.transform === "QOQ_SAAR" && focusedSeries.frequency === "Q"
+                            ? [
+                                { value: "default", shortLabel: "SAAR", label: "QoQ SAAR" },
+                                { value: "yoy", shortLabel: "YoY", label: "YoY" },
+                                { value: "level", shortLabel: "Level", label: "Raw Level" },
+                              ]
+                            : [
+                                {
+                                  value: "default",
+                                  shortLabel: "Canon.",
+                                  label: `Canonical (${focusedSeries.displayUnit || focusedSeries.transform})`,
+                                },
+                                { value: "yoy", shortLabel: "YoY", label: "YoY" },
+                                { value: "seq", shortLabel: "Seq", label: "Sequential" },
+                                { value: "level", shortLabel: "Level", label: "Raw Level" },
+                              ]
+                        }
+                        value={
+                          focusedSeries.transform === "QOQ_SAAR" &&
+                          focusedSeries.frequency === "Q" &&
+                          transformMode === "seq"
+                            ? "default"
+                            : transformMode
+                        }
                         onChange={setTransformMode}
                         ariaLabel="Series transform"
                         className="w-full sm:w-auto"
@@ -1364,15 +1405,22 @@ export default function App() {
                   options={[
                     {
                       value: "default",
-                      shortLabel: "Growth / Rate",
-                      label: "Standardized Growth / Rate",
+                      shortLabel: "Default",
+                      label: "Canonical (SAAR / YoY)",
                     },
-                    { value: "level", shortLabel: "Raw Level", label: "Raw Level" },
+                    { value: "yoy", shortLabel: "YoY", label: "YoY" },
+                    { value: "level", shortLabel: "Level", label: "Raw Level" },
                   ]}
-                  value={transformMode === "level" ? "level" : "default"}
+                  value={
+                    transformMode === "level"
+                      ? "level"
+                      : transformMode === "yoy"
+                        ? "yoy"
+                        : "default"
+                  }
                   onChange={(v) => setTransformMode(v)}
                   ariaLabel="Theme display mode"
-                  className="w-full sm:w-72"
+                  className="w-full sm:w-80"
                 />
 
                 <Segmented

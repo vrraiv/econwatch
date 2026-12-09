@@ -440,3 +440,106 @@ def test_standalone_weekly_index_and_r2_warehouse_roundtrip(
     assert json.loads((repo_b / "data" / ".r2_sync_econwatch-data_v1.json").read_text("utf-8")) == {
         "manifest.json": "abc123"
     }
+
+
+def test_national_accounts_qoq_saar_priority_and_release_surprise_alignment(tmp_path: Path) -> None:
+    """Quarterly National Accounts default to QOQ_SAAR, annual/monthly fall back to YoY, and GDP surprises align on SAAR."""
+    from datetime import timedelta
+
+    import numpy as np
+
+    from econwatch.quality.transforms import compute_transformed_series, refresh_release_events
+
+    # 1. Quarterly QOQ_SAAR computes annualized sequential growth; annual/monthly QOQ_SAAR safely falls back to YoY
+    q_vals = np.array([100.0, 101.0, 102.01, 103.0301, 104.060401], dtype=float)
+    disp_q, yoy_q, seq_q, unit_q = compute_transformed_series(
+        q_vals, frequency="Q", transform="QOQ_SAAR", units="LCU_BN"
+    )
+    assert unit_q == "% QoQ SAAR"
+    assert abs(disp_q[-1] - ((1.01**4 - 1.0) * 100.0)) < 1e-6
+    assert abs(seq_q[-1] - disp_q[-1]) < 1e-6
+    assert abs(yoy_q[-1] - ((1.01**4 - 1.0) * 100.0)) < 1e-6
+
+    a_vals = np.array([100.0, 103.0, 106.09], dtype=float)
+    disp_a, yoy_a, _, unit_a = compute_transformed_series(
+        a_vals, frequency="A", transform="QOQ_SAAR", units="USD_BN"
+    )
+    assert unit_a == "% YoY"
+    assert abs(disp_a[-1] - 3.0) < 1e-6
+    assert abs(yoy_a[-1] - 3.0) < 1e-6
+
+    # 2. Verify compiled registry assigns QOQ_SAAR to quarterly level National Accounts while preserving annual/native-YoY
+    real_repo = Path(__file__).resolve().parents[1]
+    cfg = Settings(
+        repo_root=tmp_path / "repo",
+        config_dir=real_repo / "config",
+        data_dir=tmp_path / "data",
+        web_data_dir=tmp_path / "web_data",
+    )
+    bundle = sync_registry_to_duckdb(cfg)
+    row_by_key = {(r.country_iso, r.indicator_code, r.priority_rank): r for r in bundle.rows}
+
+    for iso in ("USA", "DEU", "JPN", "GBR", "CAN", "AUS", "FRA", "EA20"):
+        r_gdp = row_by_key[(iso, "GDP_REAL", 1)]
+        assert r_gdp.frequency == "Q" and r_gdp.transform == "QOQ_SAAR"
+    assert row_by_key[("DEU", "GDP_CONSUMPTION_REAL", 1)].transform == "QOQ_SAAR"
+    assert row_by_key[("JPN", "GDP_GFCF_REAL", 1)].transform == "QOQ_SAAR"
+    # Native-YoY China & Taiwan Real GDP remain LEVEL/PCT
+    assert row_by_key[("CHN", "GDP_REAL", 1)].transform == "LEVEL"
+    assert row_by_key[("TWN", "GDP_REAL", 1)].transform == "LEVEL"
+    # Signed inventory change remains LEVEL
+    assert row_by_key[("USA", "GDP_INVENTORIES_REAL", 1)].transform == "LEVEL"
+
+    # 3. Verify refresh_release_events joins DEU.GDP_REAL (QOQ_SAAR) against DEU.GDP_REAL_QOQ_SAAR forecast
+    deu_gdp = row_by_key[("DEU", "GDP_REAL", 1)]
+    q_dates = [
+        date(2023, 3, 31),
+        date(2023, 6, 30),
+        date(2023, 9, 30),
+        date(2023, 12, 31),
+        date(2024, 3, 31),
+        date(2024, 6, 30),
+    ]
+    q_levels = [100.0, 100.5, 101.0, 101.5, 102.0, 103.02]  # last quarter = +1.0% q/q => +4.0604% SAAR
+    obs = [
+        RawObservation(
+            series_uid=deu_gdp.series_uid,
+            canonical_id="DEU.GDP_REAL",
+            obs_date=d,
+            period_label=f"{d.year}-Q{(d.month - 1) // 3 + 1}",
+            value_raw=v,
+            vintage_date=d + timedelta(days=45),
+        )
+        for d, v in zip(q_dates, q_levels)
+    ]
+    with connect_warehouse(cfg, read_only=False) as conn:
+        ingest_raw_observations(conn, {deu_gdp.series_uid: deu_gdp}, obs, run_id="run-saar")
+        # Insert both YoY (2.0%) and QoQ SAAR (3.0604%, se=0.5) pre-release forecasts for 2024-06-30
+        conn.execute(
+            """
+            INSERT INTO forecasts (
+                forecast_id, model_run_id, canonical_id, model_family, model_id, model_version,
+                origin_date, target_date, target_period_label,
+                horizon_steps, horizon_unit, horizon_bucket, target_transform, point_forecast, std_error,
+                is_backtest
+            ) VALUES
+            ('f-yoy', 'mr-1', 'DEU.GDP_REAL', 'ENSEMBLE', 'ENSEMBLE_STACKED', '1.0',
+             DATE '2024-07-01', DATE '2024-06-30', '2024-Q2',
+             0, 'Q', 'NOWCAST', 'YOY_PCT', 2.0, 0.5, FALSE),
+            ('f-saar', 'mr-1', 'DEU.GDP_REAL_QOQ_SAAR', 'ENSEMBLE', 'ENSEMBLE_STACKED', '1.0',
+             DATE '2024-07-01', DATE '2024-06-30', '2024-Q2',
+             0, 'Q', 'NOWCAST', 'QOQ_SAAR', 3.0604, 0.5, FALSE)
+            """
+        )
+        refresh_release_events(conn)
+        ev = conn.execute(
+            """
+            SELECT actual_transform_value, model_expected_value, surprise_zscore
+            FROM release_events
+            WHERE canonical_id = 'DEU.GDP_REAL'
+            """
+        ).fetchone()
+    assert ev is not None
+    assert abs(ev[0] - 4.06) < 0.01  # actual in % QoQ SAAR
+    assert abs(ev[1] - 3.0604) < 1e-4  # matched QOQ_SAAR forecast (NOT 2.0% YoY!)
+    assert abs(ev[2] - 2.0) < 0.02  # (4.0604 - 3.0604) / 0.5 = +2.00σ

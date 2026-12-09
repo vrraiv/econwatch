@@ -11,7 +11,7 @@ templates:
     frequency: Q
     seasonal_adj: SA
     units: INDEX
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_NOMINAL
     provider: DBNOMICS
@@ -24,7 +24,7 @@ templates:
     units: LCU_MN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: IND_PROD
     provider: DBNOMICS
@@ -60,7 +60,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_GFCF_REAL
     provider: DBNOMICS
@@ -73,7 +73,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_INV_RESIDENTIAL_REAL
     provider: DBNOMICS
@@ -87,7 +87,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_INV_NONRES_REAL
     provider: DERIVED
@@ -100,7 +100,7 @@ templates:
     seasonal_adj: SA
     units: LCU_BN
     use_local_currency: true
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       formula: subtract
       lhs_indicator: GDP_GFCF_REAL
@@ -118,7 +118,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_INVENTORIES_REAL
     provider: DBNOMICS
@@ -162,7 +162,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_EXPORTS_REAL
     provider: DBNOMICS
@@ -175,7 +175,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: GDP_IMPORTS_REAL
     provider: DBNOMICS
@@ -188,7 +188,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   # --- 2. CONSUMER_DEMAND ---
   - indicator_code: HH_CONSUMPTION
@@ -202,7 +202,7 @@ templates:
     units: LCU_BN
     use_local_currency: true
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
 
   - indicator_code: RETAIL_SALES
     provider: DBNOMICS

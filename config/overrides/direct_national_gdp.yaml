@@ -13,7 +13,7 @@ series:
     units: LCU_BN
     currency: AUD
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       note: "ABS Australian National Accounts: GDP Chain Volume Measures, Seasonally Adjusted"
 
@@ -29,7 +29,7 @@ series:
     units: LCU_BN
     currency: CAD
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       note: "StatCan Table 36-10-0104-01: Gross domestic product at market prices, chained (2017) dollars SAAR"
 
@@ -46,7 +46,7 @@ series:
     units: LCU_BN
     currency: HKD
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       sv: CON
       sv_desc_contains: million
@@ -66,7 +66,7 @@ series:
     units: LCU_BN
     currency: MYR
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       series_filter: abs
       note: "OpenDOSM Official Quarterly Real GDP (constant 2015 prices, MYR Mn)"
@@ -83,7 +83,7 @@ series:
     units: LCU_BN
     currency: SGD
     scale_multiplier: 0.001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       row_text: "Gross Domestic Product"
       note: "SingStat M014812: Expenditure on GDP in Chained (2015) Dollars, Quarterly SA"
@@ -100,7 +100,7 @@ series:
     units: LCU_BN
     currency: THB
     scale_multiplier: 0.000000001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       note: "IMF STA QNEA Direct: Thailand Quarterly Real GDP SA (THB)"
 
@@ -116,6 +116,6 @@ series:
     units: LCU_BN
     currency: PHP
     scale_multiplier: 0.000000001
-    transform: YOY_PCT
+    transform: QOQ_SAAR
     metadata:
       note: "IMF STA QNEA Direct: Philippines Quarterly Real GDP SA (PHP)"
