@@ -1,4 +1,12 @@
 const SHORT_TTL_KEYS = new Set(["v1/manifest.json", "v1/reports/weekly_index.json"]);
+const DEFAULT_GH_REPO = "vrraiv/econwatch";
+const DEFAULT_GH_WORKFLOW = "econwatch-refresh.yml";
+
+interface WorkerEnv extends Env {
+  GH_WORKFLOW_TOKEN?: string;
+  GH_REPO?: string;
+  GH_WORKFLOW_FILE?: string;
+}
 
 function jsonError(status: number, body: Record<string, unknown>, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -13,7 +21,7 @@ function jsonError(status: number, body: Record<string, unknown>, extraHeaders?:
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (!url.pathname.startsWith("/data/")) {
@@ -108,4 +116,65 @@ export default {
       return jsonError(502, { error: "Upstream storage error" });
     }
   },
-} satisfies ExportedHandler<Env>;
+
+  async scheduled(controller: ScheduledController, env: WorkerEnv, _ctx: ExecutionContext): Promise<void> {
+    const token = env.GH_WORKFLOW_TOKEN?.trim();
+    if (!token) {
+      console.warn(
+        JSON.stringify({
+          message: "Skipping scheduled GitHub workflow dispatch: GH_WORKFLOW_TOKEN secret not configured",
+          cron: controller.cron,
+        }),
+      );
+      return;
+    }
+
+    const repo = env.GH_REPO?.trim() || DEFAULT_GH_REPO;
+    const workflow = env.GH_WORKFLOW_FILE?.trim() || DEFAULT_GH_WORKFLOW;
+    const endpoint = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`;
+
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+        "User-Agent": "econwatch-cloudflare-worker",
+      },
+      body: JSON.stringify({
+        ref: "main",
+        inputs: {
+          mode: "markets_only",
+          edition: "auto",
+          open_pr: "false",
+        },
+      }),
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text();
+      console.error(
+        JSON.stringify({
+          message: "GitHub workflow_dispatch failed",
+          cron: controller.cron,
+          status: resp.status,
+          repo,
+          workflow,
+          body: errText.slice(0, 500),
+        }),
+      );
+      throw new Error(`GitHub workflow_dispatch failed with HTTP ${resp.status}`);
+    }
+
+    console.log(
+      JSON.stringify({
+        message: "Dispatched GitHub Actions markets_only refresh",
+        cron: controller.cron,
+        repo,
+        workflow,
+        status: resp.status,
+      }),
+    );
+  },
+} satisfies ExportedHandler<WorkerEnv>;

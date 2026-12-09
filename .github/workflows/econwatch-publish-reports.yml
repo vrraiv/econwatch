@@ -1,0 +1,49 @@
+name: EconWatch Publish Weekly Reports Index
+
+on:
+  push:
+    branches:
+      - main
+      - "weekly/**"
+    paths:
+      - "reports/weekly/*.json"
+  workflow_dispatch:
+
+concurrency:
+  group: econwatch-publish-reports
+  cancel-in-progress: true
+
+jobs:
+  publish-reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen
+
+      - name: Set up Node.js & install Wrangler
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies (Wrangler CLI)
+        run: npm --prefix web ci
+
+      - name: Compile & upload weekly_index.json to Cloudflare R2
+        run: uv run econwatch report publish --r2

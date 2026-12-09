@@ -15,8 +15,16 @@ from econwatch.forecasting.runner import run_forecast_pipeline
 from econwatch.fx.valuation import compile_fx_valuation_shard
 from econwatch.markets.curve_pipeline import run_yield_curve_ingestion
 from econwatch.pipeline import run_ingestion_pipeline
-from econwatch.publish.compiler import compile_static_shards
-from econwatch.publish.r2_sync import sync_shards_to_r2
+from econwatch.publish.compiler import (
+    compile_static_shards,
+    compile_weekly_reports_index_shard,
+)
+from econwatch.publish.r2_sync import (
+    pull_warehouse_from_r2,
+    push_warehouse_to_r2,
+    sync_shards_to_r2,
+    upload_single_shard_to_r2,
+)
 from econwatch.quality.checks import run_staleness_audit
 from econwatch.quality.transforms import refresh_release_events
 from econwatch.registry import sync_registry_to_duckdb
@@ -33,6 +41,7 @@ curves_app = typer.Typer(help="Ingest official G10 zero-coupon & benchmark sover
 forecast_app = typer.Typer(help="Run multi-model quantitative macro & yield curve forecasts + backtests.")
 fx_app = typer.Typer(help="Estimate FX Fair Value models (BEER, Balassa-Samuelson PPP, STFV, BIS REER).")
 report_app = typer.Typer(help="Generate structured weekly macro tracking reports.")
+warehouse_app = typer.Typer(help="Sync private DuckDB warehouse snapshots with Cloudflare R2.")
 
 app.add_typer(registry_app, name="registry")
 app.add_typer(quality_app, name="quality")
@@ -40,6 +49,7 @@ app.add_typer(curves_app, name="curves")
 app.add_typer(forecast_app, name="forecast")
 app.add_typer(fx_app, name="fx")
 app.add_typer(report_app, name="report")
+app.add_typer(warehouse_app, name="warehouse")
 
 console = Console()
 
@@ -377,6 +387,99 @@ def report_weekly_cmd(
         f"([green]+{st['improvingCount']}[/green] / [red]-{st['decliningCount']}[/red]) | "
         f"45D Revisions: [green]{st['g10UpgradedCount']} up[/green] / [red]{st['g10DowngradedCount']} down[/red]\n"
         f"  {rep['headlineSummary']}"
+    )
+
+
+@report_app.command("publish")
+def report_publish_cmd(
+    r2: bool = typer.Option(
+        False,
+        "--r2/--no-r2",
+        help="Upload `v1/reports/weekly_index.json` straight to Cloudflare R2 without touching DuckDB.",
+    ),
+    r2_bucket: str = typer.Option(
+        "econwatch-data",
+        "--r2-bucket",
+        help="Cloudflare R2 bucket name when `--r2` is enabled.",
+    ),
+) -> None:
+    """Compile `reports/weekly_index.json` from `reports/weekly/*.json` (and optionally upload to R2)."""
+    cfg = get_settings()
+    payload, n_bytes, out_path = compile_weekly_reports_index_shard(cfg)
+    console.print(
+        f"[bold green]Compiled weekly reports index[/bold green] -> {out_path}\n"
+        f"  Editions: [cyan]{payload['reportsCount']}[/cyan] ({n_bytes / 1024:.1f} KB)"
+    )
+    if r2:
+        res = upload_single_shard_to_r2(
+            out_path,
+            repo_root=cfg.repo_root,
+            key="v1/reports/weekly_index.json",
+            bucket_name=r2_bucket,
+        )
+        console.print(
+            f"[bold green]Uploaded weekly index to Cloudflare R2[/bold green] -> "
+            f"r2://{res['bucket']}/{res['key']} ({res['bytes_uploaded'] / 1024:.1f} KB in "
+            f"[cyan]{res['elapsed_seconds']}s[/cyan])"
+        )
+
+
+@warehouse_app.command("push")
+def warehouse_push_cmd(
+    r2_bucket: str = typer.Option(
+        "econwatch-data",
+        "--r2-bucket",
+        help="Cloudflare R2 bucket name for private warehouse snapshots.",
+    ),
+    prefix: str = typer.Option(
+        "_warehouse",
+        "--prefix",
+        help="Private R2 key prefix (never served by Worker, which restricts to `v1/`).",
+    ),
+) -> None:
+    """Checkpoint DuckDB and upload compressed warehouse snapshot to private R2 prefix."""
+    cfg = get_settings()
+    res = push_warehouse_to_r2(cfg, bucket_name=r2_bucket, prefix=prefix)
+    mb = res["total_bytes"] / (1024 * 1024)
+    console.print(
+        f"[bold green]Uploaded warehouse snapshot to Cloudflare R2[/bold green] -> "
+        f"r2://{res['bucket']}/{res['prefix']}/\n"
+        f"  Objects: [cyan]{len(res['objects'])}[/cyan] ({mb:.2f} MB compressed) in "
+        f"[cyan]{res['elapsed_seconds']}s[/cyan]"
+    )
+
+
+@warehouse_app.command("pull")
+def warehouse_pull_cmd(
+    r2_bucket: str = typer.Option(
+        "econwatch-data",
+        "--r2-bucket",
+        help="Cloudflare R2 bucket name for private warehouse snapshots.",
+    ),
+    prefix: str = typer.Option(
+        "_warehouse",
+        "--prefix",
+        help="Private R2 key prefix to restore from.",
+    ),
+    allow_missing: bool = typer.Option(
+        False,
+        "--allow-missing",
+        help="Succeed with an empty local warehouse if no snapshot exists in R2 yet.",
+    ),
+) -> None:
+    """Download and decompress DuckDB warehouse snapshot from private R2 prefix."""
+    cfg = get_settings()
+    res = pull_warehouse_from_r2(
+        cfg,
+        bucket_name=r2_bucket,
+        prefix=prefix,
+        allow_missing=allow_missing,
+    )
+    console.print(
+        f"[bold green]Restored warehouse snapshot from Cloudflare R2[/bold green] <- "
+        f"r2://{res['bucket']}/{res['prefix']}/\n"
+        f"  Objects Restored: [cyan]{len(res['objects'])}[/cyan] in "
+        f"[cyan]{res['elapsed_seconds']}s[/cyan]"
     )
 
 

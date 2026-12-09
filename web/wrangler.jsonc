@@ -23,6 +23,9 @@
       "custom_domain": true
     }
   ],
+  "triggers": {
+    "crons": ["0 22 * * 1-5"]
+  },
   "observability": {
     "enabled": true,
     "logs": {

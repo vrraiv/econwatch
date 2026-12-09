@@ -1,0 +1,207 @@
+name: EconWatch Cloud Data Refresh
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Refresh scope: full (all macro, curves, 23-economy forecasts, FX, report, PR) or markets_only (daily FX spot, curves/TP, FX valuation)"
+        required: true
+        default: "full"
+        type: choice
+        options:
+          - full
+          - markets_only
+      edition:
+        description: "Weekly report edition (used in full mode)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - mon
+          - thu
+      open_pr:
+        description: "Open or update a GitHub PR with reports/weekly/<EDITION_ID>.json (full mode only)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: econwatch-warehouse-sync
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TZ: America/New_York
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+      CENSUS_BUREAU_API_KEY: ${{ secrets.CENSUS_BUREAU_API_KEY }}
+      BEA_API_KEY: ${{ secrets.BEA_API_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen
+
+      - name: Set up Node.js & install Wrangler
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies (Wrangler CLI)
+        run: npm --prefix web ci
+
+      - name: Pull private DuckDB warehouse snapshot from Cloudflare R2
+        run: uv run econwatch warehouse pull --allow-missing
+
+      - name: Resolve report edition metadata (full mode)
+        if: inputs.mode == 'full'
+        id: edition
+        shell: bash
+        run: |
+          uv run python - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from econwatch.reports.weekly import default_week_id, is_late_week_edition
+
+          ed_in = os.environ.get("INPUT_EDITION", "auto")
+          today_ny = datetime.now(ZoneInfo("America/New_York")).date()
+          is_thu = is_late_week_edition(today_ny, edition=ed_in)
+          wid = default_week_id(today_ny, edition=ed_in)
+          branch = (
+              f"weekly/{wid[:-4]}-thu"
+              if is_thu and wid.endswith("-Thu")
+              else f"weekly/{wid}"
+          )
+          ed_flag = "thu" if is_thu else "mon"
+          days_flag = "4" if is_thu else "7"
+          commit_msg = (
+              f"Late-week macro tracking update ({wid})"
+              if is_thu
+              else f"Weekly macro tracking report ({wid})"
+          )
+          print(f"week_id={wid}")
+          print(f"branch={branch}")
+          print(f"edition_flag={ed_flag}")
+          print(f"days_flag={days_flag}")
+          print(f"commit_msg={commit_msg}")
+          print(f"is_thu={'true' if is_thu else 'false'}")
+          PY
+        env:
+          INPUT_EDITION: ${{ inputs.edition }}
+
+      - name: Run markets-only daily refresh (FX spot, yield curves/TP, FX valuations)
+        if: inputs.mode == 'markets_only'
+        run: |
+          uv run econwatch registry sync
+          uv run econwatch ingest --tier ALL --provider YFINANCE --start-date 1995-01-01
+          uv run econwatch curves ingest
+          uv run econwatch fx run
+          uv run econwatch publish --r2
+
+      - name: Run full twice-weekly refresh (macro, curves, forecasts, FX, report, tests, R2)
+        if: inputs.mode == 'full'
+        run: |
+          uv run econwatch registry sync
+          uv run econwatch ingest --tier ALL --start-date 1995-01-01
+          uv run econwatch curves ingest
+          uv run econwatch quality check --tier ALL
+          uv run econwatch forecast run --tier CORE
+          uv run econwatch fx run
+          uv run econwatch report weekly --edition "${{ steps.edition.outputs.edition_flag }}" --days "${{ steps.edition.outputs.days_flag }}"
+          uv run pytest -v
+          uv run econwatch publish --r2
+
+      - name: Push updated DuckDB warehouse snapshot to Cloudflare R2
+        run: uv run econwatch warehouse push
+
+      - name: Open or update weekly report PR (full mode)
+        if: inputs.mode == 'full' && inputs.open_pr
+        env:
+          WEEK_ID: ${{ steps.edition.outputs.week_id }}
+          BRANCH: ${{ steps.edition.outputs.branch }}
+          COMMIT_MSG: ${{ steps.edition.outputs.commit_msg }}
+          IS_THU: ${{ steps.edition.outputs.is_thu }}
+        run: |
+          REPORT_FILE="reports/weekly/${WEEK_ID}.json"
+          if [ ! -f "$REPORT_FILE" ]; then
+            echo "Expected report file not found: $REPORT_FILE" >&2
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Preserve any existing newsScan items if the edition branch already exists remotely
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$BRANCH"
+            EXISTING_JSON=$(git show "origin/${BRANCH}:${REPORT_FILE}" 2>/dev/null || true)
+            if [ -n "$EXISTING_JSON" ]; then
+              EXISTING_JSON="$EXISTING_JSON" REPORT_FILE="$REPORT_FILE" uv run python - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path(os.environ["REPORT_FILE"])
+          cur = json.loads(p.read_text(encoding="utf-8"))
+          prev = json.loads(os.environ["EXISTING_JSON"])
+          if not cur.get("newsScan") and isinstance(prev.get("newsScan"), list) and prev["newsScan"]:
+              cur["newsScan"] = prev["newsScan"]
+              p.write_text(json.dumps(cur, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+              print("Preserved existing newsScan items from remote branch.")
+          PY
+              uv run econwatch report publish --r2
+            fi
+          fi
+
+          git checkout -B "$BRANCH"
+          git add "$REPORT_FILE"
+
+          if git diff --cached --quiet; then
+            echo "No changes to $REPORT_FILE; skipping commit."
+          else
+            git commit -m "$COMMIT_MSG"
+            git push --force-with-lease -u origin "$BRANCH"
+          fi
+
+          PR_NUM=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$PR_NUM" ]; then
+            if [ "$IS_THU" = "true" ]; then
+              PR_TITLE="Late-week macro tracking update (${WEEK_ID})"
+            else
+              PR_TITLE="Weekly macro tracking report (${WEEK_ID})"
+            fi
+            PR_BODY=$(cat <<EOF
+          Automated cloud data refresh for **${WEEK_ID}** via GitHub Actions.
+
+          - Live data shards published to Cloudflare R2 (\`https://econwatch.vikramrai.com\`)
+          - Private DuckDB warehouse synced to \`r2://econwatch-data/_warehouse/\`
+          - Quantitative release highlights & 23-economy CORE 45D Banbura-Modugno forecast revisions written to \`${REPORT_FILE}\`
+          - Ready for Antigravity Remote Agent macro/PMI \`newsScan\` enrichment and editorial summary.
+          EOF
+          )
+            gh pr create --base main --head "$BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+          else
+            echo "Updated existing open PR #${PR_NUM} on branch ${BRANCH}."
+          fi

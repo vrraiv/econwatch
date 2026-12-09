@@ -336,3 +336,107 @@ def test_twice_weekly_report_editions_and_index_sorting(tmp_path: Path) -> None:
         "2025-W02-Thu",
         "2025-W02",
     ]
+
+
+def test_standalone_weekly_index_and_r2_warehouse_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`compile_weekly_reports_index_shard` works without DuckDB, and R2 warehouse push/pull round-trips cleanly."""
+    import duckdb
+
+    from econwatch.publish import r2_sync
+    from econwatch.publish.compiler import compile_weekly_reports_index_shard
+
+    repo_a = tmp_path / "repo_a"
+    cfg_a = Settings(
+        repo_root=repo_a,
+        config_dir=Path(__file__).resolve().parents[1] / "config",
+        data_dir=repo_a / "data",
+        web_data_dir=repo_a / "web" / "public" / "data" / "v1",
+    )
+
+    # 1. Standalone report index compilation needs no DuckDB file at all
+    wdir = repo_a / "reports" / "weekly"
+    wdir.mkdir(parents=True)
+    (wdir / "2026-W50.json").write_text(
+        json.dumps({"weekId": "2026-W50", "asOfDate": "2026-12-07", "generatedAt": "2026-12-07T12:00:00Z"}),
+        encoding="utf-8",
+    )
+    (wdir / "2026-W50-Thu.json").write_text(
+        json.dumps({"weekId": "2026-W50-Thu", "asOfDate": "2026-12-10", "generatedAt": "2026-12-10T12:00:00Z"}),
+        encoding="utf-8",
+    )
+    payload, n_bytes, out_path = compile_weekly_reports_index_shard(cfg_a)
+    assert n_bytes > 0 and out_path.exists()
+    assert [r["weekId"] for r in payload["reports"]] == ["2026-W50-Thu", "2026-W50"]
+
+    # 2. Seed a mini DuckDB warehouse, manual BoC CSV, and sync state, then round-trip via mocked R2
+    cfg_a.warehouse_path.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(str(cfg_a.warehouse_path)) as conn:
+        conn.execute("CREATE TABLE probe (id INTEGER, label VARCHAR);")
+        conn.execute("INSERT INTO probe VALUES (1, 'econwatch-ok');")
+    boc_src = cfg_a.bronze_dir / "manual" / "boc_yield_curves.csv"
+    boc_src.parent.mkdir(parents=True, exist_ok=True)
+    boc_src.write_text("Date,ZC100YR\n2026-12-08,3.25\n", encoding="utf-8")
+    sync_src = cfg_a.repo_root / "data" / ".r2_sync_econwatch-data_v1.json"
+    sync_src.write_text(json.dumps({"manifest.json": "abc123"}), encoding="utf-8")
+
+    fake_r2: dict[str, bytes] = {}
+
+    def _fake_upload(
+        _cmd: list[str],
+        _cwd: Path,
+        _bucket: str,
+        key: str,
+        file_path: Path,
+        cache_control: str = "private, no-store",
+        content_type: str = "application/json; charset=utf-8",
+        max_attempts: int = 3,
+    ) -> tuple[str, int]:
+        raw = file_path.read_bytes()
+        fake_r2[key] = raw
+        return key, len(raw)
+
+    def _fake_download(
+        _cmd: list[str],
+        _cwd: Path,
+        _bucket: str,
+        key: str,
+        out_path: Path,
+        *,
+        allow_missing: bool = False,
+        max_attempts: int = 3,
+    ) -> bool:
+        if key not in fake_r2:
+            if allow_missing:
+                return False
+            raise RuntimeError(f"missing {key}")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(fake_r2[key])
+        return True
+
+    monkeypatch.setattr(r2_sync, "_resolve_wrangler_cmd", lambda _root: ["wrangler"])
+    monkeypatch.setattr(r2_sync, "_upload_one", _fake_upload)
+    monkeypatch.setattr(r2_sync, "_download_one", _fake_download)
+
+    push_res = r2_sync.push_warehouse_to_r2(cfg_a)
+    assert len(push_res["objects"]) == 3
+    assert "_warehouse/econwatch.duckdb.gz" in fake_r2
+    assert "_warehouse/boc_yield_curves.csv.gz" in fake_r2
+    assert "_warehouse/r2_sync_state.json" in fake_r2
+
+    repo_b = tmp_path / "repo_b"
+    cfg_b = Settings(
+        repo_root=repo_b,
+        config_dir=Path(__file__).resolve().parents[1] / "config",
+        data_dir=repo_b / "data",
+        web_data_dir=repo_b / "web" / "public" / "data" / "v1",
+    )
+    pull_res = r2_sync.pull_warehouse_from_r2(cfg_b)
+    assert len(pull_res["objects"]) == 3
+    with duckdb.connect(str(cfg_b.warehouse_path), read_only=True) as conn:
+        assert conn.execute("SELECT label FROM probe WHERE id = 1").fetchone() == ("econwatch-ok",)
+    assert (cfg_b.bronze_dir / "manual" / "boc_yield_curves.csv").read_text("utf-8").endswith("3.25\n")
+    assert json.loads((repo_b / "data" / ".r2_sync_econwatch-data_v1.json").read_text("utf-8")) == {
+        "manifest.json": "abc123"
+    }

@@ -126,11 +126,26 @@ All 5 model classes operate on **native quarterly log-growth (`GDP_QOQ_LOG` / `G
 
 ---
 
-## Twice-Weekly Tracking & Automated PR Workflow
+## Cloud Orchestration & Twice-Weekly Tracking Workflow
 
-- Briefings are stored as version-controlled JSON snapshots in [reports/weekly/](reports/weekly/) — Monday full-week editions (`<YYYY-Www>.json`, 7-day lookback) alongside Thursday late-week updates (`<YYYY-Www>-Thu.json`, 4-day lookback since Monday) — and compiled newest-first by `econwatch publish` into `/data/v1/reports/weekly_index.json`.
-- Running `uv run econwatch report weekly` auto-selects the Monday (`--edition mon --days 7`) or Thursday (`--edition thu --days 4`) edition based on the run weekday, refreshing quantitative release highlights and 23-economy (`CORE`) 45-day Banbura–Modugno forecast revisions while preserving any curated `newsScan` items already attached to that edition's file.
-- An Antigravity scheduled automation (**`EconWatch Weekly Macro Refresh & PR`**, Mondays and Thursdays at **7:00 AM `America/New_York`**) pulls `main`, branches `weekly/<YYYY-Www>` (Monday) or `weekly/<YYYY-Www>-thu` (Thursday), refreshes warehouse data + all 23 `CORE` economy forecasts + FX valuations + edition briefing + macro/PMI news scan, verifies `pytest` and `npm run build`, publishes refreshed shards straight to Cloudflare R2 (`uv run econwatch publish --r2`) so `https://econwatch.vikramrai.com` updates automatically, and opens a GitHub PR for `reports/weekly/<EDITION_ID>.json`.
+EconWatch runs completely off-device via a three-part cloud pipeline so GitHub Actions' free-tier `schedule` queue delays never affect timing:
+
+1. **Private R2 Warehouse Sync (`r2://econwatch-data/_warehouse/`):**
+   - `uv run econwatch warehouse push` checkpoints DuckDB, gzip-compresses `data/warehouse/econwatch.duckdb` (~72 MB compressed), `data/bronze/manual/boc_yield_curves.csv`, and `.r2_sync_econwatch-data_v1.json`, and uploads them to the private `_warehouse/` prefix (unreachable from [web/worker.ts](web/worker.ts), which restricts public reads to `v1/`).
+   - `uv run econwatch warehouse pull` restores the snapshot cleanly on GitHub Actions runners so multi-vintage revision history (`release_events`) and BoC history persist across runs.
+2. **Twice-Weekly Full Refresh & Editorial PR (Antigravity Remote Agent → GitHub Actions `workflow_dispatch`):**
+   - An **Antigravity Remote Agent** scheduled automation (**Mondays & Thursdays at 7:00 AM `America/New_York`**) dispatches [.github/workflows/econwatch-refresh.yml](.github/workflows/econwatch-refresh.yml) (`mode=full`, `edition=mon|thu`, `open_pr=true`) immediately via GitHub's `workflow_dispatch` API, avoiding multi-hour GitHub cron drift.
+   - GitHub Actions pulls `_warehouse/` from R2, runs `registry sync` → `ingest --tier ALL` → `curves ingest` → `quality check --tier ALL` → `forecast run --tier CORE` → `fx run` → `report weekly` → `pytest` → `publish --r2` → `warehouse push`, and opens/updates the PR on `weekly/<YYYY-Www>` (Monday, 7d lookback) or `weekly/<YYYY-Www>-thu` (Thursday, 4d lookback) with `reports/weekly/<EDITION_ID>.json`.
+   - Once the workflow completes, the Remote Agent checks out the PR branch, inspects the freshly computed releases & 23-economy 45D Banbura–Modugno forecast movers, runs web searches to populate `newsScan`, commits `reports/weekly/<EDITION_ID>.json`, and writes the PR summary.
+   - Pushing `reports/weekly/*.json` triggers [.github/workflows/econwatch-publish-reports.yml](.github/workflows/econwatch-publish-reports.yml), which runs `uv run econwatch report publish --r2` (~15s, no DuckDB required) to push the enriched `v1/reports/weekly_index.json` straight to R2.
+3. **Daily Weekday Markets Refresh (Cloudflare Worker Cron → GitHub Actions `workflow_dispatch`):**
+   - [web/wrangler.jsonc](web/wrangler.jsonc) runs a weekday cron (`0 22 * * 1-5`, 5:00 PM EST / 6:00 PM EDT) handled by `scheduled()` in [web/worker.ts](web/worker.ts), which dispatches `econwatch-refresh.yml` with `mode=markets_only` (`ingest --provider YFINANCE` + `curves ingest` + `fx run` + `publish --r2` + `warehouse push`) so daily yield curves, 10Y term premia, and FX fair values stay fresh every trading day without waking an AI agent or disturbing weekly report windows.
+
+### Required Cloud Secrets
+
+- **GitHub Repository Secrets (`Settings → Secrets and variables → Actions`):** `CLOUDFLARE_API_TOKEN` (R2 read/write), `CLOUDFLARE_ACCOUNT_ID`, `FRED_API_KEY`, `CENSUS_BUREAU_API_KEY`, and optional `BEA_API_KEY`.
+- **Cloudflare Worker Secret (`web/`):** `npx wrangler secret put GH_WORKFLOW_TOKEN` — a fine-grained GitHub PAT with **Actions: Read & Write** on `vrraiv/econwatch` (used by the weekday cron trigger).
+- **Antigravity Remote Agent Project:** Attach `vrraiv/econwatch` via GitHub OAuth and (if OAuth lacks `workflow` scope) store the same fine-grained `Actions: Read & Write` PAT as a **Network secret** scoped strictly to `api.github.com`. No FRED, Census, or Cloudflare R2 secrets are needed in the Remote Agent.
 
 ---
 
@@ -176,6 +191,13 @@ uv run econwatch fx run
 # Generate Monday weekly (`YYYY-Www`, 7d) or Thursday late-week (`YYYY-Www-Thu`, 4d) briefing in reports/weekly/
 uv run econwatch report weekly --edition mon --days 7
 uv run econwatch report weekly --edition thu --days 4
+
+# Fast-publish `v1/reports/weekly_index.json` to R2 from `reports/weekly/*.json` (no DuckDB needed)
+uv run econwatch report publish --r2
+
+# Sync private compressed DuckDB warehouse snapshot with Cloudflare R2 (`_warehouse/`)
+uv run econwatch warehouse push
+uv run econwatch warehouse pull
 
 # Compile static JSON shards locally (for `npm run dev`), or also push live to Cloudflare R2 (`econwatch-data`)
 uv run econwatch publish

@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import shutil
 import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
+
+import duckdb
+
+from econwatch.config import Settings, get_settings
 
 SHORT_TTL_REL_PATHS = {"manifest.json", "reports/weekly_index.json"}
 
@@ -48,6 +54,7 @@ def _upload_one(
     key: str,
     file_path: Path,
     cache_control: str,
+    content_type: str = "application/json; charset=utf-8",
     max_attempts: int = 3,
 ) -> tuple[str, int]:
     cmd = [
@@ -59,7 +66,7 @@ def _upload_one(
         "--file",
         str(file_path),
         "--content-type",
-        "application/json; charset=utf-8",
+        content_type,
         "--cache-control",
         cache_control,
         "--remote",
@@ -79,6 +86,260 @@ def _upload_one(
         if attempt < max_attempts:
             time.sleep(0.8 * attempt)
     raise RuntimeError(f"Failed to upload R2 object {bucket_name}/{key}: {last_err}")
+
+
+def _download_one(
+    wrangler_cmd: list[str],
+    cwd: Path,
+    bucket_name: str,
+    key: str,
+    out_path: Path,
+    *,
+    allow_missing: bool = False,
+    max_attempts: int = 3,
+) -> bool:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        *wrangler_cmd,
+        "r2",
+        "object",
+        "get",
+        f"{bucket_name}/{key}",
+        "--file",
+        str(out_path),
+        "--remote",
+    ]
+    last_err = ""
+    for attempt in range(1, max_attempts + 1):
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and out_path.exists():
+            return True
+        last_err = (proc.stderr or proc.stdout or "").strip()
+        low = last_err.lower()
+        if allow_missing and ("does not exist" in low or "not found" in low or "404" in low):
+            if out_path.exists():
+                out_path.unlink(missing_ok=True)
+            return False
+        if attempt < max_attempts:
+            time.sleep(0.8 * attempt)
+    raise RuntimeError(f"Failed to download R2 object {bucket_name}/{key}: {last_err}")
+
+
+def upload_single_shard_to_r2(
+    file_path: Path,
+    *,
+    repo_root: Path,
+    key: str,
+    bucket_name: str = "econwatch-data",
+    content_type: str = "application/json; charset=utf-8",
+    cache_control: str = "public, max-age=60, stale-while-revalidate=300",
+) -> dict[str, Any]:
+    """Upload a single compiled shard (e.g. `v1/reports/weekly_index.json`) directly to Cloudflare R2."""
+    if not file_path.exists():
+        raise FileNotFoundError(f"Shard file does not exist: {file_path}")
+    wrangler_cmd = _resolve_wrangler_cmd(repo_root)
+    cwd = repo_root / "web" if (repo_root / "web").exists() else repo_root
+    t0 = time.perf_counter()
+    _, sz = _upload_one(
+        wrangler_cmd,
+        cwd,
+        bucket_name,
+        key,
+        file_path,
+        cache_control,
+        content_type=content_type,
+    )
+    return {
+        "bucket": bucket_name,
+        "key": key,
+        "bytes_uploaded": sz,
+        "elapsed_seconds": round(time.perf_counter() - t0, 2),
+    }
+
+
+def _gzip_compress(src: Path, dst: Path, *, compresslevel: int = 3) -> int:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with src.open("rb") as fin, gzip.open(dst, "wb", compresslevel=compresslevel) as fout:
+        shutil.copyfileobj(fin, fout, length=1024 * 1024)
+    return dst.stat().st_size
+
+
+def _gzip_decompress(src: Path, dst: Path) -> int:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f"{dst.name}.tmp")
+    with gzip.open(src, "rb") as fin, tmp.open("wb") as fout:
+        shutil.copyfileobj(fin, fout, length=1024 * 1024)
+    tmp.replace(dst)
+    return dst.stat().st_size
+
+
+def push_warehouse_to_r2(
+    settings: Settings | None = None,
+    *,
+    bucket_name: str = "econwatch-data",
+    prefix: str = "_warehouse",
+    include_manual: bool = True,
+) -> dict[str, Any]:
+    """Checkpoint DuckDB, gzip-compress, and upload private warehouse snapshot to Cloudflare R2."""
+    cfg = settings or get_settings()
+    if not cfg.warehouse_path.exists():
+        raise FileNotFoundError(f"Warehouse database not found: {cfg.warehouse_path}")
+
+    wrangler_cmd = _resolve_wrangler_cmd(cfg.repo_root)
+    cwd = cfg.repo_root / "web" if (cfg.repo_root / "web").exists() else cfg.repo_root
+    clean_prefix = prefix.strip("/")
+
+    t0 = time.perf_counter()
+    # Flush any pending WAL frames into the main database file before archiving
+    with duckdb.connect(str(cfg.warehouse_path)) as conn:
+        conn.execute("CHECKPOINT;")
+
+    uploaded: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory(prefix="econwatch_wh_push_") as td:
+        tmp_dir = Path(td)
+
+        db_gz = tmp_dir / "econwatch.duckdb.gz"
+        db_gz_bytes = _gzip_compress(cfg.warehouse_path, db_gz, compresslevel=3)
+        db_key = f"{clean_prefix}/econwatch.duckdb.gz"
+        _upload_one(
+            wrangler_cmd,
+            cwd,
+            bucket_name,
+            db_key,
+            db_gz,
+            cache_control="private, no-store",
+            content_type="application/gzip",
+        )
+        uploaded.append({"key": db_key, "bytes": db_gz_bytes})
+
+        boc_csv = cfg.bronze_dir / "manual" / "boc_yield_curves.csv"
+        if include_manual and boc_csv.exists():
+            boc_gz = tmp_dir / "boc_yield_curves.csv.gz"
+            boc_gz_bytes = _gzip_compress(boc_csv, boc_gz, compresslevel=3)
+            boc_key = f"{clean_prefix}/boc_yield_curves.csv.gz"
+            _upload_one(
+                wrangler_cmd,
+                cwd,
+                bucket_name,
+                boc_key,
+                boc_gz,
+                cache_control="private, no-store",
+                content_type="application/gzip",
+            )
+            uploaded.append({"key": boc_key, "bytes": boc_gz_bytes})
+
+        sync_state = cfg.repo_root / "data" / f".r2_sync_{bucket_name}_v1.json"
+        if sync_state.exists():
+            st_key = f"{clean_prefix}/r2_sync_state.json"
+            _, st_bytes = _upload_one(
+                wrangler_cmd,
+                cwd,
+                bucket_name,
+                st_key,
+                sync_state,
+                cache_control="private, no-store",
+                content_type="application/json; charset=utf-8",
+            )
+            uploaded.append({"key": st_key, "bytes": st_bytes})
+
+    return {
+        "bucket": bucket_name,
+        "prefix": clean_prefix,
+        "objects": uploaded,
+        "total_bytes": sum(int(item["bytes"]) for item in uploaded),
+        "elapsed_seconds": round(time.perf_counter() - t0, 2),
+    }
+
+
+def pull_warehouse_from_r2(
+    settings: Settings | None = None,
+    *,
+    bucket_name: str = "econwatch-data",
+    prefix: str = "_warehouse",
+    include_manual: bool = True,
+    allow_missing: bool = False,
+) -> dict[str, Any]:
+    """Download private gzip-compressed DuckDB warehouse and manual archives from Cloudflare R2."""
+    cfg = settings or get_settings()
+    wrangler_cmd = _resolve_wrangler_cmd(cfg.repo_root)
+    cwd = cfg.repo_root / "web" if (cfg.repo_root / "web").exists() else cfg.repo_root
+    clean_prefix = prefix.strip("/")
+
+    t0 = time.perf_counter()
+    downloaded: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory(prefix="econwatch_wh_pull_") as td:
+        tmp_dir = Path(td)
+
+        db_key = f"{clean_prefix}/econwatch.duckdb.gz"
+        db_gz = tmp_dir / "econwatch.duckdb.gz"
+        found_db = _download_one(
+            wrangler_cmd,
+            cwd,
+            bucket_name,
+            db_key,
+            db_gz,
+            allow_missing=allow_missing,
+        )
+        if found_db:
+            # Remove any stale WAL file before swapping in the downloaded database file
+            wal_path = Path(f"{cfg.warehouse_path}.wal")
+            if wal_path.exists():
+                wal_path.unlink(missing_ok=True)
+            db_raw_bytes = _gzip_decompress(db_gz, cfg.warehouse_path)
+            downloaded.append(
+                {
+                    "key": db_key,
+                    "compressed_bytes": db_gz.stat().st_size,
+                    "restored_bytes": db_raw_bytes,
+                }
+            )
+
+        if include_manual:
+            boc_key = f"{clean_prefix}/boc_yield_curves.csv.gz"
+            boc_gz = tmp_dir / "boc_yield_curves.csv.gz"
+            if _download_one(
+                wrangler_cmd,
+                cwd,
+                bucket_name,
+                boc_key,
+                boc_gz,
+                allow_missing=True,
+            ):
+                boc_dst = cfg.bronze_dir / "manual" / "boc_yield_curves.csv"
+                boc_raw_bytes = _gzip_decompress(boc_gz, boc_dst)
+                downloaded.append(
+                    {
+                        "key": boc_key,
+                        "compressed_bytes": boc_gz.stat().st_size,
+                        "restored_bytes": boc_raw_bytes,
+                    }
+                )
+
+        st_key = f"{clean_prefix}/r2_sync_state.json"
+        sync_state = cfg.repo_root / "data" / f".r2_sync_{bucket_name}_v1.json"
+        if _download_one(
+            wrangler_cmd,
+            cwd,
+            bucket_name,
+            st_key,
+            sync_state,
+            allow_missing=True,
+        ):
+            sz = sync_state.stat().st_size
+            downloaded.append({"key": st_key, "compressed_bytes": sz, "restored_bytes": sz})
+
+    return {
+        "bucket": bucket_name,
+        "prefix": clean_prefix,
+        "objects": downloaded,
+        "elapsed_seconds": round(time.perf_counter() - t0, 2),
+    }
 
 
 def sync_shards_to_r2(

@@ -60,6 +60,44 @@ def _clean_num(val: float, decimals: int = 4) -> float | None:
     return round(float(val), decimals)
 
 
+def compile_weekly_reports_index_shard(
+    settings: Settings | None = None,
+    *,
+    out_dir: Path | None = None,
+    built_at: str | None = None,
+) -> tuple[dict[str, Any], int, Path]:
+    """Compile `reports/weekly_index.json` purely from version-controlled `reports/weekly/*.json`."""
+    cfg = settings or get_settings()
+    target_dir = out_dir or cfg.web_data_dir
+    ts = built_at or datetime.now(UTC).isoformat()
+
+    weekly_dir = cfg.repo_root / "reports" / "weekly"
+    weekly_reports: list[dict[str, Any]] = []
+    if weekly_dir.exists():
+        for rpath in sorted(weekly_dir.glob("*.json")):
+            try:
+                weekly_reports.append(json.loads(rpath.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+    # Sort newest edition first; avoids ASCII '.json' > '-Thu.json' ordering bug on same-week editions
+    weekly_reports.sort(
+        key=lambda r: (
+            str(r.get("asOfDate", "")),
+            str(r.get("generatedAt", "")),
+            str(r.get("weekId", "")),
+        ),
+        reverse=True,
+    )
+    payload = {
+        "builtAt": ts,
+        "reportsCount": len(weekly_reports),
+        "reports": weekly_reports,
+    }
+    out_path = target_dir / "reports" / "weekly_index.json"
+    n_bytes = _write_json(out_path, payload)
+    return payload, n_bytes, out_path
+
+
 def compile_static_shards(
     settings: Settings | None = None,
     *,
@@ -934,31 +972,12 @@ def compile_static_shards(
     files_written += 1
 
     # 7b. Write Weekly Tracking Reports index shard (`reports/weekly_index.json`)
-    weekly_dir = cfg.repo_root / "reports" / "weekly"
-    weekly_reports: list[dict[str, Any]] = []
-    if weekly_dir.exists():
-        for rpath in sorted(weekly_dir.glob("*.json")):
-            try:
-                weekly_reports.append(json.loads(rpath.read_text(encoding="utf-8")))
-            except Exception:
-                continue
-    # Sort newest edition first; avoids ASCII '.json' > '-Thu.json' ordering bug on same-week editions
-    weekly_reports.sort(
-        key=lambda r: (
-            str(r.get("asOfDate", "")),
-            str(r.get("generatedAt", "")),
-            str(r.get("weekId", "")),
-        ),
-        reverse=True,
+    _, rep_bytes, _ = compile_weekly_reports_index_shard(
+        cfg,
+        out_dir=target_dir,
+        built_at=built_at,
     )
-    bytes_written += _write_json(
-        target_dir / "reports" / "weekly_index.json",
-        {
-            "builtAt": built_at,
-            "reportsCount": len(weekly_reports),
-            "reports": weekly_reports,
-        },
-    )
+    bytes_written += rep_bytes
     files_written += 1
 
     # 8. Write top-level manifest
