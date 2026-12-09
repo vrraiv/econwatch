@@ -44,7 +44,7 @@ type BtSortId =
   | "countryIso";
 
 const SUB_TAB_OPTIONS = [
-  { value: "weo_gdp", shortLabel: "WEO GDP", label: "1. WEO Regional GDP" },
+  { value: "weo_gdp", shortLabel: "GDP", label: "1. Regional GDP" },
   { value: "nowcast", shortLabel: "Nowcast", label: "2. Nowcast (Q0/+1Q)" },
   { value: "macro_matrix", shortLabel: "Macro", label: "3. Macro Path (Q0–+8Q)" },
   { value: "yield_matrix", shortLabel: "Yields", label: "4. Yield & Rate Path" },
@@ -130,7 +130,7 @@ function exportWeoGdpCsv(rows: WeoGdpRow[], qHeaders: string[], qBasis: "yoy" | 
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `econwatch_weo_gdp_${qBasis}.csv`;
+  a.download = `econwatch_regional_gdp_${qBasis}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -1087,7 +1087,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                   ]}
                   value={weoOnlyG10 ? "fcst" : "all"}
                   onChange={(v) => setWeoOnlyG10(v === "fcst")}
-                  ariaLabel="WEO universe filter"
+                  ariaLabel="Regional GDP universe filter"
                   className="w-full sm:w-auto"
                 />
               </div>

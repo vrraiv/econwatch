@@ -292,20 +292,24 @@ export function ChangeHeatmap({
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:items-center sm:gap-1.5">
+            <div className="grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:items-center sm:gap-1.5">
               {[
-                { label: "Sep 15", dt: `${curYear}-09-15` },
+                { label: "-3D", dt: offsetIsoDate(asOfDate, 3) },
+                { label: "-5D", dt: offsetIsoDate(asOfDate, 5) },
+                { label: "-7D", dt: offsetIsoDate(asOfDate, 7) },
+                { label: "-10D", dt: offsetIsoDate(asOfDate, 10) },
+                { label: "-14D", dt: offsetIsoDate(asOfDate, 14) },
                 { label: "-30D", dt: offsetIsoDate(asOfDate, 30) },
                 { label: "-60D", dt: offsetIsoDate(asOfDate, 60) },
                 { label: "-90D", dt: offsetIsoDate(asOfDate, 90) },
-                { label: "YTD", dt: `${curYear}-01-01` },
                 { label: "-6M", dt: offsetIsoDate(asOfDate, 180) },
+                { label: "YTD", dt: `${curYear}-01-01` },
               ].map((p) => (
                 <button
                   key={p.label}
                   type="button"
                   onClick={() => setSinceDate(p.dt)}
-                  className={`min-h-8 min-w-0 truncate rounded-md border px-2 py-1 text-xs font-medium transition ${
+                  className={`min-h-8 min-w-0 truncate rounded-md border px-1.5 py-1 text-xs font-medium transition sm:px-2 ${
                     sinceDate === p.dt
                       ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-100"
                       : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800 hover:text-white"
