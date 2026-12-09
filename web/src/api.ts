@@ -14,11 +14,11 @@ import type {
 } from "./types";
 
 const shardCache = new Map<string, Promise<unknown>>();
+const NO_CACHE_SHARDS = new Set(["manifest.json", "reports/weekly_index.json"]);
 
-async function fetchShard<T>(relativePath: string): Promise<T> {
-  const url = `/data/v1/${relativePath}`;
+async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   if (!shardCache.has(url)) {
-    const req = fetch(url).then(async (res) => {
+    const req = fetch(url, init).then(async (res) => {
       if (!res.ok) {
         shardCache.delete(url);
         throw new Error(`Failed to load static shard ${url} (HTTP ${res.status})`);
@@ -28,6 +28,29 @@ async function fetchShard<T>(relativePath: string): Promise<T> {
     shardCache.set(url, req);
   }
   return shardCache.get(url) as Promise<T>;
+}
+
+function getManifestInternal(): Promise<Manifest> {
+  return fetchJson<Manifest>("/data/v1/manifest.json", { cache: "no-cache" });
+}
+
+async function fetchShard<T>(relativePath: string): Promise<T> {
+  if (relativePath === "manifest.json") {
+    return getManifestInternal() as Promise<T>;
+  }
+  if (NO_CACHE_SHARDS.has(relativePath)) {
+    return fetchJson<T>(`/data/v1/${relativePath}`, { cache: "no-cache" });
+  }
+  let versionSuffix = "";
+  try {
+    const manifest = await getManifestInternal();
+    if (manifest?.builtAt) {
+      versionSuffix = `?v=${encodeURIComponent(manifest.builtAt)}`;
+    }
+  } catch {
+    // Fall back to unversioned URL if manifest fails transiently
+  }
+  return fetchJson<T>(`/data/v1/${relativePath}${versionSuffix}`);
 }
 
 export const api = {

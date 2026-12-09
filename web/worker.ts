@@ -43,8 +43,9 @@ export default {
       return jsonError(400, { error: "Invalid shard path" });
     }
 
-    const cacheControl = SHORT_TTL_KEYS.has(key)
-      ? "public, max-age=60, stale-while-revalidate=300"
+    const isShortTtl = SHORT_TTL_KEYS.has(key);
+    const cacheControl = isShortTtl
+      ? "public, max-age=0, must-revalidate"
       : "public, max-age=300, stale-while-revalidate=3600";
 
     const cache = (caches as unknown as { default: Cache }).default;
@@ -52,7 +53,7 @@ export default {
     const cacheKey = new Request(url.toString(), { method: "GET" });
 
     try {
-      if (request.method === "GET" && !isConditional) {
+      if (request.method === "GET" && !isConditional && !isShortTtl) {
         const cached = await cache.match(cacheKey);
         if (cached) {
           return cached;
@@ -101,7 +102,7 @@ export default {
       }
 
       const response = new Response(object.body, { status: 200, headers });
-      if (!isConditional) {
+      if (!isConditional && !isShortTtl) {
         ctx.waitUntil(cache.put(cacheKey, response.clone()));
       }
       return response;
