@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, CalendarClock, ExternalLink, Minus, X } from "lucide-react";
 import type { ChangeTrackerSeries, ChangeTrackerShard, CountryMeta } from "../types";
 import { Card, CardBleed, CardSection } from "./ui/Card";
@@ -12,11 +12,22 @@ import {
   type TierFilter,
 } from "./ui/constants";
 
+export interface ChangeHeatmapPersistedState {
+  sinceDate: string;
+  dateBasis: "release" | "obs";
+  tierFilter: TierFilter;
+  regionFilter: RegionFilter;
+  search: string;
+  selectedCell: { iso: string; theme: string | "ALL" } | null;
+}
+
 interface ChangeHeatmapProps {
   shard: ChangeTrackerShard | null;
   themes: { code: string; label: string }[];
   countries: CountryMeta[];
-  onJumpToSeries: (iso3: string, indicatorCode: string) => void;
+  persistedState?: ChangeHeatmapPersistedState | null;
+  onPersistState?: (next: ChangeHeatmapPersistedState) => void;
+  onJumpToSeries: (iso3: string, indicatorCode: string, contextLabel?: string) => void;
 }
 
 type Direction = "improving" | "declining" | "neutral" | "unchanged";
@@ -94,19 +105,38 @@ export function ChangeHeatmap({
   shard,
   themes,
   countries,
+  persistedState,
+  onPersistState,
   onJumpToSeries,
 }: ChangeHeatmapProps) {
   const asOfDate = shard?.asOfDate ?? new Date().toISOString().slice(0, 10);
   const curYear = asOfDate.slice(0, 4);
 
-  const [sinceDate, setSinceDate] = useState<string>(`${curYear}-09-15`);
-  const [dateBasis, setDateBasis] = useState<"release" | "obs">("release");
-  const [tierFilter, setTierFilter] = useState<TierFilter>("ALL");
-  const [regionFilter, setRegionFilter] = useState<RegionFilter>("ALL");
-  const [search, setSearch] = useState<string>("");
-  const [selectedCell, setSelectedCell] = useState<{ iso: string; theme: string | "ALL" } | null>(
-    null,
+  const [sinceDate, setSinceDate] = useState<string>(
+    persistedState?.sinceDate ?? `${curYear}-09-15`,
   );
+  const [dateBasis, setDateBasis] = useState<"release" | "obs">(
+    persistedState?.dateBasis ?? "release",
+  );
+  const [tierFilter, setTierFilter] = useState<TierFilter>(persistedState?.tierFilter ?? "ALL");
+  const [regionFilter, setRegionFilter] = useState<RegionFilter>(
+    persistedState?.regionFilter ?? "ALL",
+  );
+  const [search, setSearch] = useState<string>(persistedState?.search ?? "");
+  const [selectedCell, setSelectedCell] = useState<{ iso: string; theme: string | "ALL" } | null>(
+    persistedState?.selectedCell ?? null,
+  );
+
+  useEffect(() => {
+    onPersistState?.({
+      sinceDate,
+      dateBasis,
+      tierFilter,
+      regionFilter,
+      search,
+      selectedCell,
+    });
+  }, [sinceDate, dateBasis, tierFilter, regionFilter, search, selectedCell, onPersistState]);
 
   const countryByIso = useMemo(() => {
     const m = new Map<string, CountryMeta>();
@@ -750,7 +780,11 @@ export function ChangeHeatmap({
                             <button
                               type="button"
                               onClick={() =>
-                                onJumpToSeries(item.series.countryIso, item.series.indicatorCode)
+                                onJumpToSeries(
+                                  item.series.countryIso,
+                                  item.series.indicatorCode,
+                                  `${item.series.countryIso} · ${shortThemeLabel(item.series.category)}`,
+                                )
                               }
                               className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-cyan-300 hover:underline"
                             >
