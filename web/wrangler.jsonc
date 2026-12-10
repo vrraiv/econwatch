@@ -17,6 +17,14 @@
       "bucket_name": "econwatch-data"
     }
   ],
+  "previews": {
+    "r2_buckets": [
+      {
+        "binding": "ECONWATCH_DATA",
+        "bucket_name": "econwatch-data"
+      }
+    ]
+  },
   "routes": [
     {
       "pattern": "econwatch.vikramrai.com",
