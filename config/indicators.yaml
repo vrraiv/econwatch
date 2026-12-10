@@ -304,6 +304,7 @@ indicators:
     name: Real Effective Exchange Rate (BIS Broad)
     short_name: BIS Broad REER
     category: EXTERNAL_SECTOR
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: LEVEL
@@ -505,6 +506,7 @@ indicators:
     name: 2Y / Short-Term Sovereign Rate
     short_name: 2Y / Short Rate
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: PCT
     default_transform: LEVEL
@@ -517,6 +519,7 @@ indicators:
     name: 10Y Sovereign Bond Yield
     short_name: 10Y Govt Yield
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: PCT
     default_transform: LEVEL
@@ -529,6 +532,7 @@ indicators:
     name: High-Yield Corporate Credit OAS Spread
     short_name: HY Credit OAS
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: PCT
     default_transform: LEVEL
@@ -541,6 +545,7 @@ indicators:
     name: 10Y Inflation Breakeven Rate
     short_name: 10Y Breakeven
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: PCT
     default_transform: LEVEL
@@ -553,6 +558,7 @@ indicators:
     name: FX Spot Rate (LCU per USD)
     short_name: FX vs USD
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: RATIO
     default_transform: YOY_PCT
@@ -565,6 +571,7 @@ indicators:
     name: Headline Equity Benchmark Index
     short_name: Equity Index
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: INDEX
     default_transform: YOY_PCT
@@ -577,6 +584,7 @@ indicators:
     name: IMF All Primary Commodities Price Index
     short_name: All Commodities
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: YOY_PCT
@@ -589,6 +597,7 @@ indicators:
     name: IMF Energy Commodities Price Index
     short_name: Energy Index
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: YOY_PCT
@@ -601,6 +610,7 @@ indicators:
     name: IMF Base Metals Price Index
     short_name: Metals Index
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: YOY_PCT
@@ -613,6 +623,7 @@ indicators:
     name: IMF Food & Agriculture Price Index
     short_name: Food & Agri Index
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: YOY_PCT
@@ -625,6 +636,7 @@ indicators:
     name: Brent Crude Oil Benchmark (USD/bbl)
     short_name: Brent Crude
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: USD
     default_transform: YOY_PCT
@@ -637,6 +649,7 @@ indicators:
     name: Copper Benchmark (USD)
     short_name: Copper
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: USD
     default_transform: YOY_PCT
@@ -649,6 +662,7 @@ indicators:
     name: Iron Ore 62% Fe CFR China (USD/mt)
     short_name: Iron Ore
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: USD
     default_transform: YOY_PCT
@@ -661,6 +675,7 @@ indicators:
     name: Gold Spot / Futures Benchmark (USD/oz)
     short_name: Gold
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: USD
     default_transform: YOY_PCT
@@ -673,6 +688,7 @@ indicators:
     name: European Natural Gas TTF (USD/MMBtu)
     short_name: EU NatGas TTF
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: USD
     default_transform: YOY_PCT
@@ -685,6 +701,7 @@ indicators:
     name: Australian Thermal Coal Benchmark (USD/mt)
     short_name: AU Thermal Coal
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: USD
     default_transform: YOY_PCT
@@ -697,6 +714,7 @@ indicators:
     name: Soybeans Benchmark (USD)
     short_name: Soybeans
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: USD
     default_transform: YOY_PCT

@@ -31,6 +31,7 @@ TransformType = Literal[
     "DIFF_BPS",
     "LEVEL",
 ]
+DataKindType = Literal["published", "market"]
 PublicationStatusType = Literal[
     "ACTIVE",
     "DISCONTINUED_SPLICED",
@@ -134,6 +135,7 @@ class IndicatorDef(BaseModel):
     staleness_buffer_days: int
     anomaly_mad_threshold: float = 6.0
     higher_is_expansionary: bool | None = True
+    data_kind: DataKindType = "published"
     description: str = ""
 
 

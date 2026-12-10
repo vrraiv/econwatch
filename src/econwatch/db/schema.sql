@@ -32,9 +32,12 @@ CREATE TABLE IF NOT EXISTS dim_indicators (
     staleness_buffer_days       INTEGER NOT NULL,
     anomaly_mad_threshold       DOUBLE NOT NULL DEFAULT 6.0,
     higher_is_expansionary      BOOLEAN,
+    data_kind                   VARCHAR NOT NULL DEFAULT 'published',
     description                 TEXT,
     updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE dim_indicators ADD COLUMN IF NOT EXISTS data_kind VARCHAR DEFAULT 'published';
 
 -- 1. CANONICAL SERIES REGISTRY
 CREATE TABLE IF NOT EXISTS series_registry (

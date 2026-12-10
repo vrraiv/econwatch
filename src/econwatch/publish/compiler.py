@@ -146,7 +146,8 @@ def compile_static_shards(
         indicators_rows = conn.execute(
             """
             SELECT indicator_code, name, short_name, category, default_frequency,
-                   default_units, default_transform, higher_is_expansionary, description
+                   default_units, default_transform, higher_is_expansionary, description,
+                   COALESCE(data_kind, 'published') AS data_kind
             FROM dim_indicators
             """
         ).fetchall()
@@ -336,6 +337,7 @@ def compile_static_shards(
             "defaultTransform": r[6],
             "higherIsExpansionary": r[7],
             "description": r[8],
+            "dataKind": r[9] or "published",
         }
         for r in indicators_rows
     }
@@ -549,6 +551,7 @@ def compile_static_shards(
                     "shortName": ind_info.get("shortName", ind_code),
                     "category": cat,
                     "categoryLabel": THEME_LABELS.get(cat, cat),
+                    "dataKind": ind_info.get("dataKind", "published"),
                     "frequency": freq,
                     "displayUnit": unit_label,
                     "higherIsExpansionary": ind_info.get("higherIsExpansionary"),
