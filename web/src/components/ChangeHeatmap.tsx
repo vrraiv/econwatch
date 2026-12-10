@@ -102,6 +102,29 @@ function formatCalendarDay(isoDate: string): string {
 
 const DEFAULT_CALENDAR_LIMIT = 200;
 
+const FALLBACK_MARKET_INDICATOR_CODES = new Set([
+  "FX_SPOT_USD",
+  "REER",
+  "EQUITY_INDEX",
+  "YIELD_02Y",
+  "YIELD_10Y",
+  "CREDIT_SPREAD_HY",
+  "INFLATION_BREAKEVEN_10Y",
+]);
+
+function isPublishedCalendarSeries(series: ChangeTrackerSeries): boolean {
+  if (series.dataKind) {
+    return series.dataKind === "published";
+  }
+  if (
+    FALLBACK_MARKET_INDICATOR_CODES.has(series.indicatorCode) ||
+    series.indicatorCode.startsWith("COMM_")
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function offsetIsoDate(baseIso: string, daysBack: number): string {
   const dt = new Date(`${baseIso}T00:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() - daysBack);
@@ -337,10 +360,11 @@ export function ChangeHeatmap({
   }, [shard, sinceDate, dateBasis, tierFilter, regionFilter, search, countryByIso]);
 
   const chronologicalFeed = useMemo(() => {
+    const publishedOnly = evaluated.allItems.filter((ev) => isPublishedCalendarSeries(ev.series));
     const filtered =
       calendarDirection === "all"
-        ? evaluated.allItems
-        : evaluated.allItems.filter((ev) => ev.direction === calendarDirection);
+        ? publishedOnly
+        : publishedOnly.filter((ev) => ev.direction === calendarDirection);
 
     const sorted = [...filtered].sort((a, b) => {
       // 1. Chronological newest day first
@@ -438,8 +462,8 @@ export function ChangeHeatmap({
               <span className="truncate">Chronological Changes</span>
             </h3>
             <p className="mt-0.5 text-[11px] text-slate-400">
-              {chronologicalFeed.totalCount.toLocaleString()} prints since {sinceDate} · G10 first,
-              A–Z within day
+              {chronologicalFeed.totalCount.toLocaleString()} published prints since {sinceDate} ·
+              excl. market prices · G10 first, A–Z
             </p>
           </div>
           <span className="shrink-0 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">

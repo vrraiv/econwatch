@@ -244,8 +244,8 @@ def sync_registry_to_duckdb(
                         indicator_code, name, short_name, category, default_frequency,
                         default_units, default_transform, expected_release_lag_days,
                         staleness_buffer_days, anomaly_mad_threshold, higher_is_expansionary,
-                        description, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                        data_kind, description, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                     """,
                     [
                         ind.code,
@@ -259,6 +259,7 @@ def sync_registry_to_duckdb(
                         ind.staleness_buffer_days,
                         ind.anomaly_mad_threshold,
                         ind.higher_is_expansionary,
+                        ind.data_kind,
                         ind.description,
                     ],
                 )

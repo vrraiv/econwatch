@@ -26,12 +26,15 @@ export interface CountryMeta {
   activeSeriesCount?: number;
 }
 
+export type IndicatorDataKind = "published" | "market";
+
 export interface IndicatorMeta {
   code: string;
   name: string;
   shortName: string;
   category: string;
   categoryLabel: string;
+  dataKind?: IndicatorDataKind;
   defaultFrequency: string;
   defaultUnits: string;
   defaultTransform: string;
@@ -139,6 +142,7 @@ export interface ReleaseEvent {
   shortName: string;
   category: string;
   categoryLabel: string;
+  dataKind?: IndicatorDataKind;
   frequency: string;
   obsDate: string;
   period: string;
@@ -277,6 +281,7 @@ export interface ChangeTrackerSeries {
   shortName: string;
   category: string;
   categoryLabel: string;
+  dataKind?: IndicatorDataKind;
   frequency: string;
   displayUnit: string;
   higherIsExpansionary: boolean | null;
