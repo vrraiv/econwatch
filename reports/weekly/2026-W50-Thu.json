@@ -1203,7 +1203,7 @@
       "source": "Federal Reserve Board",
       "publishedDate": "2026-12-09",
       "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
-      "takeaway": "Voting 12–0 on December 9, the FOMC hiked the federal funds rate 25bp to 4.00%–4.25% (IORB to 4.15%), citing strong economic activity, robust productivity and capital investment, and elevated inflation. The hawkish move aligns with EconWatch's 3.25% +4Q CPI and 4.85% +4Q 10Y yield projections alongside USA Q4 GDP tracking at 2.34% QoQ SAAR (+0.46pp 45D).",
+      "takeaway": "Voting 12–0 on December 9, the FOMC hiked the federal funds rate 25bp to 4.00%–4.25% (IORB to 4.15%), with Chair Kevin Warsh citing strong economic activity, robust capital investment and productivity, and elevated inflation while projections pointed to 4.6% by end-2027 (two more 25bp hikes). The hawkish stance aligns with EconWatch's 3.25% +4Q CPI and 4.85% +4Q 10Y yield projections alongside USA Q4 GDP tracking at 2.34% QoQ SAAR (+0.46pp 45D).",
       "tags": [
         "USA",
         "FOMC",
@@ -1218,7 +1218,7 @@
       "source": "Bank of Canada",
       "publishedDate": "2026-12-09",
       "url": "https://www.bankofcanada.ca/2026/12/fad-press-release-2026-12-09/",
-      "takeaway": "The Bank of Canada lifted its target for the overnight rate by 25bp to 2.75% (Bank Rate 3.00%) on December 9, following October's hike to 2.50%. Governor Tiff Macklem pointed to firmer-than-expected economic resilience, tighter capacity, and above-target inflation—consistent with EconWatch's 3.44% SAAR Q4 GDP nowcast and 2.55% +4Q CPI forecast.",
+      "takeaway": "The Bank of Canada lifted its target for the overnight rate by 25bp to 2.75% (Bank Rate 3.00%) on December 9, following October's hike to 2.50%. Governing Council pointed to upward H1 national accounts revisions (2.4% growth across Q1–Q3 2026), reduced economic slack, and elevated producer and import price pressures—consistent with EconWatch's 3.44% SAAR Q4 GDP nowcast and 2.55% +4Q CPI forecast.",
       "tags": [
         "CAN",
         "BoC",
@@ -1227,15 +1227,15 @@
       ]
     },
     {
-      "headline": "RBA Unanimously Holds Cash Rate at 4.85% While Flagging Sticky Inflation Risks",
-      "region": "Australia",
-      "source": "Reserve Bank of Australia",
-      "publishedDate": "2026-12-08",
-      "url": "https://www.rba.gov.au/media-releases/2026/mr-26-33.html",
-      "takeaway": "After 125bp of cumulative hikes earlier in 2026, the RBA Board unanimously held the cash rate at 4.85% on December 8 as tight policy cools housing and labor demand. Still, policymakers warned inflation may remain above 3% through much of 2027 amid energy cost pass-through and capacity constraints—matching EconWatch's 3.35% +4Q CPI projection.",
+      "headline": "SNB Holds Policy Rate at 0% and Lifts 2027–28 Inflation Forecasts to 0.9%",
+      "region": "Switzerland",
+      "source": "CEO Magazine Poland (SNB Assessment)",
+      "publishedDate": "2026-12-10",
+      "url": "https://ceo.com.pl/en/snb-zero-rate-inflation-forecast-december-2026/",
+      "takeaway": "The Swiss National Bank kept its policy rate unchanged at 0% on December 10—widening its policy gap with the Fed to 4.00–4.25pp—even as Swiss November CPI rose to 1.4% YoY and 2027–28 inflation forecasts edged up from 0.8% to 0.9%. The SNB noted AI investment is supporting global growth while high energy prices weigh, aligning with EconWatch's 1.00% +4Q CPI and 2.08% SAAR Q4 GDP tracking (-0.84pp 45D).",
       "tags": [
-        "AUS",
-        "RBA",
+        "CHE",
+        "SNB",
         "MonetaryPolicy",
         "Inflation"
       ]
@@ -1246,7 +1246,7 @@
       "source": "Lianhe Zaobao (NBS Data)",
       "publishedDate": "2026-12-09",
       "url": "https://www.zaobao.com.sg/en/finance/china/chinas-cpi-and-ppi-inflation-ease-november-analysts-expect-inflation-remain-low-next-year",
-      "takeaway": "China NBS data on December 9 showed November CPI eased to 0.6% YoY (-0.2% MoM, in line with consensus) with core CPI steady at 0.8% YoY on soft consumer demand, while PPI moderated from October's 5.7% to 5.3% YoY (-0.3% MoM) alongside lower Brent crude (-6.1% 1M) and metals. Subdued consumer inflation matches EconWatch's 0.65% +4Q CPI and 4.67% YoY Q4 GDP tracking.",
+      "takeaway": "China NBS data on December 9 showed November CPI eased to 0.6% YoY (down from 0.7% in October) with core CPI steady at 0.8% YoY on soft consumer demand, while PPI moderated from October's 5.7% to 5.3% YoY alongside lower Brent crude (-6.06% 1M) and metals (-7.58% 1M copper). Subdued consumer inflation matches EconWatch's 0.65% +4Q CPI and 4.67% YoY Q4 GDP tracking.",
       "tags": [
         "CHN",
         "CPI",
@@ -1261,7 +1261,7 @@
       "source": "KPMG / REC & S&P Global",
       "publishedDate": "2026-12-07",
       "url": "https://kpmg.com/uk/en/media/press-releases/2026/12/kpmg-and-rec-uk-report-on-jobs-december-2026.html",
-      "takeaway": "Compiled by S&P Global and released December 7, the UK Report on Jobs showed permanent placements fell for a second straight month and temporary billings posted their steepest drop in over a year as candidate supply expanded and starting-salary inflation cooled to its slowest pace since May. Global PMI commentary remains mixed, with J.P. Morgan Global Manufacturing PMI cooling to 52.4 in November while Software & Services led Sector PMI expansion.",
+      "takeaway": "Compiled by S&P Global and released December 7, the UK Report on Jobs showed permanent placements fell for a second straight month (48.0) and temp billings posted their steepest drop since September 2025 (46.9) as candidate supply expanded and starting-salary inflation cooled to its slowest pace since May. Paired with UK Services PMI accelerating to 53.3 while Services Employment fell to 47.9 and Global Manufacturing PMI cooling to 52.4, survey momentum points to growth led by tech/services alongside softer hiring.",
       "tags": [
         "GBR",
         "PMI",
