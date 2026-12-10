@@ -140,6 +140,7 @@ interface ResponsiveInspectorProps {
   children: ReactNode;
   emptyState: ReactNode;
   className?: string;
+  scrollRestoreKey?: string;
 }
 
 /**
@@ -153,6 +154,7 @@ export function ResponsiveInspector({
   children,
   emptyState,
   className = "",
+  scrollRestoreKey,
 }: ResponsiveInspectorProps) {
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const [isBelowXl, setIsBelowXl] = useState<boolean>(() =>
@@ -206,6 +208,7 @@ export function ResponsiveInspector({
   // Wide Desktop (`>=1280px`): direct grid item with `self-start sticky` so it sticks across the full grid row height
   return (
     <div
+      data-scroll-restore={scrollRestoreKey}
       className={`sticky top-[calc(var(--header-h)+12px)] max-h-[calc(100dvh-var(--header-h)-24px)] min-w-0 self-start overflow-x-hidden overflow-y-auto rounded-xl border border-slate-700/80 bg-slate-900 p-4 ${className}`}
     >
       {open ? children : emptyState}

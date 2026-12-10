@@ -1,16 +1,29 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, CalendarClock, ExternalLink, Minus, X } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowLeft,
+  ArrowUpRight,
+  CalendarClock,
+  CalendarDays,
+  ExternalLink,
+  Minus,
+  X,
+} from "lucide-react";
 import type { ChangeTrackerSeries, ChangeTrackerShard, CountryMeta } from "../types";
 import { Card, CardBleed, CardSection } from "./ui/Card";
 import { ResponsiveInspector } from "./ui/DetailSheet";
 import { Segmented } from "./ui/Segmented";
 import { TierRegionFilter } from "./ui/TierRegionFilter";
 import {
+  compactNumber,
+  compactPeriod,
   microThemeLabel,
   shortThemeLabel,
   type RegionFilter,
   type TierFilter,
 } from "./ui/constants";
+
+export type CalendarDirectionFilter = "all" | "improving" | "declining";
 
 export interface ChangeHeatmapPersistedState {
   sinceDate: string;
@@ -19,6 +32,7 @@ export interface ChangeHeatmapPersistedState {
   regionFilter: RegionFilter;
   search: string;
   selectedCell: { iso: string; theme: string | "ALL" } | null;
+  calendarDirection?: CalendarDirectionFilter;
 }
 
 interface ChangeHeatmapProps {
@@ -65,6 +79,28 @@ const BASIS_OPTIONS = [
     label: "Reference Period",
   },
 ] as const;
+
+const CALENDAR_FILTER_OPTIONS = [
+  { value: "all", label: "All", shortLabel: "All" },
+  { value: "improving", label: "Improv.", shortLabel: "Up" },
+  { value: "declining", label: "Declin.", shortLabel: "Down" },
+] as const;
+
+const DAY_HEADER_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function formatCalendarDay(isoDate: string): string {
+  const dt = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  return DAY_HEADER_FORMATTER.format(dt);
+}
+
+const DEFAULT_CALENDAR_LIMIT = 200;
 
 function offsetIsoDate(baseIso: string, daysBack: number): string {
   const dt = new Date(`${baseIso}T00:00:00Z`);
@@ -126,6 +162,14 @@ export function ChangeHeatmap({
   const [selectedCell, setSelectedCell] = useState<{ iso: string; theme: string | "ALL" } | null>(
     persistedState?.selectedCell ?? null,
   );
+  const [calendarDirection, setCalendarDirection] = useState<CalendarDirectionFilter>(
+    persistedState?.calendarDirection ?? "all",
+  );
+  const [calendarLimit, setCalendarLimit] = useState<number>(DEFAULT_CALENDAR_LIMIT);
+
+  useEffect(() => {
+    setCalendarLimit(DEFAULT_CALENDAR_LIMIT);
+  }, [sinceDate, dateBasis, tierFilter, regionFilter, search, calendarDirection]);
 
   useEffect(() => {
     onPersistState?.({
@@ -135,8 +179,18 @@ export function ChangeHeatmap({
       regionFilter,
       search,
       selectedCell,
+      calendarDirection,
     });
-  }, [sinceDate, dateBasis, tierFilter, regionFilter, search, selectedCell, onPersistState]);
+  }, [
+    sinceDate,
+    dateBasis,
+    tierFilter,
+    regionFilter,
+    search,
+    selectedCell,
+    calendarDirection,
+    onPersistState,
+  ]);
 
   const countryByIso = useMemo(() => {
     const m = new Map<string, CountryMeta>();
@@ -155,6 +209,7 @@ export function ChangeHeatmap({
     const rowTotals = new Map<string, CellSummary>();
     const themeTotals = new Map<string, CellSummary>();
     const activeIsosSet = new Set<string>();
+    const allItems: EvaluatedChange[] = [];
 
     let totalUpdated = 0;
     let totalImproving = 0;
@@ -245,6 +300,7 @@ export function ChangeHeatmap({
       addSummary(cellMap, `${s.countryIso}|${s.category}`, ev);
       addSummary(rowTotals, s.countryIso, ev);
       addSummary(themeTotals, s.category, ev);
+      allItems.push(ev);
     }
 
     const groupedCountries: { region: string; isos: string[] }[] = [];
@@ -271,6 +327,7 @@ export function ChangeHeatmap({
       rowTotals,
       themeTotals,
       groupedCountries,
+      allItems,
       totalUpdated,
       totalImproving,
       totalDeclining,
@@ -278,6 +335,77 @@ export function ChangeHeatmap({
       totalRevisions,
     };
   }, [shard, sinceDate, dateBasis, tierFilter, regionFilter, search, countryByIso]);
+
+  const chronologicalFeed = useMemo(() => {
+    const filtered =
+      calendarDirection === "all"
+        ? evaluated.allItems
+        : evaluated.allItems.filter((ev) => ev.direction === calendarDirection);
+
+    const sorted = [...filtered].sort((a, b) => {
+      // 1. Chronological newest day first
+      if (a.latestDate !== b.latestDate) {
+        return b.latestDate.localeCompare(a.latestDate);
+      }
+      // 2. Within day: G10 first, then Economy A -> Z
+      const ga = countryByIso.get(a.series.countryIso)?.isG10 ? 0 : 1;
+      const gb = countryByIso.get(b.series.countryIso)?.isG10 ? 0 : 1;
+      if (ga !== gb) return ga - gb;
+      const nameA = countryByIso.get(a.series.countryIso)?.name ?? a.series.countryName;
+      const nameB = countryByIso.get(b.series.countryIso)?.name ?? b.series.countryName;
+      const cmpName = nameA.localeCompare(nameB);
+      if (cmpName !== 0) return cmpName;
+      const cmpIso = a.series.countryIso.localeCompare(b.series.countryIso);
+      if (cmpIso !== 0) return cmpIso;
+      // 3. Within same economy & day: Indicator A -> Z
+      return a.series.shortName.localeCompare(b.series.shortName);
+    });
+
+    const visible = sorted.slice(0, calendarLimit);
+    const days: {
+      date: string;
+      label: string;
+      improving: number;
+      declining: number;
+      totalInDay: number;
+      items: EvaluatedChange[];
+    }[] = [];
+
+    const totalByDay = new Map<string, { total: number; improving: number; declining: number }>();
+    for (const ev of sorted) {
+      let bucket = totalByDay.get(ev.latestDate);
+      if (!bucket) {
+        bucket = { total: 0, improving: 0, declining: 0 };
+        totalByDay.set(ev.latestDate, bucket);
+      }
+      bucket.total += 1;
+      if (ev.direction === "improving") bucket.improving += 1;
+      else if (ev.direction === "declining") bucket.declining += 1;
+    }
+
+    for (const ev of visible) {
+      let last = days[days.length - 1];
+      if (!last || last.date !== ev.latestDate) {
+        const totals = totalByDay.get(ev.latestDate);
+        last = {
+          date: ev.latestDate,
+          label: formatCalendarDay(ev.latestDate),
+          improving: totals?.improving ?? 0,
+          declining: totals?.declining ?? 0,
+          totalInDay: totals?.total ?? 0,
+          items: [],
+        };
+        days.push(last);
+      }
+      last.items.push(ev);
+    }
+
+    return {
+      totalCount: sorted.length,
+      visibleCount: visible.length,
+      days,
+    };
+  }, [evaluated.allItems, calendarDirection, calendarLimit, countryByIso]);
 
   const drillItems = useMemo<EvaluatedChange[]>(() => {
     if (!selectedCell) return [];
@@ -298,7 +426,178 @@ export function ChangeHeatmap({
 
   const inspectorTitle = selectedCell
     ? `${selectedCell.iso} — ${countryByIso.get(selectedCell.iso)?.name ?? selectedCell.iso}`
-    : "Theme Cell Inspector";
+    : "Chronological Changes";
+
+  const renderCalendarFeed = (variant: "desktop" | "mobile") => (
+    <div className="min-w-0 space-y-2.5">
+      <div className="flex min-w-0 flex-col gap-2 border-b border-slate-800 pb-2.5">
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-white">
+              <CalendarDays className="h-4 w-4 shrink-0 text-cyan-400" />
+              <span className="truncate">Chronological Changes</span>
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              {chronologicalFeed.totalCount.toLocaleString()} prints since {sinceDate} · G10 first,
+              A–Z within day
+            </p>
+          </div>
+          <span className="shrink-0 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+            {dateBasis === "release" ? "Release" : "Ref Period"}
+          </span>
+        </div>
+
+        <Segmented
+          options={CALENDAR_FILTER_OPTIONS}
+          value={calendarDirection}
+          onChange={setCalendarDirection}
+          ariaLabel="Filter chronological changes by direction"
+          className="w-full"
+        />
+      </div>
+
+      {chronologicalFeed.days.length === 0 ? (
+        <div className="py-8 text-center text-xs text-slate-400">
+          No indicator changes match the current filters since{" "}
+          <span className="font-mono text-cyan-200">{sinceDate}</span>.
+        </div>
+      ) : (
+        <div
+          data-scroll-restore={variant === "mobile" ? "change-monitor-calendar-mobile" : undefined}
+          className={
+            variant === "mobile"
+              ? "-mx-3 max-h-[600px] overflow-x-hidden overflow-y-auto md:-mx-4"
+              : "-mx-4"
+          }
+        >
+          {chronologicalFeed.days.map((day) => (
+            <div key={day.date}>
+              <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-y border-slate-700/80 bg-slate-950/95 px-3 py-1.5 backdrop-blur-xs">
+                <span className="truncate font-mono text-[11px] font-semibold text-cyan-200">
+                  {day.label}
+                </span>
+                <span className="shrink-0 font-mono text-[11px] text-slate-400">
+                  {day.totalInDay}
+                  {(day.improving > 0 || day.declining > 0) && (
+                    <>
+                      {" · "}
+                      <span className="text-emerald-300">+{day.improving}</span>
+                      <span className="text-slate-500">/</span>
+                      <span className="text-rose-300">-{day.declining}</span>
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-800/75">
+                {day.items.map((item) => {
+                  const deltaClass =
+                    item.direction === "improving"
+                      ? "bg-emerald-500/16 text-emerald-200 border-emerald-500/40"
+                      : item.direction === "declining"
+                        ? "bg-rose-500/16 text-rose-200 border-rose-500/40"
+                        : "bg-sky-500/16 text-sky-200 border-sky-500/40";
+                  const isG10 = countryByIso.get(item.series.countryIso)?.isG10;
+                  const unitSuffix = item.series.displayUnit.startsWith("%")
+                    ? "pp"
+                    : "";
+
+                  return (
+                    <button
+                      key={`${day.date}-${item.series.canonicalId}`}
+                      type="button"
+                      onClick={() =>
+                        onJumpToSeries(
+                          item.series.countryIso,
+                          item.series.indicatorCode,
+                          `Change Monitor · ${day.date}`,
+                        )
+                      }
+                      title={`${item.series.countryName} (${item.series.countryIso}) — ${item.series.shortName}: ${item.baselineVal.toFixed(2)} → ${item.latestVal.toFixed(2)} ${item.series.displayUnit}`}
+                      className="flex w-full min-w-0 items-start justify-between gap-2 px-3 py-2 text-left transition hover:bg-slate-800/70 focus:bg-slate-800/70 focus:outline-none"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`shrink-0 font-mono text-xs font-bold ${
+                              isG10 ? "text-cyan-300" : "text-slate-200"
+                            }`}
+                          >
+                            {item.series.countryIso}
+                          </span>
+                          <span className="truncate text-[11px] text-slate-400">
+                            {item.series.countryName}
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                            · {compactPeriod(item.series.latestPeriod)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate text-xs font-medium text-slate-100">
+                          {item.series.shortName}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right font-mono">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span className="text-xs font-semibold text-white">
+                            {compactNumber(item.latestVal)}
+                            <span className="ml-0.5 text-[10px] font-normal text-slate-400">
+                              {item.series.displayUnit}
+                            </span>
+                          </span>
+                          <span
+                            className={`rounded border px-1 py-0.5 text-[10px] font-semibold leading-none ${deltaClass}`}
+                          >
+                            {item.delta > 0 ? "+" : ""}
+                            {compactNumber(item.delta)}
+                            {unitSuffix}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-400">
+                          prev {compactNumber(item.baselineVal)}
+                          {item.series.revisionDelta !== null &&
+                            Math.abs(item.series.revisionDelta) > 1e-4 && (
+                              <span className="ml-1 text-indigo-300">
+                                · rev {item.series.revisionDelta > 0 ? "+" : ""}
+                                {compactNumber(item.series.revisionDelta)}
+                              </span>
+                            )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          {chronologicalFeed.visibleCount < chronologicalFeed.totalCount && (
+            <div className="flex items-center justify-between gap-2 border-t border-slate-800 px-3 py-2.5">
+              <span className="font-mono text-[11px] text-slate-400">
+                Showing {chronologicalFeed.visibleCount} of {chronologicalFeed.totalCount}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCalendarLimit((n) => n + DEFAULT_CALENDAR_LIMIT)}
+                  className="min-h-7 rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800"
+                >
+                  +{Math.min(DEFAULT_CALENDAR_LIMIT, chronologicalFeed.totalCount - chronologicalFeed.visibleCount)} more
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCalendarLimit(chronologicalFeed.totalCount)}
+                  className="min-h-7 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[11px] font-medium text-cyan-100 transition hover:bg-cyan-500/25"
+                >
+                  Show all
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <section className="space-y-4">
@@ -682,24 +981,30 @@ export function ChangeHeatmap({
           </CardBleed>
         </Card>
 
-        {/* Accessible Inspector (Bottom-sheet < xl, Sticky side panel xl:+) */}
+        {/* Mobile/Tablet Chronological Changes Calendar (second table directly below heatmap on < xl) */}
+        <Card className="xl:hidden">{renderCalendarFeed("mobile")}</Card>
+
+        {/* Accessible Inspector (Bottom-sheet < xl; Sticky side panel xl:+ showing Chronological Calendar by default or Cell Inspector on click) */}
         <ResponsiveInspector
           open={Boolean(selectedCell)}
           onClose={() => setSelectedCell(null)}
           title={inspectorTitle}
           className="xl:col-span-4"
-          emptyState={
-            <div className="py-8 text-center text-xs text-slate-300">
-              Select any economy row or theme cell on the left to inspect individual indicator
-              moves, baseline vs. latest values, and multi-vintage revisions since{" "}
-              <span className="font-mono text-cyan-200">{sinceDate}</span>.
-            </div>
-          }
+          scrollRestoreKey="change-monitor-calendar-desktop"
+          emptyState={renderCalendarFeed("desktop")}
         >
           {selectedCell && (
             <div className="min-w-0 space-y-3">
               <div className="flex min-w-0 items-start justify-between gap-2 border-b border-slate-700 pb-2.5">
                 <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCell(null)}
+                    className="mb-1.5 hidden items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 text-[11px] font-medium text-cyan-100 transition hover:bg-cyan-500/25 xl:inline-flex"
+                  >
+                    <ArrowLeft className="h-3 w-3 shrink-0" />
+                    <span>All Chronological Changes</span>
+                  </button>
                   <h3 className="truncate text-sm font-semibold text-white">{inspectorTitle}</h3>
                   <p className="mt-0.5 text-xs text-slate-300">
                     {selectedCell.theme === "ALL"
