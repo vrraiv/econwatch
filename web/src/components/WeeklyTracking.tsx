@@ -15,10 +15,14 @@ import { compactNumber, compactPeriod } from "./ui/constants";
 
 interface WeeklyTrackingProps {
   shard: WeeklyReportsIndexShard | null;
-  onJumpToSeries: (iso3: string, indicatorCode: string) => void;
-  onOpenForecast: (iso3?: string, indicatorCode?: string) => void;
-  onOpenGlobalTrade?: () => void;
-  onOpenGlobalMarkets?: (subTab: "financial" | "commodities") => void;
+  selectedWeekId?: string;
+  onSelectWeekId?: (weekId: string) => void;
+  releaseFilter?: "all" | "improving" | "declining";
+  onChangeReleaseFilter?: (filter: "all" | "improving" | "declining") => void;
+  onJumpToSeries: (iso3: string, indicatorCode: string, contextLabel?: string) => void;
+  onOpenForecast: (iso3?: string, indicatorCode?: string, contextLabel?: string) => void;
+  onOpenGlobalTrade?: (contextLabel?: string) => void;
+  onOpenGlobalMarkets?: (subTab: "financial" | "commodities", contextLabel?: string) => void;
 }
 
 function fmtSigned(v: number | null | undefined, digits = 2, suffix = ""): string {
@@ -39,14 +43,25 @@ const RELEASE_FILTER_OPTIONS = [
 
 export function WeeklyTracking({
   shard,
+  selectedWeekId: controlledWeekId,
+  onSelectWeekId,
+  releaseFilter: controlledReleaseFilter,
+  onChangeReleaseFilter,
   onJumpToSeries,
   onOpenForecast,
   onOpenGlobalTrade,
   onOpenGlobalMarkets,
 }: WeeklyTrackingProps) {
   const reports = shard?.reports ?? [];
-  const [selectedWeekId, setSelectedWeekId] = useState<string>(reports[0]?.weekId ?? "");
-  const [releaseFilter, setReleaseFilter] = useState<"all" | "improving" | "declining">("all");
+  const [internalWeekId, setInternalWeekId] = useState<string>(reports[0]?.weekId ?? "");
+  const [internalReleaseFilter, setInternalReleaseFilter] = useState<
+    "all" | "improving" | "declining"
+  >("all");
+
+  const selectedWeekId = controlledWeekId ?? internalWeekId;
+  const setSelectedWeekId = onSelectWeekId ?? setInternalWeekId;
+  const releaseFilter = controlledReleaseFilter ?? internalReleaseFilter;
+  const setReleaseFilter = onChangeReleaseFilter ?? setInternalReleaseFilter;
 
   const activeReport = useMemo(() => {
     if (reports.length === 0) return null;
@@ -178,7 +193,7 @@ export function WeeklyTracking({
             {/* Financial Stress */}
             <button
               type="button"
-              onClick={() => onOpenGlobalMarkets?.("financial")}
+              onClick={() => onOpenGlobalMarkets?.("financial", "Global Pulse · Financial")}
               className="min-w-0 rounded-lg border border-slate-700/80 bg-slate-950/75 p-2.5 text-left transition hover:border-cyan-500/50"
             >
               <div className="flex items-center justify-between gap-2">
@@ -206,7 +221,7 @@ export function WeeklyTracking({
             {/* Global Trade */}
             <button
               type="button"
-              onClick={() => onOpenGlobalTrade?.()}
+              onClick={() => onOpenGlobalTrade?.("Global Pulse · Trade")}
               className="min-w-0 rounded-lg border border-slate-700/80 bg-slate-950/75 p-2.5 text-left transition hover:border-cyan-500/50"
             >
               <div className="flex items-center justify-between gap-2">
@@ -231,7 +246,7 @@ export function WeeklyTracking({
             {/* Commodities */}
             <button
               type="button"
-              onClick={() => onOpenGlobalMarkets?.("commodities")}
+              onClick={() => onOpenGlobalMarkets?.("commodities", "Global Pulse · Commodities")}
               className="min-w-0 rounded-lg border border-slate-700/80 bg-slate-950/75 p-2.5 text-left transition hover:border-cyan-500/50"
             >
               <div className="flex items-center justify-between gap-2">
@@ -275,7 +290,7 @@ export function WeeklyTracking({
           </div>
           <button
             type="button"
-            onClick={() => onOpenForecast()}
+            onClick={() => onOpenForecast(undefined, undefined, "Forecast Moves")}
             className="min-h-8 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/25"
           >
             Open Forecast Studio →
@@ -301,11 +316,17 @@ export function WeeklyTracking({
                   key={row.countryIso}
                   role="button"
                   tabIndex={0}
-                  onClick={() => onOpenForecast(row.countryIso, "GDP_REAL")}
+                  onClick={() =>
+                    onOpenForecast(row.countryIso, "GDP_REAL", `Forecast Moves · ${row.countryIso}`)
+                  }
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      onOpenForecast(row.countryIso, "GDP_REAL");
+                      onOpenForecast(
+                        row.countryIso,
+                        "GDP_REAL",
+                        `Forecast Moves · ${row.countryIso}`,
+                      );
                     }
                   }}
                   className="block w-full cursor-pointer px-3 py-2.5 text-left transition hover:bg-slate-800/65 focus:bg-slate-800/65 focus:outline-none md:px-4"
@@ -436,7 +457,10 @@ export function WeeklyTracking({
           </div>
 
           <CardBleed className="border-t border-slate-800">
-            <div className="max-h-[540px] overflow-x-hidden overflow-y-auto">
+            <div
+              data-scroll-restore="weekly-what-changed"
+              className="max-h-[540px] overflow-x-hidden overflow-y-auto"
+            >
               <table className="w-full table-fixed text-left text-xs">
                 <thead className="sticky top-0 z-10 border-b border-slate-700 bg-slate-900 text-[11px] text-slate-300">
                   <tr>
@@ -457,11 +481,21 @@ export function WeeklyTracking({
                       <tr
                         key={`${rel.canonicalId}-${rel.period}`}
                         tabIndex={0}
-                        onClick={() => onJumpToSeries(rel.countryIso, rel.indicatorCode)}
+                        onClick={() =>
+                          onJumpToSeries(
+                            rel.countryIso,
+                            rel.indicatorCode,
+                            `What Changed · ${rel.countryIso}`,
+                          )
+                        }
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            onJumpToSeries(rel.countryIso, rel.indicatorCode);
+                            onJumpToSeries(
+                              rel.countryIso,
+                              rel.indicatorCode,
+                              `What Changed · ${rel.countryIso}`,
+                            );
                           }
                         }}
                         className="cursor-pointer transition hover:bg-slate-800/70 focus:bg-slate-800/70 focus:outline-none"

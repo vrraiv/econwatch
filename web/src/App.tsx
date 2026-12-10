@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowUpRight, Download, ExternalLink } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUpRight, Download, ExternalLink, X } from "lucide-react";
 import { api } from "./api";
 import { AppHeader, type WorkspaceTab } from "./components/AppHeader";
-import { ChangeHeatmap } from "./components/ChangeHeatmap";
+import { ChangeHeatmap, type ChangeHeatmapPersistedState } from "./components/ChangeHeatmap";
 import { ForecastStudio } from "./components/ForecastStudio";
 import { FxValuationStudio } from "./components/FxValuationStudio";
 import { GlobalMarketsStudio, type GlobalMarketsSubTab } from "./components/GlobalMarketsStudio";
@@ -10,6 +10,17 @@ import { GlobalTradeSection } from "./components/GlobalTradeSection";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
 import { WeeklyTracking } from "./components/WeeklyTracking";
 import { YieldCurveChart, type CurveLineSpec } from "./components/YieldCurveChart";
+import {
+  buildNavUrl,
+  captureInnerScrolls,
+  isNavSnapshot,
+  parseNavFromUrl,
+  scheduleScrollRestore,
+  TAB_LABELS,
+  type DrilldownOrigin,
+  type NavSnapshot,
+  type WeeklyReleaseFilter,
+} from "./navigation";
 import { Card, CardBleed, CardSection } from "./components/ui/Card";
 import { useRevealDetail } from "./components/ui/DetailSheet";
 import {
@@ -253,26 +264,48 @@ export interface ForecastFocusRequest {
   nonce: number;
 }
 
+function readInitialNav(): Partial<NavSnapshot> {
+  if (typeof window === "undefined") return { tab: "heatmap" };
+  if (isNavSnapshot(window.history.state)) {
+    return window.history.state;
+  }
+  return parseNavFromUrl(window.location.search);
+}
+
 export default function App() {
-  const [tab, setTab] = useState<WorkspaceTab>("heatmap");
+  const initialNavRef = useRef<Partial<NavSnapshot> | null>(null);
+  if (initialNavRef.current === null) {
+    initialNavRef.current = readInitialNav();
+  }
+  const initialNav = initialNavRef.current;
+
+  const [tab, setTab] = useState<WorkspaceTab>(initialNav.tab ?? "heatmap");
+  const [activeDrilldown, setActiveDrilldown] = useState<DrilldownOrigin | null>(
+    initialNav.drilldown ?? null,
+  );
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [heatmap, setHeatmap] = useState<HeatmapCell[]>([]);
   const [tradePulse, setTradePulse] = useState<TradePulseScalars | null>(null);
   const [globalTradeShard, setGlobalTradeShard] = useState<GlobalTradeShard | null>(null);
   const [globalTradeLoading, setGlobalTradeLoading] = useState<boolean>(false);
-  const [globalTradeFocusNonce, setGlobalTradeFocusNonce] = useState<number>(0);
+  const [globalTradeFocusNonce, setGlobalTradeFocusNonce] = useState<number>(
+    initialNav.tab === "heatmap" && initialNav.section === "global_trade" ? 1 : 0,
+  );
   const globalTradeRef = useRef<HTMLDivElement | null>(null);
   const [globalMarketsShard, setGlobalMarketsShard] = useState<GlobalMarketsShard | null>(null);
-  const [globalMarketsSubTab, setGlobalMarketsSubTab] =
-    useState<GlobalMarketsSubTab>("financial");
+  const [globalMarketsSubTab, setGlobalMarketsSubTab] = useState<GlobalMarketsSubTab>(
+    initialNav.globalMarketsSubTab ?? "financial",
+  );
   const [error, setError] = useState<string | null>(null);
 
   // Economy workspace state
-  const [selectedIso, setSelectedIso] = useState<string>("USA");
+  const [selectedIso, setSelectedIso] = useState<string>(initialNav.selectedIso ?? "USA");
   const [economyShard, setEconomyShard] = useState<EconomyShard | null>(null);
   const [selectedThemeFilter, setSelectedThemeFilter] = useState<string>("ALL");
-  const [selectedIndicatorCode, setSelectedIndicatorCode] = useState<string>("GDP_REAL");
+  const [selectedIndicatorCode, setSelectedIndicatorCode] = useState<string>(
+    initialNav.selectedIndicatorCode ?? "GDP_REAL",
+  );
   const [transformMode, setTransformMode] = useState<ChartTransformMode>("default");
   const [rangeWindow, setRangeWindow] = useState<RangeWindow>("10Y");
   const [vintageView, setVintageView] = useState<"impact" | "history">("impact");
@@ -299,10 +332,24 @@ export default function App() {
 
   // Forecasts, FX Valuation, Change Tracker, Weekly Tracking & Hygiene state
   const [forecastsShard, setForecastsShard] = useState<ForecastsShard | null>(null);
-  const [forecastFocus, setForecastFocus] = useState<ForecastFocusRequest | null>(null);
+  const [forecastFocus, setForecastFocus] = useState<ForecastFocusRequest | null>(() =>
+    initialNav.forecastIso
+      ? {
+          iso: initialNav.forecastIso,
+          indicator: initialNav.forecastIndicator,
+          nonce: Date.now(),
+        }
+      : null,
+  );
   const [fxValuation, setFxValuation] = useState<FxValuationShard | null>(null);
   const [changeTracker, setChangeTracker] = useState<ChangeTrackerShard | null>(null);
+  const [changeHeatmapState, setChangeHeatmapState] =
+    useState<ChangeHeatmapPersistedState | null>(null);
   const [weeklyReports, setWeeklyReports] = useState<WeeklyReportsIndexShard | null>(null);
+  const [weeklyEdition, setWeeklyEdition] = useState<string>(initialNav.weeklyEdition ?? "");
+  const [weeklyReleaseFilter, setWeeklyReleaseFilter] = useState<WeeklyReleaseFilter>(
+    initialNav.weeklyReleaseFilter ?? "all",
+  );
   const [health, setHealth] = useState<QualityHealthShard | null>(null);
   const [heatmapTheme, setHeatmapTheme] = useState<string>("HEADLINE");
   const [heatmapLens, setHeatmapLens] = useResponsiveLens<string>("0", "ALL", 1280);
@@ -345,33 +392,323 @@ export default function App() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const goTo = useCallback((nextTab: WorkspaceTab) => {
-    setTab(nextTab);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0 });
+  const navStateRef = useRef({
+    tab,
+    selectedIso,
+    selectedIndicatorCode,
+    forecastFocus,
+    globalMarketsSubTab,
+    weeklyEdition,
+    weeklyReleaseFilter,
+    activeDrilldown,
+  });
+  navStateRef.current = {
+    tab,
+    selectedIso,
+    selectedIndicatorCode,
+    forecastFocus,
+    globalMarketsSubTab,
+    weeklyEdition,
+    weeklyReleaseFilter,
+    activeDrilldown,
+  };
+
+  const buildCurrentSnapshot = useCallback(
+    (overrides?: Partial<NavSnapshot>): NavSnapshot => {
+      const cur = navStateRef.current;
+      return {
+        __ewNav: 1,
+        tab: cur.tab,
+        selectedIso: cur.selectedIso,
+        selectedIndicatorCode: cur.selectedIndicatorCode,
+        forecastIso: cur.forecastFocus?.iso,
+        forecastIndicator: cur.forecastFocus?.indicator,
+        globalMarketsSubTab: cur.globalMarketsSubTab,
+        weeklyEdition: cur.weeklyEdition || undefined,
+        weeklyReleaseFilter: cur.weeklyReleaseFilter,
+        scrollY: typeof window !== "undefined" ? Math.round(window.scrollY) : 0,
+        innerScrolls: captureInnerScrolls(),
+        drilldown: cur.activeDrilldown,
+        ...overrides,
+      };
+    },
+    [],
+  );
+
+  const pendingScrollRestoreRef = useRef<{
+    tab: WorkspaceTab;
+    scrollY: number;
+    innerScrolls?: Record<string, number>;
+  } | null>(null);
+
+  const pushHistoryEntry = useCallback(
+    (nextSnap: NavSnapshot) => {
+      pendingScrollRestoreRef.current = null;
+      if (typeof window === "undefined") return;
+      const currentSnap = buildCurrentSnapshot();
+      try {
+        window.history.replaceState(currentSnap, "", buildNavUrl(currentSnap));
+        window.history.pushState(nextSnap, "", buildNavUrl(nextSnap));
+      } catch {
+        // Ignore history restrictions in sandboxed/opaque origins
+      }
+      setActiveDrilldown(nextSnap.drilldown ?? null);
+    },
+    [buildCurrentSnapshot],
+  );
+
+  const replaceHistoryEntry = useCallback(
+    (overrides: Partial<NavSnapshot>) => {
+      if (typeof window === "undefined") return;
+      const nextSnap = buildCurrentSnapshot(overrides);
+      try {
+        window.history.replaceState(nextSnap, "", buildNavUrl(nextSnap));
+      } catch {
+        // Ignore history restrictions in sandboxed/opaque origins
+      }
+    },
+    [buildCurrentSnapshot],
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const prevScrollRestoration = window.history.scrollRestoration;
+    if ("scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
     }
-  }, []);
+
+    if (!isNavSnapshot(window.history.state)) {
+      const seeded = buildCurrentSnapshot({
+        scrollY: Math.round(window.scrollY),
+        section:
+          initialNavRef.current?.tab === "heatmap" &&
+          initialNavRef.current?.section === "global_trade"
+            ? "global_trade"
+            : undefined,
+      });
+      try {
+        window.history.replaceState(seeded, "", buildNavUrl(seeded));
+      } catch {
+        // Ignore history restrictions in sandboxed/opaque origins
+      }
+    }
+
+    const onPopState = (event: PopStateEvent) => {
+      const snap: NavSnapshot = isNavSnapshot(event.state)
+        ? event.state
+        : {
+            __ewNav: 1,
+            tab: "heatmap",
+            scrollY: 0,
+            drilldown: null,
+            ...parseNavFromUrl(window.location.search),
+          };
+
+      setTab(snap.tab);
+      setActiveDrilldown(snap.drilldown ?? null);
+
+      if (snap.tab === "economy") {
+        if (snap.selectedIso) setSelectedIso(snap.selectedIso);
+        if (snap.selectedIndicatorCode) setSelectedIndicatorCode(snap.selectedIndicatorCode);
+      } else if (snap.tab === "forecasts") {
+        if (snap.forecastIso) {
+          setForecastFocus({
+            iso: snap.forecastIso,
+            indicator: snap.forecastIndicator,
+            nonce: Date.now(),
+          });
+        } else {
+          setForecastFocus(null);
+        }
+      } else if (snap.tab === "global_markets" && snap.globalMarketsSubTab) {
+        setGlobalMarketsSubTab(snap.globalMarketsSubTab);
+      } else if (snap.tab === "weekly") {
+        if (snap.weeklyEdition !== undefined) setWeeklyEdition(snap.weeklyEdition);
+        if (snap.weeklyReleaseFilter) setWeeklyReleaseFilter(snap.weeklyReleaseFilter);
+      }
+
+      if (snap.tab === "heatmap" && snap.section === "global_trade" && snap.scrollY === 0) {
+        pendingScrollRestoreRef.current = null;
+        setGlobalTradeFocusNonce((n) => n + 1);
+      } else {
+        const scrollY = snap.scrollY ?? 0;
+        const innerScrolls = snap.innerScrolls;
+        const hasTarget =
+          scrollY > 0 || (innerScrolls !== undefined && Object.keys(innerScrolls).length > 0);
+        pendingScrollRestoreRef.current = hasTarget
+          ? { tab: snap.tab, scrollY, innerScrolls }
+          : null;
+        scheduleScrollRestore(scrollY, innerScrolls);
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      if ("scrollRestoration" in window.history && prevScrollRestoration) {
+        window.history.scrollRestoration = prevScrollRestoration;
+      }
+    };
+  }, [buildCurrentSnapshot]);
+
+  useEffect(() => {
+    const pending = pendingScrollRestoreRef.current;
+    if (!pending || pending.tab !== tab) return;
+    const shardReady =
+      (tab === "heatmap" && heatmap.length > 0) ||
+      (tab === "weekly" && weeklyReports !== null) ||
+      (tab === "changes" && changeTracker !== null) ||
+      (tab === "economy" && economyShard !== null) ||
+      (tab === "theme" && themeShard !== null) ||
+      (tab === "releases" && releases.length > 0) ||
+      (tab === "forecasts" && forecastsShard !== null) ||
+      (tab === "fx" && fxValuation !== null) ||
+      (tab === "global_markets" && globalMarketsShard !== null) ||
+      (tab === "yield_curves" && yieldCurves.length > 0) ||
+      (tab === "health" && health !== null);
+    if (!shardReady) return;
+    pendingScrollRestoreRef.current = null;
+    scheduleScrollRestore(pending.scrollY, pending.innerScrolls);
+  }, [
+    tab,
+    heatmap.length,
+    weeklyReports,
+    changeTracker,
+    economyShard,
+    themeShard,
+    releases.length,
+    forecastsShard,
+    fxValuation,
+    globalMarketsShard,
+    yieldCurves.length,
+    health,
+  ]);
+
+  const goTo = useCallback(
+    (nextTab: WorkspaceTab) => {
+      const cur = navStateRef.current;
+      if (nextTab === cur.tab) {
+        if (typeof window !== "undefined") {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+        return;
+      }
+      const nextSnap: NavSnapshot = {
+        __ewNav: 1,
+        tab: nextTab,
+        selectedIso: cur.selectedIso,
+        selectedIndicatorCode: cur.selectedIndicatorCode,
+        forecastIso: nextTab === "forecasts" ? cur.forecastFocus?.iso : undefined,
+        forecastIndicator: nextTab === "forecasts" ? cur.forecastFocus?.indicator : undefined,
+        globalMarketsSubTab: cur.globalMarketsSubTab,
+        weeklyEdition: cur.weeklyEdition || undefined,
+        weeklyReleaseFilter: cur.weeklyReleaseFilter,
+        scrollY: 0,
+        drilldown: null,
+      };
+      pushHistoryEntry(nextSnap);
+      setTab(nextTab);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0 });
+      }
+    },
+    [pushHistoryEntry],
+  );
 
   const jumpToSeries = useCallback(
-    (iso3: string, indicatorCode: string) => {
+    (iso3: string, indicatorCode: string, contextLabel?: string) => {
+      const cur = navStateRef.current;
+      const drilldown: DrilldownOrigin | null =
+        cur.tab !== "economy"
+          ? {
+              fromTab: cur.tab,
+              fromLabel: TAB_LABELS[cur.tab],
+              contextLabel: contextLabel ?? `${iso3} · ${indicatorCode}`,
+            }
+          : cur.activeDrilldown;
+
+      const nextSnap: NavSnapshot = {
+        __ewNav: 1,
+        tab: "economy",
+        selectedIso: iso3,
+        selectedIndicatorCode: indicatorCode,
+        scrollY: 0,
+        drilldown,
+      };
+      pushHistoryEntry(nextSnap);
       setSelectedIso(iso3);
       setSelectedThemeFilter("ALL");
       setSelectedIndicatorCode(indicatorCode);
-      goTo("economy");
+      setTab("economy");
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0 });
+      }
     },
-    [goTo],
+    [pushHistoryEntry],
+  );
+
+  const jumpToEconomy = useCallback(
+    (iso3: string, contextLabel?: string) => {
+      const cur = navStateRef.current;
+      const drilldown: DrilldownOrigin | null =
+        cur.tab !== "economy"
+          ? {
+              fromTab: cur.tab,
+              fromLabel: TAB_LABELS[cur.tab],
+              contextLabel: contextLabel ?? iso3,
+            }
+          : cur.activeDrilldown;
+
+      const nextSnap: NavSnapshot = {
+        __ewNav: 1,
+        tab: "economy",
+        selectedIso: iso3,
+        selectedIndicatorCode: cur.selectedIndicatorCode,
+        scrollY: 0,
+        drilldown,
+      };
+      pushHistoryEntry(nextSnap);
+      setSelectedIso(iso3);
+      setTab("economy");
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0 });
+      }
+    },
+    [pushHistoryEntry],
   );
 
   const openForecast = useCallback(
-    (iso3?: string, indicatorCode?: string) => {
+    (iso3?: string, indicatorCode?: string, contextLabel?: string) => {
+      const cur = navStateRef.current;
+      const drilldown: DrilldownOrigin | null =
+        cur.tab !== "forecasts"
+          ? {
+              fromTab: cur.tab,
+              fromLabel: TAB_LABELS[cur.tab],
+              contextLabel: contextLabel ?? (iso3 ? `${iso3} Forecast` : undefined),
+            }
+          : cur.activeDrilldown;
+
+      const nextSnap: NavSnapshot = {
+        __ewNav: 1,
+        tab: "forecasts",
+        forecastIso: iso3,
+        forecastIndicator: indicatorCode,
+        scrollY: 0,
+        drilldown,
+      };
+      pushHistoryEntry(nextSnap);
       if (iso3) {
         setForecastFocus({ iso: iso3, indicator: indicatorCode, nonce: Date.now() });
       } else {
         setForecastFocus(null);
       }
-      goTo("forecasts");
+      setTab("forecasts");
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0 });
+      }
     },
-    [goTo],
+    [pushHistoryEntry],
   );
 
   const loadGlobalTrade = useCallback(() => {
@@ -384,27 +721,120 @@ export default function App() {
       .finally(() => setGlobalTradeLoading(false));
   }, [globalTradeShard, globalTradeLoading]);
 
-  const openGlobalTrade = useCallback(() => {
-    loadGlobalTrade();
-    setTab("heatmap");
-    setGlobalTradeFocusNonce((n) => n + 1);
-  }, [loadGlobalTrade]);
+  const openGlobalTrade = useCallback(
+    (contextLabel?: string) => {
+      loadGlobalTrade();
+      const cur = navStateRef.current;
+      if (cur.tab !== "heatmap") {
+        const nextSnap: NavSnapshot = {
+          __ewNav: 1,
+          tab: "heatmap",
+          section: "global_trade",
+          scrollY: 0,
+          drilldown: {
+            fromTab: cur.tab,
+            fromLabel: TAB_LABELS[cur.tab],
+            contextLabel: contextLabel ?? "Global Trade",
+          },
+        };
+        pushHistoryEntry(nextSnap);
+        setTab("heatmap");
+      }
+      setGlobalTradeFocusNonce((n) => n + 1);
+    },
+    [loadGlobalTrade, pushHistoryEntry],
+  );
 
   const openGlobalMarkets = useCallback(
+    (subTab: GlobalMarketsSubTab, contextLabel?: string) => {
+      const cur = navStateRef.current;
+      const drilldown: DrilldownOrigin | null =
+        cur.tab !== "global_markets"
+          ? {
+              fromTab: cur.tab,
+              fromLabel: TAB_LABELS[cur.tab],
+              contextLabel:
+                contextLabel ??
+                (subTab === "commodities" ? "Commodities" : "Financial Conditions"),
+            }
+          : cur.activeDrilldown;
+
+      const nextSnap: NavSnapshot = {
+        __ewNav: 1,
+        tab: "global_markets",
+        globalMarketsSubTab: subTab,
+        scrollY: 0,
+        drilldown,
+      };
+      pushHistoryEntry(nextSnap);
+      setGlobalMarketsSubTab(subTab);
+      setTab("global_markets");
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0 });
+      }
+    },
+    [pushHistoryEntry],
+  );
+
+  const handleDrilldownBack = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.history.back();
+    }
+  }, []);
+
+  const dismissDrilldown = useCallback(() => {
+    setActiveDrilldown(null);
+    replaceHistoryEntry({ drilldown: null });
+  }, [replaceHistoryEntry]);
+
+  const handleSelectIso = useCallback(
+    (iso: string) => {
+      setSelectedIso(iso);
+      replaceHistoryEntry({ selectedIso: iso });
+    },
+    [replaceHistoryEntry],
+  );
+
+  const handleSelectIndicator = useCallback(
+    (code: string) => {
+      setSelectedIndicatorCode(code);
+      replaceHistoryEntry({ selectedIndicatorCode: code });
+    },
+    [replaceHistoryEntry],
+  );
+
+  const handleSelectWeeklyEdition = useCallback(
+    (weekId: string) => {
+      setWeeklyEdition(weekId);
+      replaceHistoryEntry({ weeklyEdition: weekId || undefined });
+    },
+    [replaceHistoryEntry],
+  );
+
+  const handleChangeWeeklyFilter = useCallback(
+    (filter: WeeklyReleaseFilter) => {
+      setWeeklyReleaseFilter(filter);
+      replaceHistoryEntry({ weeklyReleaseFilter: filter });
+    },
+    [replaceHistoryEntry],
+  );
+
+  const handleGlobalMarketsSubTabChange = useCallback(
     (subTab: GlobalMarketsSubTab) => {
       setGlobalMarketsSubTab(subTab);
-      goTo("global_markets");
+      replaceHistoryEntry({ globalMarketsSubTab: subTab });
     },
-    [goTo],
+    [replaceHistoryEntry],
   );
 
   useEffect(() => {
     if (globalTradeFocusNonce === 0 || tab !== "heatmap") return;
+    loadGlobalTrade();
     const id = window.requestAnimationFrame(() => {
       globalTradeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     return () => window.cancelAnimationFrame(id);
-  }, [globalTradeFocusNonce, tab, globalTradeShard]);
+  }, [globalTradeFocusNonce, tab, globalTradeShard, loadGlobalTrade]);
 
   useEffect(() => {
     Promise.all([api.getManifest(), api.getCatalog(), api.getHeatmap()])
@@ -413,7 +843,10 @@ export default function App() {
         setCatalog(cat);
         setHeatmap(hm.cells);
         setTradePulse(hm.tradePulse ?? null);
-        if (mf.activeEconomies.length > 0 && !mf.activeEconomies.includes("USA")) {
+        if (
+          mf.activeEconomies.length > 0 &&
+          !mf.activeEconomies.includes(navStateRef.current.selectedIso)
+        ) {
           setSelectedIso(mf.activeEconomies[0]);
         }
       })
@@ -951,6 +1384,39 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-[1600px] p-3 md:p-4">
+        {activeDrilldown && (
+          <div
+            role="region"
+            aria-label="Drill-down navigation"
+            className="mb-3 flex min-w-0 items-center justify-between gap-2 rounded-xl border border-cyan-500/35 bg-cyan-950/35 px-2.5 py-2 sm:px-3"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDrilldownBack}
+                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/20 px-2.5 py-1 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                <span>Back to {activeDrilldown.fromLabel}</span>
+              </button>
+              {activeDrilldown.contextLabel && (
+                <span className="hidden min-w-0 truncate font-mono text-[11px] text-slate-300 sm:inline">
+                  from {activeDrilldown.contextLabel}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={dismissDrilldown}
+              aria-label="Dismiss back banner"
+              title="Dismiss"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* 1. GLOBAL REGIME MATRIX (Table #1 — Zero-Scroll Thematic 3-Col Lenses) */}
         {tab === "heatmap" && (
           <section className="space-y-4">
@@ -1057,7 +1523,7 @@ export default function App() {
                   {tradePulse ? (
                     <button
                       type="button"
-                      onClick={openGlobalTrade}
+                      onClick={() => openGlobalTrade()}
                       className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-md border border-cyan-500/35 bg-cyan-500/12 px-2 py-1 font-mono text-[11px] font-medium text-cyan-200 transition hover:bg-cyan-500/20"
                     >
                       <span className="truncate sm:hidden">
@@ -1111,10 +1577,7 @@ export default function App() {
                         <td className="truncate px-2 py-2 font-medium md:px-3">
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedIso(c.iso3);
-                              goTo("economy");
-                            }}
+                            onClick={() => jumpToEconomy(c.iso3, `${c.iso3} · ${c.name}`)}
                             title={`${c.iso3} — ${c.name} (${c.activeSeriesCount} series)`}
                             className="max-w-full truncate text-left hover:text-cyan-300"
                           >
@@ -1138,7 +1601,9 @@ export default function App() {
                             <td key={col.code} className="p-1">
                               <button
                                 type="button"
-                                onClick={() => jumpToSeries(c.iso3, col.code)}
+                                onClick={() =>
+                                  jumpToSeries(c.iso3, col.code, `${c.iso3} · ${col.shortName}`)
+                                }
                                 title={`${c.name} — ${col.name}: ${formatVal(cell.latestValue)} ${cell.displayUnit} (${cell.latestPeriod})`}
                                 className={`w-full min-w-0 rounded border px-1.5 py-1 text-left transition hover:ring-1 hover:ring-cyan-400 ${zscoreBadgeClass(cell.zscore5y, cell.higherIsExpansionary)}`}
                               >
@@ -1191,6 +1656,10 @@ export default function App() {
         {tab === "weekly" && (
           <WeeklyTracking
             shard={weeklyReports}
+            selectedWeekId={weeklyEdition}
+            onSelectWeekId={handleSelectWeeklyEdition}
+            releaseFilter={weeklyReleaseFilter}
+            onChangeReleaseFilter={handleChangeWeeklyFilter}
             onJumpToSeries={jumpToSeries}
             onOpenForecast={openForecast}
             onOpenGlobalTrade={openGlobalTrade}
@@ -1204,6 +1673,8 @@ export default function App() {
             shard={changeTracker}
             themes={catalog?.themes ?? []}
             countries={catalog?.countries ?? []}
+            persistedState={changeHeatmapState}
+            onPersistState={setChangeHeatmapState}
             onJumpToSeries={jumpToSeries}
           />
         )}
@@ -1215,7 +1686,7 @@ export default function App() {
               <SingleEconomyPicker
                 countries={activeCountries}
                 selectedIso={selectedIso}
-                onSelect={setSelectedIso}
+                onSelect={handleSelectIso}
               />
             </Card>
 
@@ -1227,7 +1698,7 @@ export default function App() {
                 selectedCode={focusedSeries?.indicatorCode ?? selectedIndicatorCode}
                 selectedThemeFilter={selectedThemeFilter}
                 onThemeFilterChange={setSelectedThemeFilter}
-                onSelectIndicator={setSelectedIndicatorCode}
+                onSelectIndicator={handleSelectIndicator}
               />
 
               {/* Wide Desktop Sticky Indicator Sidebar (xl:+) */}
@@ -1262,14 +1733,17 @@ export default function App() {
                   </div>
                 </Card>
 
-                <div className="min-h-0 flex-1 divide-y divide-slate-800/80 overflow-x-hidden overflow-y-auto rounded-xl border border-slate-700/80 bg-slate-900">
+                <div
+                  data-scroll-restore="economy-indicator-list"
+                  className="min-h-0 flex-1 divide-y divide-slate-800/80 overflow-x-hidden overflow-y-auto rounded-xl border border-slate-700/80 bg-slate-900"
+                >
                   {activeEconomySeriesList.map((s) => {
                     const selected = s.indicatorCode === focusedSeries?.indicatorCode;
                     return (
                       <button
                         key={s.canonicalId}
                         type="button"
-                        onClick={() => setSelectedIndicatorCode(s.indicatorCode)}
+                        onClick={() => handleSelectIndicator(s.indicatorCode)}
                         className={`flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition ${
                           selected
                             ? "bg-cyan-500/15 ring-1 ring-inset ring-cyan-500/40"
@@ -2987,7 +3461,11 @@ export default function App() {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    jumpToSeries(r.countryIso, r.indicatorCode);
+                                    jumpToSeries(
+                                      r.countryIso,
+                                      r.indicatorCode,
+                                      `${r.countryIso} · ${r.releaseDate}`,
+                                    );
                                   }}
                                   className="inline-flex min-h-7 items-center gap-1 rounded-md border border-cyan-500/50 bg-cyan-500/20 px-2.5 py-1 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/30"
                                 >
@@ -3037,7 +3515,7 @@ export default function App() {
           <GlobalMarketsStudio
             shard={globalMarketsShard}
             activeSubTab={globalMarketsSubTab}
-            onSubTabChange={setGlobalMarketsSubTab}
+            onSubTabChange={handleGlobalMarketsSubTabChange}
           />
         )}
 
