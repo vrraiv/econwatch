@@ -5,6 +5,9 @@
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
+  "build": {
+    "command": "npm --prefix web install --no-audit --no-fund && npm --prefix web run build"
+  },
   "assets": {
     "directory": "./web/dist",
     "binding": "ASSETS",
