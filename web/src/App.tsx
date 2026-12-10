@@ -1,10 +1,12 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowUpRight, Download, ExternalLink } from "lucide-react";
 import { api } from "./api";
 import { AppHeader, type WorkspaceTab } from "./components/AppHeader";
 import { ChangeHeatmap } from "./components/ChangeHeatmap";
 import { ForecastStudio } from "./components/ForecastStudio";
 import { FxValuationStudio } from "./components/FxValuationStudio";
+import { GlobalMarketsStudio, type GlobalMarketsSubTab } from "./components/GlobalMarketsStudio";
+import { GlobalTradeSection } from "./components/GlobalTradeSection";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
 import { WeeklyTracking } from "./components/WeeklyTracking";
 import { YieldCurveChart, type CurveLineSpec } from "./components/YieldCurveChart";
@@ -38,6 +40,8 @@ import type {
   EconomyShard,
   ForecastsShard,
   FxValuationShard,
+  GlobalMarketsShard,
+  GlobalTradeShard,
   HeatmapCell,
   IndicatorMeta,
   Manifest,
@@ -45,6 +49,7 @@ import type {
   ReleaseEvent,
   SeriesDetail,
   ThemeShard,
+  TradePulseScalars,
   WeeklyReportsIndexShard,
   YieldCurveEntry,
 } from "./types";
@@ -253,6 +258,14 @@ export default function App() {
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [heatmap, setHeatmap] = useState<HeatmapCell[]>([]);
+  const [tradePulse, setTradePulse] = useState<TradePulseScalars | null>(null);
+  const [globalTradeShard, setGlobalTradeShard] = useState<GlobalTradeShard | null>(null);
+  const [globalTradeLoading, setGlobalTradeLoading] = useState<boolean>(false);
+  const [globalTradeFocusNonce, setGlobalTradeFocusNonce] = useState<number>(0);
+  const globalTradeRef = useRef<HTMLDivElement | null>(null);
+  const [globalMarketsShard, setGlobalMarketsShard] = useState<GlobalMarketsShard | null>(null);
+  const [globalMarketsSubTab, setGlobalMarketsSubTab] =
+    useState<GlobalMarketsSubTab>("financial");
   const [error, setError] = useState<string | null>(null);
 
   // Economy workspace state
@@ -361,12 +374,45 @@ export default function App() {
     [goTo],
   );
 
+  const loadGlobalTrade = useCallback(() => {
+    if (globalTradeShard || globalTradeLoading) return;
+    setGlobalTradeLoading(true);
+    api
+      .getGlobalTrade()
+      .then((gt) => setGlobalTradeShard(gt))
+      .catch(() => setGlobalTradeShard(null))
+      .finally(() => setGlobalTradeLoading(false));
+  }, [globalTradeShard, globalTradeLoading]);
+
+  const openGlobalTrade = useCallback(() => {
+    loadGlobalTrade();
+    setTab("heatmap");
+    setGlobalTradeFocusNonce((n) => n + 1);
+  }, [loadGlobalTrade]);
+
+  const openGlobalMarkets = useCallback(
+    (subTab: GlobalMarketsSubTab) => {
+      setGlobalMarketsSubTab(subTab);
+      goTo("global_markets");
+    },
+    [goTo],
+  );
+
+  useEffect(() => {
+    if (globalTradeFocusNonce === 0 || tab !== "heatmap") return;
+    const id = window.requestAnimationFrame(() => {
+      globalTradeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [globalTradeFocusNonce, tab, globalTradeShard]);
+
   useEffect(() => {
     Promise.all([api.getManifest(), api.getCatalog(), api.getHeatmap()])
       .then(([mf, cat, hm]) => {
         setManifest(mf);
         setCatalog(cat);
         setHeatmap(hm.cells);
+        setTradePulse(hm.tradePulse ?? null);
         if (mf.activeEconomies.length > 0 && !mf.activeEconomies.includes("USA")) {
           setSelectedIso(mf.activeEconomies[0]);
         }
@@ -439,6 +485,12 @@ export default function App() {
         .then((fx) => setFxValuation(fx))
         .catch(() => setFxValuation(null));
     }
+    if (tab === "global_markets" && globalMarketsShard === null) {
+      api
+        .getGlobalMarkets()
+        .then((gm) => setGlobalMarketsShard(gm))
+        .catch(() => setGlobalMarketsShard(null));
+    }
     if (tab === "forecasts" && forecastsShard === null) {
       api
         .getForecasts()
@@ -457,6 +509,7 @@ export default function App() {
     yieldCurves.length,
     forecastsShard,
     fxValuation,
+    globalMarketsShard,
     changeTracker,
     weeklyReports,
     health,
@@ -976,27 +1029,60 @@ export default function App() {
             </Card>
 
             <Card className="space-y-2.5">
-              {heatmapMatrix.lensGroups.length > 1 && (
+              {(heatmapMatrix.lensGroups.length > 1 || tradePulse) && (
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <LensSwitcherBar
-                    lenses={heatmapMatrix.lensGroups}
-                    activeLens={
-                      heatmapLens === "ALL" ||
-                      heatmapMatrix.lensGroups.some((g) => g.id === heatmapLens)
-                        ? heatmapLens
-                        : "0"
-                    }
-                    onChange={setHeatmapLens}
-                    allLens={{
-                      id: "ALL",
-                      label: `All (${heatmapMatrix.cols.length})`,
-                      minScreen: "xl",
-                    }}
-                    label="Indicators:"
-                  />
-                  <span className="text-[11px] text-slate-400">
-                    Tap any cell to inspect series history
-                  </span>
+                  {heatmapMatrix.lensGroups.length > 1 ? (
+                    <LensSwitcherBar
+                      lenses={heatmapMatrix.lensGroups}
+                      activeLens={
+                        heatmapLens === "ALL" ||
+                        heatmapMatrix.lensGroups.some((g) => g.id === heatmapLens)
+                          ? heatmapLens
+                          : "0"
+                      }
+                      onChange={setHeatmapLens}
+                      allLens={{
+                        id: "ALL",
+                        label: `All (${heatmapMatrix.cols.length})`,
+                        minScreen: "xl",
+                      }}
+                      label="Indicators:"
+                    />
+                  ) : (
+                    <span className="text-[11px] text-slate-400">
+                      Tap any cell to inspect series history
+                    </span>
+                  )}
+
+                  {tradePulse ? (
+                    <button
+                      type="button"
+                      onClick={openGlobalTrade}
+                      className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-md border border-cyan-500/35 bg-cyan-500/12 px-2 py-1 font-mono text-[11px] font-medium text-cyan-200 transition hover:bg-cyan-500/20"
+                    >
+                      <span className="truncate sm:hidden">
+                        World trade{" "}
+                        {tradePulse.worldTrade3m3m !== null
+                          ? `${tradePulse.worldTrade3m3m >= 0 ? "+" : ""}${tradePulse.worldTrade3m3m.toFixed(1)}%`
+                          : "—"}
+                        {tradePulse.cpbPeriod ? ` · ${tradePulse.cpbPeriod.slice(5)}` : ""} ↓
+                      </span>
+                      <span className="hidden truncate sm:inline">
+                        World trade{" "}
+                        {tradePulse.worldTrade3m3m !== null
+                          ? `${tradePulse.worldTrade3m3m >= 0 ? "+" : ""}${tradePulse.worldTrade3m3m.toFixed(1)}% 3m/3m`
+                          : "—"}
+                        {tradePulse.gscpi !== null
+                          ? ` · GSCPI ${tradePulse.gscpi >= 0 ? "+" : ""}${tradePulse.gscpi.toFixed(2)}σ`
+                          : ""}
+                        {tradePulse.cpbPeriod ? ` · ${tradePulse.cpbPeriod}` : ""} ↓
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">
+                      Tap any cell to inspect series history
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -1090,6 +1176,14 @@ export default function App() {
                 </table>
               </CardBleed>
             </Card>
+
+            {/* 1A-2. GLOBAL TRADE & SUPPLY CHAINS (Sibling Card — independent of country filters above) */}
+            <GlobalTradeSection
+              shard={globalTradeShard}
+              loading={globalTradeLoading}
+              onRequestLoad={loadGlobalTrade}
+              sectionRef={globalTradeRef}
+            />
           </section>
         )}
 
@@ -1099,6 +1193,8 @@ export default function App() {
             shard={weeklyReports}
             onJumpToSeries={jumpToSeries}
             onOpenForecast={openForecast}
+            onOpenGlobalTrade={openGlobalTrade}
+            onOpenGlobalMarkets={openGlobalMarkets}
           />
         )}
 
@@ -2935,6 +3031,15 @@ export default function App() {
 
         {/* 6. FX FAIR VALUE STUDIO */}
         {tab === "fx" && <FxValuationStudio shard={fxValuation} />}
+
+        {/* 6B. GLOBAL MARKETS STUDIO (Financial Conditions & Commodities) */}
+        {tab === "global_markets" && (
+          <GlobalMarketsStudio
+            shard={globalMarketsShard}
+            activeSubTab={globalMarketsSubTab}
+            onSubTabChange={setGlobalMarketsSubTab}
+          />
+        )}
 
         {/* 7. MULTI-MODEL FORECAST STUDIO */}
         {tab === "forecasts" && (

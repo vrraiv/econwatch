@@ -14,6 +14,15 @@ from econwatch.config import Settings, get_settings
 from econwatch.db.connection import connect_warehouse
 from econwatch.forecasting.panel import is_native_yoy
 from econwatch.fx.valuation import compile_fx_valuation_shard
+from econwatch.global_pulse.analytics import (
+    build_global_backdrop_snapshot,
+    extract_trade_pulse_scalars,
+    load_global_series_map,
+)
+from econwatch.global_pulse.compiler import (
+    compile_global_markets_shard,
+    compile_global_trade_shard,
+)
 from econwatch.markets.curve_pipeline import compile_yield_curves_shard
 from econwatch.quality.transforms import (
     build_series_revision_summary,
@@ -271,6 +280,30 @@ def compile_static_shards(
             ORDER BY country_iso, obs_date ASC
             """
         ).fetchall()
+
+        global_series_map = load_global_series_map(conn)
+        global_backdrop = build_global_backdrop_snapshot(
+            conn,
+            series_map=global_series_map,
+            as_of=as_of or date.today(),
+        )
+        trade_pulse_scalars = extract_trade_pulse_scalars(global_backdrop)
+        _, gt_bytes = compile_global_trade_shard(
+            conn,
+            target_dir,
+            built_at=built_at,
+            as_of=as_of or date.today(),
+            series_map=global_series_map,
+        )
+        _, gm_bytes = compile_global_markets_shard(
+            conn,
+            target_dir,
+            built_at=built_at,
+            as_of=as_of or date.today(),
+            series_map=global_series_map,
+        )
+        bytes_written += gt_bytes + gm_bytes
+        files_written += 2
 
     # Index lookup maps
     countries_list = [
@@ -590,9 +623,12 @@ def compile_static_shards(
     files_written += 1
 
     # 4. Write Global Heatmap & Catalog shards
+    heatmap_payload: dict[str, Any] = {"builtAt": built_at, "cells": heatmap_cells}
+    if trade_pulse_scalars is not None:
+        heatmap_payload["tradePulse"] = trade_pulse_scalars
     bytes_written += _write_json(
         target_dir / "overview" / "heatmap_latest.json",
-        {"builtAt": built_at, "cells": heatmap_cells},
+        heatmap_payload,
     )
     files_written += 1
 

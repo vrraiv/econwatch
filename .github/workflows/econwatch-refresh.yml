@@ -113,16 +113,17 @@ jobs:
         env:
           INPUT_EDITION: ${{ inputs.edition }}
 
-      - name: Run markets-only daily refresh (FX spot, yield curves/TP, FX valuations)
+      - name: Run markets-only daily refresh (FX spot, yield curves/TP, FX valuations, global HF)
         if: inputs.mode == 'markets_only'
         run: |
           uv run econwatch registry sync
           uv run econwatch ingest --tier ALL --provider YFINANCE --start-date 1995-01-01
           uv run econwatch curves ingest
           uv run econwatch fx run
+          uv run econwatch global update --group hf
           uv run econwatch publish --r2
 
-      - name: Run full twice-weekly refresh (macro, curves, forecasts, FX, report, tests, R2)
+      - name: Run full twice-weekly refresh (macro, curves, forecasts, FX, global, report, tests, R2)
         if: inputs.mode == 'full'
         run: |
           uv run econwatch registry sync
@@ -131,6 +132,7 @@ jobs:
           uv run econwatch quality check --tier ALL
           uv run econwatch forecast run --tier CORE
           uv run econwatch fx run
+          uv run econwatch global update --group all
           uv run econwatch report weekly --edition "${{ steps.edition.outputs.edition_flag }}" --days "${{ steps.edition.outputs.days_flag }}"
           uv run pytest -v
           uv run econwatch publish --r2

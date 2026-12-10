@@ -4,11 +4,14 @@ import type {
   EconomyShard,
   ForecastsShard,
   FxValuationShard,
+  GlobalMarketsShard,
+  GlobalTradeShard,
   HeatmapCell,
   Manifest,
   QualityHealthShard,
   ReleaseEvent,
   ThemeShard,
+  TradePulseScalars,
   WeeklyReportsIndexShard,
   YieldCurvesShard,
 } from "./types";
@@ -57,7 +60,11 @@ export const api = {
   getManifest: () => fetchShard<Manifest>("manifest.json"),
   getCatalog: () => fetchShard<Catalog>("catalog.json"),
   getHeatmap: () =>
-    fetchShard<{ builtAt: string; cells: HeatmapCell[] }>("overview/heatmap_latest.json"),
+    fetchShard<{ builtAt: string; cells: HeatmapCell[]; tradePulse?: TradePulseScalars | null }>(
+      "overview/heatmap_latest.json",
+    ),
+  getGlobalTrade: () => fetchShard<GlobalTradeShard>("overview/global_trade.json"),
+  getGlobalMarkets: () => fetchShard<GlobalMarketsShard>("markets/global_markets.json"),
   getChangeTracker: () => fetchShard<ChangeTrackerShard>("overview/change_tracker.json"),
   getEconomy: (iso3: string) => fetchShard<EconomyShard>(`economies/${iso3}.json`),
   getTheme: (category: string) => fetchShard<ThemeShard>(`themes/${category}.json`),

@@ -23,6 +23,7 @@ export type WorkspaceTab =
   | "theme"
   | "yield_curves"
   | "fx"
+  | "global_markets"
   | "forecasts"
   | "releases"
   | "health";
@@ -79,6 +80,7 @@ export const NAV_DOMAINS: readonly DomainSpec[] = [
     views: [
       { tab: "fx", shortLabel: "FX", label: "FX Valuation", Icon: Scale },
       { tab: "yield_curves", shortLabel: "Curves", label: "Yield Curves", Icon: LineChart },
+      { tab: "global_markets", shortLabel: "Global", label: "Global Markets", Icon: Globe },
     ],
   },
   {
@@ -102,6 +104,7 @@ export const GROUP_OF: Record<WorkspaceTab, NavDomainId | null> = {
   releases: "explore",
   yield_curves: "markets",
   fx: "markets",
+  global_markets: "markets",
   forecasts: "forecasts",
   health: null,
 };

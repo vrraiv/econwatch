@@ -21,6 +21,7 @@ dependencies = [
     "statsmodels>=0.14.4",
     "tenacity>=9.0.0",
     "typer>=0.15.1",
+    "xlrd>=2.0.1",
     "yfinance>=0.2.50",
 ]
 

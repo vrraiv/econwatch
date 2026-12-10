@@ -11,6 +11,7 @@ import numpy as np
 
 from econwatch.config import Settings, get_settings
 from econwatch.db.connection import connect_warehouse
+from econwatch.global_pulse.analytics import build_global_backdrop_snapshot
 from econwatch.quality.transforms import summarize_series
 
 THEME_LABELS: dict[str, str] = {
@@ -181,6 +182,8 @@ def generate_weekly_report(
             QUALIFY origin_date = MAX(origin_date) OVER (PARTITION BY split_part(canonical_id, '.', 1))
             """
         ).fetchall()
+
+        global_pulse_snapshot = build_global_backdrop_snapshot(conn, as_of=today_dt)
 
     # Group observations by canonical_id
     obs_by_cid: dict[str, tuple[list[date], list[str], list[float], list[date | None]]] = {}
@@ -414,6 +417,8 @@ def generate_weekly_report(
         "forecastMoves": forecast_moves,
         "newsScan": existing_news,
     }
+    if global_pulse_snapshot:
+        report["globalPulse"] = global_pulse_snapshot
 
     out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"path": str(out_path), "report": report}

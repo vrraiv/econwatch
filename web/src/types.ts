@@ -469,6 +469,7 @@ export interface WeeklyReport {
   releaseHighlights: WeeklyReleaseHighlight[];
   forecastMoves: WeeklyForecastMove[];
   newsScan: WeeklyNewsScanItem[];
+  globalPulse?: GlobalBackdropSnapshot;
 }
 
 export interface WeeklyReportsIndexShard {
@@ -611,4 +612,227 @@ export interface FxValuationShard {
   };
   commodities: CommodityBenchmark[];
   currencies: FxValuationEntry[];
+}
+
+export interface TradePulseScalars {
+  worldTrade3m3m: number | null;
+  worldTradeYoy: number | null;
+  cpbPeriod: string | null;
+  gscpi: number | null;
+  gscpiPeriod: string | null;
+}
+
+export interface GlobalIngestStatus {
+  connectorId: string;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  status: string;
+  rowsWritten: number;
+  sourceVintage: string | null;
+  errorMessage: string | null;
+}
+
+export interface GlobalSeriesStats {
+  seriesKey: string;
+  name: string;
+  shortName: string;
+  region: string | null;
+  subgroup: string;
+  matrixGroup?: string;
+  sector?: string;
+  frequency: string;
+  units: string;
+  scaleKind: string;
+  polarity: string | null;
+  latestDate: string;
+  latestPeriod: string;
+  latestValue: number | null;
+  chg1w: number | null;
+  chg1m: number | null;
+  chg3m: number | null;
+  pctChg1m: number | null;
+  pctChg3m: number | null;
+  pctChgYtd: number | null;
+  pctChgYoy: number | null;
+  mom3m3m: number | null;
+  percentile2000: number | null;
+  regimeLabel: string | null;
+  aboveAvg: boolean | null;
+  historyCapped: boolean;
+  range3yPct: number | null;
+  range3yMin: number | null;
+  range3yMax: number | null;
+  isStale: boolean;
+}
+
+export interface GlobalBackdropSnapshot {
+  asOfDate: string;
+  financialConditions: {
+    regimeLabel: string | null;
+    ofrFsi: number | null;
+    ofrFsiChg1w: number | null;
+    ofrFsiChg1m: number | null;
+    ofrFsiPct: number | null;
+    ofrFsiDate: string | null;
+    ea20Ciss: number | null;
+    ea20CissChg1m: number | null;
+    ea20CissRegime: string | null;
+    ea20CissDate: string | null;
+    usNfci: number | null;
+    usNfciChg1m: number | null;
+    usNfciRegime: string | null;
+    fedFciG3y: number | null;
+    fedFciG1y: number | null;
+    fedFciGPeriod: string | null;
+    baa10yBps: number | null;
+    baa10yRegime: string | null;
+  };
+  globalTrade: {
+    worldTrade3m3m: number | null;
+    worldTradeYoy: number | null;
+    worldTradePricesYoy: number | null;
+    worldIpYoy: number | null;
+    cpbPeriod: string | null;
+    gscpi: number | null;
+    gscpiRegime: string | null;
+    gscpiPeriod: string | null;
+    bdry: number | null;
+    bdryChg1mPct: number | null;
+  };
+  commodities: {
+    wbTotalYoy: number | null;
+    wbEnergyYoy: number | null;
+    wbMetalsYoy: number | null;
+    wbFoodYoy: number | null;
+    wbPeriod: string | null;
+    brent: number | null;
+    brentChg1mPct: number | null;
+    brentDate: string | null;
+    copper: number | null;
+    copperChg1mPct: number | null;
+    gold: number | null;
+    goldChg1mPct: number | null;
+  };
+}
+
+export interface GlobalTradeRegionRow {
+  code: string;
+  group: "WORLD" | "ADVANCED" | "EMERGING";
+  label: string;
+  shortLabel: string;
+  latestPeriod: string;
+  tradeVol3m3m: number | null;
+  tradeVolYoy: number | null;
+  exportsYoy: number | null;
+  importsYoy: number | null;
+  exports3m3m: number | null;
+  imports3m3m: number | null;
+  tradePriceYoy: number | null;
+  totIndex: number | null;
+  totYoy: number | null;
+  history: {
+    dates: string[];
+    exportsYoy: (number | null)[];
+    importsYoy: (number | null)[];
+    totIndex: (number | null)[];
+  };
+}
+
+export interface GlobalTradeShard {
+  builtAt: string;
+  asOfDate: string;
+  cpbPeriod: string | null;
+  cpbVintage: string | null;
+  tradePulse: TradePulseScalars | null;
+  headlineKpis: {
+    worldTrade3m3m: number | null;
+    worldTradeYoy: number | null;
+    worldTradePricesYoy: number | null;
+    worldIpYoy: number | null;
+    gscpi: number | null;
+    gscpiPeriod: string | null;
+    gscpiRegime: string | null;
+    kilian: number | null;
+    kilianPeriod: string | null;
+    bdry: number | null;
+    bdryChg1mPct: number | null;
+    bdryDate: string | null;
+  };
+  worldChart: {
+    dates: string[];
+    periods: string[];
+    level: Record<string, (number | null)[]>;
+    yoy: Record<string, (number | null)[]>;
+    mom3m3m: Record<string, (number | null)[]>;
+  };
+  supplyChainChart: {
+    monthlyDates: string[];
+    gscpi: (number | null)[];
+    kilian: (number | null)[];
+    bdryDates: string[];
+    bdryValues: (number | null)[];
+  };
+  regions: GlobalTradeRegionRow[];
+  sourceStatuses: GlobalIngestStatus[];
+}
+
+export interface CommodityScoreboardRow extends GlobalSeriesStats {
+  sector: "ENERGY" | "INDUSTRIAL_METALS" | "PRECIOUS_METALS" | "AGRI_FERTILIZERS";
+  dates: string[];
+  values: (number | null)[];
+}
+
+export interface GlobalMarketsShard {
+  builtAt: string;
+  asOfDate: string;
+  percentileBaseline: string;
+  backdrop: GlobalBackdropSnapshot;
+  financialConditions: {
+    headlineRegime: string | null;
+    kpis: {
+      ofrFsi: GlobalSeriesStats | null;
+      ea20Ciss: GlobalSeriesStats | null;
+      usNfci: GlobalSeriesStats | null;
+      fedFciG3y: GlobalSeriesStats | null;
+      fedFciG1y: GlobalSeriesStats | null;
+      baa10y: GlobalSeriesStats | null;
+    };
+    ofrChart: {
+      dates: string[];
+      headline: (number | null)[];
+      factors: Record<string, (number | null)[]>;
+      regions: Record<string, (number | null)[]>;
+    };
+    fcigChart: {
+      dates: string[];
+      headline3y: (number | null)[];
+      headline1y: (number | null)[];
+      channels: Record<string, (number | null)[]>;
+    };
+    cissChart: {
+      dates: string[];
+      series: Record<string, (number | null)[]>;
+    };
+    matrixRows: GlobalSeriesStats[];
+    focusHistories: Record<string, { dates: string[]; values: (number | null)[] }>;
+  };
+  commodities: {
+    kpis: {
+      wbTotal: GlobalSeriesStats | null;
+      wbEnergy: GlobalSeriesStats | null;
+      wbMetals: GlobalSeriesStats | null;
+      wbFood: GlobalSeriesStats | null;
+      brent: GlobalSeriesStats | null;
+      copper: GlobalSeriesStats | null;
+      gold: GlobalSeriesStats | null;
+    };
+    wbIndices: {
+      dates: string[];
+      meta: GlobalSeriesStats[];
+      level: Record<string, (number | null)[]>;
+      yoy: Record<string, (number | null)[]>;
+    };
+    scoreboard: CommodityScoreboardRow[];
+  };
+  sourceStatuses: GlobalIngestStatus[];
 }

@@ -17,6 +17,8 @@ interface WeeklyTrackingProps {
   shard: WeeklyReportsIndexShard | null;
   onJumpToSeries: (iso3: string, indicatorCode: string) => void;
   onOpenForecast: (iso3?: string, indicatorCode?: string) => void;
+  onOpenGlobalTrade?: () => void;
+  onOpenGlobalMarkets?: (subTab: "financial" | "commodities") => void;
 }
 
 function fmtSigned(v: number | null | undefined, digits = 2, suffix = ""): string {
@@ -39,6 +41,8 @@ export function WeeklyTracking({
   shard,
   onJumpToSeries,
   onOpenForecast,
+  onOpenGlobalTrade,
+  onOpenGlobalMarkets,
 }: WeeklyTrackingProps) {
   const reports = shard?.reports ?? [];
   const [selectedWeekId, setSelectedWeekId] = useState<string>(reports[0]?.weekId ?? "");
@@ -158,6 +162,101 @@ export function WeeklyTracking({
           </div>
         </CardSection>
       </Card>
+
+      {/* Optional 3-Card Global Backdrop Strip (only rendered when present on report JSON) */}
+      {activeReport.globalPulse && (
+        <Card className="space-y-2.5">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Global Macro &amp; Markets Backdrop
+            </h3>
+            <span className="font-mono text-[11px] text-slate-400">
+              Snapshot as of {activeReport.globalPulse.asOfDate} (links open live views)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+            {/* Financial Stress */}
+            <button
+              type="button"
+              onClick={() => onOpenGlobalMarkets?.("financial")}
+              className="min-w-0 rounded-lg border border-slate-700/80 bg-slate-950/75 p-2.5 text-left transition hover:border-cyan-500/50"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-200">
+                  Financial Conditions
+                </span>
+                {activeReport.globalPulse.financialConditions.regimeLabel && (
+                  <span className="rounded border border-cyan-500/35 bg-cyan-500/12 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
+                    {activeReport.globalPulse.financialConditions.regimeLabel}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 font-mono text-xs text-white">
+                OFR FSI {fmtSigned(activeReport.globalPulse.financialConditions.ofrFsi, 2)} · EA CISS{" "}
+                {fmtNum(activeReport.globalPulse.financialConditions.ea20Ciss, 3)}
+              </div>
+              <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                NFCI {fmtSigned(activeReport.globalPulse.financialConditions.usNfci, 2)} · Baa–10Y{" "}
+                {activeReport.globalPulse.financialConditions.baa10yBps != null
+                  ? `${Math.round(activeReport.globalPulse.financialConditions.baa10yBps)}bp`
+                  : "—"}
+              </div>
+            </button>
+
+            {/* Global Trade */}
+            <button
+              type="button"
+              onClick={() => onOpenGlobalTrade?.()}
+              className="min-w-0 rounded-lg border border-slate-700/80 bg-slate-950/75 p-2.5 text-left transition hover:border-cyan-500/50"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-200">Global Trade</span>
+                {activeReport.globalPulse.globalTrade.cpbPeriod && (
+                  <span className="font-mono text-[10px] text-slate-400">
+                    CPB {activeReport.globalPulse.globalTrade.cpbPeriod}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 font-mono text-xs text-white">
+                Vol 3m/3m {fmtSigned(activeReport.globalPulse.globalTrade.worldTrade3m3m, 1, "%")} · YoY{" "}
+                {fmtSigned(activeReport.globalPulse.globalTrade.worldTradeYoy, 1, "%")}
+              </div>
+              <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                GSCPI {fmtSigned(activeReport.globalPulse.globalTrade.gscpi, 2, "σ")} (
+                {activeReport.globalPulse.globalTrade.gscpiPeriod ?? "—"}) · IP{" "}
+                {fmtSigned(activeReport.globalPulse.globalTrade.worldIpYoy, 1, "%")}
+              </div>
+            </button>
+
+            {/* Commodities */}
+            <button
+              type="button"
+              onClick={() => onOpenGlobalMarkets?.("commodities")}
+              className="min-w-0 rounded-lg border border-slate-700/80 bg-slate-950/75 p-2.5 text-left transition hover:border-cyan-500/50"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-200">Commodities</span>
+                {activeReport.globalPulse.commodities.wbPeriod && (
+                  <span className="font-mono text-[10px] text-slate-400">
+                    WB {activeReport.globalPulse.commodities.wbPeriod}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 font-mono text-xs text-white">
+                Brent ${fmtNum(activeReport.globalPulse.commodities.brent, 1)} (
+                {fmtSigned(activeReport.globalPulse.commodities.brentChg1mPct, 1, "%")}) · Gold $
+                {activeReport.globalPulse.commodities.gold != null
+                  ? Math.round(activeReport.globalPulse.commodities.gold).toLocaleString()
+                  : "—"}
+              </div>
+              <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                WB Food {fmtSigned(activeReport.globalPulse.commodities.wbFoodYoy, 1, "% YoY")} · Metals{" "}
+                {fmtSigned(activeReport.globalPulse.commodities.wbMetalsYoy, 1, "%")}
+              </div>
+            </button>
+          </div>
+        </Card>
+      )}
 
       {/* Section 1: Zero-Scroll 2-Band Forecast Moves & Top Attribution Drivers */}
       <Card className="space-y-3">

@@ -13,6 +13,7 @@ from econwatch.config import get_settings
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
 from econwatch.forecasting.runner import run_forecast_pipeline
 from econwatch.fx.valuation import compile_fx_valuation_shard
+from econwatch.global_pulse.pipeline import run_global_pulse_ingestion
 from econwatch.markets.curve_pipeline import run_yield_curve_ingestion
 from econwatch.pipeline import run_ingestion_pipeline
 from econwatch.publish.compiler import (
@@ -41,6 +42,7 @@ quality_app = typer.Typer(help="Run automated staleness and anomaly hygiene chec
 curves_app = typer.Typer(help="Ingest official G10 zero-coupon & benchmark sovereign yield curves.")
 forecast_app = typer.Typer(help="Run multi-model quantitative macro & yield curve forecasts + backtests.")
 fx_app = typer.Typer(help="Estimate FX Fair Value models (BEER, Balassa-Samuelson PPP, STFV, BIS REER).")
+global_app = typer.Typer(help="Ingest global & cross-cutting macro indicators (Financial Conditions, Global Trade, Commodities).")
 report_app = typer.Typer(help="Generate structured weekly macro tracking reports.")
 warehouse_app = typer.Typer(help="Sync private DuckDB warehouse snapshots with Cloudflare R2.")
 
@@ -49,6 +51,7 @@ app.add_typer(quality_app, name="quality")
 app.add_typer(curves_app, name="curves")
 app.add_typer(forecast_app, name="forecast")
 app.add_typer(fx_app, name="fx")
+app.add_typer(global_app, name="global")
 app.add_typer(report_app, name="report")
 app.add_typer(warehouse_app, name="warehouse")
 
@@ -369,6 +372,46 @@ def fx_run_cmd() -> None:
         )
     console.print(table)
     console.print(f"[green]Written markets/fx_valuation.json ({n_bytes / 1024:.1f} KB)[/green]")
+
+
+@global_app.command("update")
+def global_update_cmd(
+    group: str = typer.Option(
+        "all",
+        "--group",
+        help="Cadence group to ingest: 'all' (hf + monthly), 'hf' (daily/weekly market feeds), or 'monthly'",
+    ),
+) -> None:
+    """Ingest global & cross-cutting indicators into DuckDB `global_observations`."""
+    grp = group.strip().lower()
+    if grp not in {"all", "hf", "monthly"}:
+        raise typer.BadParameter("Expected --group to be one of: all, hf, monthly")
+    cfg = get_settings()
+    summary = run_global_pulse_ingestion(cfg, group=grp)  # type: ignore[arg-type]
+
+    table = Table(title=f"EconWatch Global Indicators Ingest (group={grp})")
+    table.add_column("Connector", style="bold cyan")
+    table.add_column("Status")
+    table.add_column("Rows Written", justify="right")
+    table.add_column("Vintage")
+    table.add_column("Notes")
+
+    for cid, info in summary["connectors"].items():
+        st = info["status"]
+        col = "green" if st == "OK" else ("yellow" if st == "STALE" else "red")
+        note = info.get("error") or ("; ".join(info.get("warnings", [])) if info.get("warnings") else "")
+        table.add_row(
+            cid,
+            f"[{col}]{st}[/{col}]",
+            f"{info['rows_written']:,}",
+            str(info.get("source_vintage") or "—"),
+            note[:80],
+        )
+    console.print(table)
+    console.print(
+        f"[green]Registry synced: {summary['registry_synced']} series · "
+        f"Total rows written: {summary['total_rows_written']:,}[/green]"
+    )
 
 
 @report_app.command("weekly")

@@ -266,6 +266,54 @@ CREATE TABLE IF NOT EXISTS yield_curve_term_premium (
     PRIMARY KEY (country_iso, curve_type, obs_date)
 );
 
+-- 9. GLOBAL & CROSS-CUTTING INDICATORS (FINANCIAL CONDITIONS, GLOBAL TRADE, COMMODITIES)
+CREATE TABLE IF NOT EXISTS global_series (
+    series_key                  VARCHAR PRIMARY KEY,
+    domain                      VARCHAR NOT NULL,           -- 'FINANCIAL_CONDITIONS' | 'GLOBAL_TRADE' | 'COMMODITIES'
+    subgroup                    VARCHAR NOT NULL,           -- e.g. 'OFR_FSI' | 'ECB_CISS' | 'CPB_TRADE' | 'WB_INDICES'
+    region_or_iso               VARCHAR,                    -- e.g. 'WLD' | 'USA' | 'EA20' | 'CPB_EA'
+    name                        VARCHAR NOT NULL,
+    short_name                  VARCHAR NOT NULL,
+    provider                    VARCHAR NOT NULL,
+    frequency                   VARCHAR NOT NULL,           -- 'D' | 'W' | 'M'
+    cadence_group               VARCHAR NOT NULL DEFAULT 'hf', -- 'hf' | 'monthly'
+    units                       VARCHAR NOT NULL,
+    display_multiplier          DOUBLE NOT NULL DEFAULT 1.0,
+    scale_kind                  VARCHAR NOT NULL,           -- 'zero_centered' | 'bounded_01' | 'gdp_pp' | 'bps' | 'index' | 'price'
+    polarity                    VARCHAR,                    -- 'higher_is_stress' | 'higher_is_tighter' | 'higher_is_expansionary' | NULL
+    write_mode                  VARCHAR NOT NULL DEFAULT 'upsert', -- 'full_replace' | 'upsert' | 'append_only'
+    staleness_days              INTEGER NOT NULL DEFAULT 14,
+    is_component                BOOLEAN NOT NULL DEFAULT FALSE,
+    parent_key                  VARCHAR,
+    alias_provider              VARCHAR,
+    alias_series_id             VARCHAR,
+    source_url                  VARCHAR,
+    source_vintage              VARCHAR,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS global_observations (
+    series_key                  VARCHAR NOT NULL,
+    obs_date                    DATE NOT NULL,
+    period_label                VARCHAR NOT NULL,
+    value                       DOUBLE NOT NULL,
+    ingested_at                 TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (series_key, obs_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_global_obs_key_date
+    ON global_observations (series_key, obs_date DESC);
+
+CREATE TABLE IF NOT EXISTS global_ingest_status (
+    connector_id                VARCHAR PRIMARY KEY,
+    last_run_at                 TIMESTAMPTZ NOT NULL,
+    last_success_at             TIMESTAMPTZ,
+    status                      VARCHAR NOT NULL,           -- 'OK' | 'FAILED' | 'STALE'
+    rows_written                INTEGER NOT NULL DEFAULT 0,
+    source_vintage              VARCHAR,
+    error_message               TEXT
+);
+
 -- ============================================================================
 -- CANONICAL GOLD SERIES SELECTION VIEW
 -- Resolves active non-quarantined series per canonical_id by lowest priority_rank

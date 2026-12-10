@@ -80,6 +80,14 @@ def export_gold_parquet(settings: Settings | None = None) -> dict[str, Path]:
             "SELECT * FROM yield_curve_term_premium ORDER BY country_iso, curve_type, obs_date",
             out_dir / "yield_curve_term_premium.parquet",
         ),
+        "global_series": (
+            "SELECT * FROM global_series ORDER BY domain, subgroup, series_key",
+            out_dir / "global_series.parquet",
+        ),
+        "global_observations": (
+            "SELECT * FROM global_observations ORDER BY series_key, obs_date",
+            out_dir / "global_observations.parquet",
+        ),
     }
 
     written: dict[str, Path] = {}
