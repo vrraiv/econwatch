@@ -222,7 +222,7 @@ def fit_bottom_up_gdp_forecast(
     # Fit bridge model for each expenditure component
     comp_models: dict[str, tuple[StandardScaler, RidgeCV, list[str], pd.Series]] = {}
     comp_in_sample: dict[str, pd.Series] = {}
-    alphas = np.logspace(-0.5, 3.0, 15)
+    alphas = np.logspace(0.0, 3.0, 15)
 
     for comp in active_components:
         y_comp = comp_yoy[comp].dropna().sort_index()

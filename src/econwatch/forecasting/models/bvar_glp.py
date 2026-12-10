@@ -64,6 +64,7 @@ def _build_glp_dummy_observations(
     mu_soc: float,
     delta_dio: float,
     exog_init_mean: np.ndarray | None = None,
+    exog_scales: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Construct GLP (2015) regression dummy observations (Minnesota + SOC + DIO) for NIW prior.
 
@@ -90,11 +91,16 @@ def _build_glp_dummy_observations(
         y_minn_list.append(yl)
         x_minn_list.append(xl)
 
-    # Exogenous spillover shrinkage dummies
+    # Exogenous spillover shrinkage dummies (scaled by exogenous innovation volatility to match Minnesota lags)
     if m_exog > 0:
         ye = np.zeros((m_exog, n), dtype=float)
         xe = np.zeros((m_exog, k), dtype=float)
-        xe[:, n * p : n * p + m_exog] = np.eye(m_exog) / (2.0 * lam)
+        e_sc = (
+            np.maximum(np.asarray(exog_scales, dtype=float), 0.25)
+            if exog_scales is not None and len(exog_scales) == m_exog
+            else np.ones(m_exog, dtype=float)
+        )
+        xe[:, n * p : n * p + m_exog] = np.diag(e_sc) / (1.5 * lam)
         y_minn_list.append(ye)
         x_minn_list.append(xe)
 
@@ -194,8 +200,10 @@ def _dampen_companion(
     *,
     max_eig: float = 0.965,
     sample_mean: np.ndarray | None = None,
+    m_exog: int = 0,
+    exog_mean: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Ensure VAR companion matrix has spectral radius <= max_eig while preserving long-run equilibrium mean."""
+    """Ensure VAR/VARX companion matrix has spectral radius <= max_eig while preserving long-run equilibrium mean."""
     B = B_hat.copy()
     comp = np.zeros((n * p, n * p), dtype=float)
     comp[:n, :] = B[: n * p, :].T
@@ -206,13 +214,19 @@ def _dampen_companion(
     if rho <= max_eig:
         return B
 
-    # Recover implied unconditional mean before damping so intercept adjusts cleanly!
+    # Include exogenous mean drift B_z @ z_mean when recovering and preserving VARX equilibrium:
+    #   (I - A) mu_eq = c + B_z @ z_mean  =>  c_new = (I - A_new) mu_eq - B_z @ z_mean
+    exog_shift = np.zeros(n, dtype=float)
+    if m_exog > 0 and exog_mean is not None and B.shape[0] >= n * p + m_exog + 1:
+        B_z = B[n * p : n * p + m_exog, :].T  # (n, m_exog)
+        exog_shift = B_z @ np.asarray(exog_mean, dtype=float)
+
     A_old_sum = sum(B[lag * n : (lag + 1) * n, :].T for lag in range(p))
     I_minus_old = np.eye(n) - A_old_sum
     c_old = B[-1, :]
     mu_eq: np.ndarray | None = None
     if abs(np.linalg.det(I_minus_old)) > 1e-4:
-        cand_mu = np.linalg.solve(I_minus_old, c_old)
+        cand_mu = np.linalg.solve(I_minus_old, c_old + exog_shift)
         if np.all(np.isfinite(cand_mu)) and (
             sample_mean is None or np.max(np.abs(cand_mu - sample_mean)) < 15.0
         ):
@@ -226,7 +240,7 @@ def _dampen_companion(
 
     if mu_eq is not None:
         A_new_sum = sum(B[lag * n : (lag + 1) * n, :].T for lag in range(p))
-        B[-1, :] = (np.eye(n) - A_new_sum) @ mu_eq
+        B[-1, :] = (np.eye(n) - A_new_sum) @ mu_eq - exog_shift
 
     return B
 
@@ -306,7 +320,9 @@ def fit_glp_bvar_forecast(
         if gdp_col in quarterly_core.columns and quarterly_core[gdp_col].notna().any()
         else pd.Timestamp(origin_date)
     )
-    stale_cutoff = ref_max_ts - pd.Timedelta(days=280)
+    # Require secondary endogenous series to be within 1 quarter of GDP so stale Core CPI / Unemp
+    # cannot truncate 2-3 quarters of recent macro history out of VAR estimation and EWMA volatility.
+    stale_cutoff = ref_max_ts - pd.Timedelta(days=105)
 
     endo_cols: list[str] = []
     for col in candidate_cols:
@@ -379,6 +395,18 @@ def fit_glp_bvar_forecast(
     exog_init_mean = (
         np.mean(exog_mat[: min(12, T_all)], axis=0) if exog_mat is not None else None
     )
+    exog_sample_mean = np.mean(exog_mat, axis=0) if exog_mat is not None else None
+    exog_scales = (
+        np.array(
+            [
+                max(float(np.median(np.abs(np.diff(exog_mat[:, j]) - np.median(np.diff(exog_mat[:, j])))) * 1.4826), 0.25)
+                for j in range(m_exog)
+            ],
+            dtype=float,
+        )
+        if exog_mat is not None and m_exog > 0
+        else None
+    )
 
     # GLP (2015) + Lenza-Primiceri (2022) Empirical-Bayes Hyperparameter Optimization
     best_ml = -1e18
@@ -407,6 +435,7 @@ def fit_glp_bvar_forecast(
                     mu_soc=mu_soc,
                     delta_dio=delta_dio,
                     exog_init_mean=exog_init_mean,
+                    exog_scales=exog_scales,
                 )
                 for c_scale in covid_grid:
                     scales = covid_scale_vector(eff_index, covid_scale=c_scale)
@@ -424,7 +453,15 @@ def fit_glp_bvar_forecast(
                         best_Psi1 = Psi1
                         best_df = df_p
 
-    B_stable = _dampen_companion(best_B, n, p, max_eig=0.965, sample_mean=y_sample_mean)
+    B_stable = _dampen_companion(
+        best_B,
+        n,
+        p,
+        max_eig=0.965,
+        sample_mean=y_sample_mean,
+        m_exog=m_exog,
+        exog_mean=exog_sample_mean,
+    )
 
     # EWMA Stochastic Volatility covariance blend at origin T
     scales_opt = covid_scale_vector(eff_index, covid_scale=best_tuple[3])
@@ -532,6 +569,8 @@ def fit_glp_bvar_forecast(
                 p,
                 max_eig=0.975,
                 sample_mean=y_sample_mean,
+                m_exog=m_exog,
+                exog_mean=exog_sample_mean,
             )
         except Exception:
             L_sig = chol_base
