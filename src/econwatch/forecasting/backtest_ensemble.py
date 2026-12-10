@@ -12,6 +12,7 @@ from scipy.optimize import minimize
 from scipy.stats import norm
 
 from econwatch.forecasting.models.ar_benchmark import (
+    complete_partial_quarter_from_monthly,
     fit_ar_forecast,
     fit_random_walk_yield_forecast,
 )
@@ -21,7 +22,7 @@ from econwatch.forecasting.models.bvar_glp import fit_glp_bvar_forecast
 from econwatch.forecasting.models.dfm_nowcast import fit_dfm_nowcast
 from econwatch.forecasting.models.dra_macro_dns import fit_dra_macro_dns_forecast
 from econwatch.forecasting.models.local_projections import fit_nonlinear_lp_forecast
-from econwatch.forecasting.panel import CountryForecastPanel, add_quarters
+from econwatch.forecasting.panel import CountryForecastPanel, add_quarters, quarter_diff
 
 _COL_FOR_INDICATOR: dict[str, str] = {
     "GDP_REAL": "GDP_YOY",
@@ -139,6 +140,20 @@ def _truncate_panel(
             if col not in _REALTIME_MARKET_MONTHLY_COLS:
                 m_ind.loc[m_ind.index > m_lag_ts, col] = np.nan
 
+    trunc_complete: dict[str, date] = {}
+    if not q_core.empty:
+        for col in q_core.columns:
+            v_idx = q_core[col].dropna().index
+            if len(v_idx) > 0:
+                trunc_complete[col] = v_idx.max().date()
+
+    m_cut_ts = pd.Timestamp(origin_dt - timedelta(days=28)) if simulate_pub_lags else cut_ts
+    trunc_partial = {
+        col: s[s.index <= m_cut_ts].copy()
+        for col, s in panel.partial_monthly_targets.items()
+        if not s.empty
+    }
+
     return CountryForecastPanel(
         country_iso=panel.country_iso,
         as_of_date=origin_dt,
@@ -148,6 +163,9 @@ def _truncate_panel(
         monthly_indicators=m_ind,
         latest_curve_meta=dict(panel.latest_curve_meta),
         gdp_is_native_yoy=panel.gdp_is_native_yoy,
+        complete_through=trunc_complete,
+        months_observed={},
+        partial_monthly_targets=trunc_partial,
     )
 
 
@@ -213,10 +231,11 @@ def _split_conformal_quantiles(
     """Compute finite-sample split-conformal [q10, q25, q50, q75, q90] strictly from OOS residuals.
 
     Residual convention: r_k = actual_k - pred_k, so future actual lies in pt + [q_lo, q_hi].
-    `horizon_scale` (>= 1.0) widens bands by sqrt(h / nh) when extrapolating beyond the longest
-    evaluated backtest horizon (e.g. h=6, 8 borrowing nh=4 residuals).
+    `horizon_scale` (> 0) widens bands by sqrt(eff_h / nh) when extrapolating beyond the longest
+    evaluated backtest horizon, or narrows bands analytically when 1-2 months of a monthly-averaged
+    target quarter are already observed.
     """
-    r = oos_signed_resids[np.isfinite(oos_signed_resids)] * max(horizon_scale, 1.0)
+    r = oos_signed_resids[np.isfinite(oos_signed_resids)] * max(float(horizon_scale), 0.15)
     n = len(r)
     if n < 5:
         q10 = pt_forecast - 1.2816 * se_fallback
@@ -522,12 +541,32 @@ def run_country_backtest_and_stack(
     def _nearest_eval_h(h: int) -> int:
         return min(eval_horizons, key=lambda eh: abs(eh - h))
 
+    def _lead_and_eval_h(ind_code: str, target_dt: date, h_cal: int, explicit_lead: int | None) -> tuple[int, int]:
+        """Compute information-lag lead `g` (quarters after last complete actual) and matched backtest horizon `eff_h`.
+
+        In the backtest, lagged macro targets (GDP, CPI, UNEMP) are cut at `origin - 1Q`, so backtest
+        eval horizon `e` corresponds to `g = e + 1` -> `eff_h = g - 1`. Real-time market/yield targets
+        are observed through `origin`, so `eff_h = g`.
+        """
+        col = _COL_FOR_INDICATOR.get(ind_code)
+        last_dt = panel.complete_through.get(col) if col else None
+        if explicit_lead is not None and explicit_lead > 0:
+            g = int(explicit_lead)
+        elif last_dt is not None:
+            g = max(1, quarter_diff(target_dt, last_dt))
+        else:
+            g = max(1, h_cal + 1) if ind_code in _LAGGED_MACRO_INDS else max(1, h_cal)
+        eff_h = (g - 1) if ind_code in _LAGGED_MACRO_INDS else g
+        return g, max(0, eff_h)
+
     ratio_map = {
         (m.canonical_id, m.model_id, m.horizon_steps): m.rmse_ratio_vs_benchmark
         for m in metrics_rows
     }
     for f in live_forecasts:
-        nh = _nearest_eval_h(f.horizon_steps)
+        g_lead, eff_h = _lead_and_eval_h(f.indicator_code, f.target_date, f.horizon_steps, f.lead_steps)
+        f.lead_steps = g_lead
+        nh = _nearest_eval_h(eff_h)
         r_val = ratio_map.get((f.canonical_id, f.model_id, nh))
         if r_val is not None:
             f.backtest_rmse_ratio_vs_ar = r_val
@@ -542,14 +581,33 @@ def run_country_backtest_and_stack(
     saved_weights: dict[tuple[str, str, int], float] = {}
     nested_oos_cache: dict[tuple[str, int, tuple[str, ...]], tuple[np.ndarray, float | None]] = {}
     ens_metrics_added: set[tuple[str, int]] = set()
+    _PARTIAL_MONTHLY_INDS = {"CPI_HEADLINE", "CPI_CORE", "UNEMPLOYMENT_RATE"}
 
     for (cid, tgt_dt), candidates in sorted(by_cid_target.items()):
         if not candidates:
             continue
         ref = candidates[0]
         h = ref.horizon_steps
-        nh = _nearest_eval_h(h)
+        g_lead, eff_h = _lead_and_eval_h(ref.indicator_code, tgt_dt, h, ref.lead_steps)
+        nh = _nearest_eval_h(eff_h)
         b_ref = bench_rmse.get((cid, nh))
+
+        # Check if this target is a 1- or 2-month partially observed monthly-averaged quarter
+        col_for_ind = _COL_FOR_INDICATOR.get(ref.indicator_code)
+        m_obs_partial = (
+            panel.months_observed.get(col_for_ind, {}).get(tgt_dt, 0)
+            if col_for_ind and ref.indicator_code in _PARTIAL_MONTHLY_INDS and g_lead == 1
+            else 0
+        )
+        partial_completion: tuple[float, float, int] | None = None
+        if (
+            m_obs_partial in (1, 2)
+            and col_for_ind
+            and col_for_ind in panel.partial_monthly_targets
+        ):
+            partial_completion = complete_partial_quarter_from_monthly(
+                panel.partial_monthly_targets[col_for_ind], tgt_dt
+            )
 
         # Exclude any severely diverged candidate (>4x benchmark RMSE) from stacking
         healthy_candidates: list[ForecastOutput] = []
@@ -602,21 +660,27 @@ def run_country_backtest_and_stack(
             for m, sc in zip(model_ids, inv_scores):
                 weights_map[m] = sc / tot
 
-        # Record weights cleanly per exact evaluated horizon `nh` (only on matching exact h == nh to avoid overwrite!)
-        if h == nh:
+        # Record weights cleanly per exact evaluated horizon `nh` (only on matching eff_h == nh)
+        if eff_h == nh:
             for m, wv in weights_map.items():
                 saved_weights[(cid, m, nh)] = round(wv, 3)
 
-        pt_ens = sum(weights_map[c.model_id] * c.point_forecast for c in candidates)
-        se_blend = float(
-            np.sqrt(
-                sum(
-                    weights_map[c.model_id]
-                    * (c.std_error**2 + (c.point_forecast - pt_ens) ** 2)
-                    for c in candidates
+        if partial_completion is not None:
+            # Quarter already has 1-2 observed months: use exact month-completed quarter mean so
+            # quarterly-only models (BVAR/LP) cannot drag observed prints off target.
+            pt_ens = float(partial_completion[0])
+            se_blend = float(partial_completion[1])
+        else:
+            pt_ens = sum(weights_map[c.model_id] * c.point_forecast for c in candidates)
+            se_blend = float(
+                np.sqrt(
+                    sum(
+                        weights_map[c.model_id]
+                        * (c.std_error**2 + (c.point_forecast - pt_ens) ** 2)
+                        for c in candidates
+                    )
                 )
             )
-        )
 
         # 2. TRUE NESTED OUT-OF-SAMPLE EVALUATION keyed by (cid, nh, model_set) with strict pub-lag cutoff!
         cache_key = (cid, nh, tuple(models_with_bt))
@@ -673,7 +737,7 @@ def run_country_backtest_and_stack(
                 if b_r_nested and b_r_nested > 1e-6:
                     ens_oos_ratio = round(ens_rmse / b_r_nested, 3)
 
-                if h == nh and (cid, nh) not in ens_metrics_added:
+                if eff_h == nh and (cid, nh) not in ens_metrics_added:
                     ens_metrics_added.add((cid, nh))
                     p_arr = np.array(nested_preds, dtype=float)
                     a_arr = np.array(nested_acts, dtype=float)
@@ -705,10 +769,34 @@ def run_country_backtest_and_stack(
             nested_oos_cache[cache_key] = (res_arr, ens_oos_ratio)
 
         oos_res_arr, ens_oos_ratio = nested_oos_cache[cache_key]
-        h_scale = math.sqrt(h / nh) if (h > nh and nh > 0) else 1.0
+        if partial_completion is not None:
+            k_miss = 3 - partial_completion[2]
+            # Exact ratio SE_k / SE_3 = sqrt([k(k+1)(2k+1)/6] / 14) = sqrt(k(k+1)(2k+1) / 84)
+            h_scale = math.sqrt(k_miss * (k_miss + 1) * (2 * k_miss + 1) / 84.0)
+        else:
+            h_scale = math.sqrt(eff_h / nh) if (eff_h > nh and nh > 0) else 1.0
         q10, q25, q50, q75, q90, is_conformal = _split_conformal_quantiles(
             pt_ens, oos_res_arr, se_blend, horizon_scale=h_scale
         )
+        ens_se = (
+            float(partial_completion[1])
+            if partial_completion is not None
+            else (
+                float(np.std(oos_res_arr, ddof=1)) * max(h_scale, 1.0)
+                if len(oos_res_arr) >= 5
+                else se_blend
+            )
+        )
+        ens_drivers: dict[str, object] = {
+            "stacking_weights": {m: round(w, 3) for m, w in sorted(weights_map.items())},
+            "conformalized_bands": is_conformal,
+            "nested_oos_n": int(len(oos_res_arr)),
+            "lead_steps": int(g_lead),
+            "eval_pool_horizon": int(nh),
+        }
+        if partial_completion is not None:
+            ens_drivers["partial_months_observed"] = int(partial_completion[2])
+            ens_drivers["completion_method"] = "monthly_ar2_completion"
 
         ensemble_outputs.append(
             ForecastOutput(
@@ -731,16 +819,57 @@ def run_country_backtest_and_stack(
                 q50=q50,
                 q75=q75,
                 q90=q90,
-                std_error=round(max(float(np.std(oos_res_arr, ddof=1)) if len(oos_res_arr) >= 5 else se_blend, 0.05), 4),
+                std_error=round(max(ens_se, 0.04), 4),
                 is_backtest=False,
                 backtest_rmse_ratio_vs_ar=ens_oos_ratio,
-                drivers={
-                    "stacking_weights": {m: round(w, 3) for m, w in sorted(weights_map.items())},
-                    "conformalized_bands": is_conformal,
-                    "nested_oos_n": int(len(oos_res_arr)),
-                },
+                drivers=ens_drivers,
+                lead_steps=g_lead,
             )
         )
+
+    # Enforce exact accounting identity between QoQ SAAR and YoY GDP ensembles when only 1 quarter
+    # is unknown (g = 1): yoy_Q = 100 * [(L_{Q-1} / L_{Q-4}) * (1 + s/100)^(1/4) - 1].
+    if not panel.gdp_is_native_yoy and "GDP_LEVEL" in q_core.columns:
+        gdp_lvl_ser = q_core["GDP_LEVEL"].dropna()
+        saar_ens_by_dt = {
+            e.target_date: e
+            for e in ensemble_outputs
+            if e.indicator_code == "GDP_REAL_QOQ_SAAR" and e.lead_steps == 1
+        }
+        for e in ensemble_outputs:
+            if e.indicator_code != "GDP_REAL" or e.lead_steps != 1:
+                continue
+            saar_e = saar_ens_by_dt.get(e.target_date)
+            if saar_e is None:
+                continue
+            ts_m1 = pd.Timestamp(add_quarters(e.target_date, -1))
+            ts_m4 = pd.Timestamp(add_quarters(e.target_date, -4))
+            if ts_m1 not in gdp_lvl_ser.index or ts_m4 not in gdp_lvl_ser.index:
+                continue
+            l_m1 = float(gdp_lvl_ser.loc[ts_m1])
+            l_m4 = float(gdp_lvl_ser.loc[ts_m4])
+            if not (np.isfinite(l_m1) and np.isfinite(l_m4) and l_m1 > 0 and l_m4 > 0):
+                continue
+            base_ratio = l_m1 / l_m4
+
+            def _saar_to_yoy(s_pct: float) -> float:
+                fac = max(1.0 + s_pct / 100.0, 0.25) ** 0.25
+                return round((base_ratio * fac - 1.0) * 100.0, 4)
+
+            e.point_forecast = _saar_to_yoy(saar_e.point_forecast)
+            e.q10 = _saar_to_yoy(saar_e.q10)
+            e.q25 = _saar_to_yoy(saar_e.q25)
+            e.q50 = _saar_to_yoy(saar_e.q50)
+            e.q75 = _saar_to_yoy(saar_e.q75)
+            e.q90 = _saar_to_yoy(saar_e.q90)
+            # Local Jacobian d(yoy)/d(saar) = base_ratio * 0.25 * (1 + s/100)^(-3/4)
+            jac = base_ratio * 0.25 * (max(1.0 + saar_e.point_forecast / 100.0, 0.25) ** -0.75)
+            e.std_error = round(max(saar_e.std_error * jac, 0.05), 4)
+            e.drivers["yoy_derived_from_saar_g1"] = True
+            e.drivers["derived_from_model"] = "ENSEMBLE_STACKED:GDP_REAL_QOQ_SAAR"
+            e.drivers["stacking_weights"] = dict(saar_e.drivers.get("stacking_weights") or {})
+            e.drivers["conformalized_bands"] = saar_e.drivers.get("conformalized_bands", False)
+            e.backtest_rmse_ratio_vs_ar = saar_e.backtest_rmse_ratio_vs_ar
 
     # Attach exact-horizon learned ensemble weights onto backtest metric leaderboard rows
     for m_row in metrics_rows:

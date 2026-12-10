@@ -174,10 +174,11 @@ def generate_weekly_report(
 
         fcst_rows = conn.execute(
             """
-            SELECT canonical_id, model_id, target_period_label, horizon_steps, point_forecast, drivers_json
+            SELECT canonical_id, model_id, target_date, target_period_label, horizon_steps,
+                   horizon_bucket, point_forecast, drivers_json
             FROM forecasts
             WHERE is_backtest = FALSE
-            QUALIFY origin_date = MAX(origin_date) OVER (PARTITION BY canonical_id, model_id)
+            QUALIFY origin_date = MAX(origin_date) OVER (PARTITION BY split_part(canonical_id, '.', 1))
             """
         ).fetchall()
 
@@ -274,29 +275,60 @@ def generate_weekly_report(
         for r in chosen_releases[:45]
     ]
 
-    # 2. Extract G10 forecast moves + Banbura-Modugno 45D / 30D attribution
-    fcst_map: dict[tuple[str, str, str, int], tuple[str, float, dict[str, Any] | None]] = {}
-    for cid, mid, tper, h, pt, djson in fcst_rows:
+    # 2. Extract G10/Core forecast moves anchored on the FIRST unpublished GDP quarter per economy
+    from econwatch.forecasting.panel import date_to_quarter_end
+
+    last_gdp_q_by_iso: dict[str, date] = {}
+    for cid_o, (dts_o, _, _, _) in obs_by_cid.items():
+        if cid_o.endswith(".GDP_REAL") and dts_o:
+            iso_o = cid_o.split(".", 1)[0]
+            last_gdp_q_by_iso[iso_o] = date_to_quarter_end(dts_o[-1])
+
+    # Map (iso, ind, mid) -> list of (target_date, target_period, h, bucket, pt, drv) sorted by target_date
+    fcst_by_key: dict[tuple[str, str, str], list[tuple[date, str, int, str, float, dict[str, Any] | None]]] = {}
+    fcst_by_h: dict[tuple[str, str, str, int], tuple[str, float, dict[str, Any] | None]] = {}
+    for cid, mid, tdt, tper, h, bkt, pt, djson in fcst_rows:
         iso, ind = cid.split(".", 1) if "." in cid else (cid, "")
+        if ind in {"GDP_REAL", "GDP_REAL_QOQ_SAAR"}:
+            last_g = last_gdp_q_by_iso.get(iso)
+            if last_g is not None and tdt <= last_g:
+                continue
         drv = json.loads(djson) if isinstance(djson, str) and djson else (djson if isinstance(djson, dict) else None)
-        fcst_map[(iso, ind, mid, int(h))] = (tper, float(pt), drv)
+        fcst_by_key.setdefault((iso, ind, mid), []).append((tdt, tper, int(h), str(bkt or ""), float(pt), drv))
+        fcst_by_h[(iso, ind, mid, int(h))] = (tper, float(pt), drv)
+
+    for rows_k in fcst_by_key.values():
+        rows_k.sort(key=lambda x: x[0])
 
     forecast_moves: list[dict[str, Any]] = []
     g10_up = 0
     g10_down = 0
-    extra_isos = sorted({k[0] for k in fcst_map if k[0] not in FORECAST_ORDER})
+    extra_isos = sorted({k[0] for k in fcst_by_key if k[0] not in FORECAST_ORDER})
     for iso in [*FORECAST_ORDER, *extra_isos]:
-        ens_yoy = fcst_map.get((iso, "GDP_REAL", "ENSEMBLE_STACKED", 0))
-        ens_saar = fcst_map.get((iso, "GDP_REAL_QOQ_SAAR", "ENSEMBLE_STACKED", 0))
-        dfm_saar = fcst_map.get((iso, "GDP_REAL_QOQ_SAAR", "DFM_NOWCAST", 0))
-        dfm_yoy = fcst_map.get((iso, "GDP_REAL", "DFM_NOWCAST", 0))
-        cpi_4q = fcst_map.get((iso, "CPI_HEADLINE", "ENSEMBLE_STACKED", 4))
-        y10_4q = fcst_map.get((iso, "YIELD_10Y", "ENSEMBLE_STACKED", 4))
-
-        if not ens_yoy and not ens_saar:
+        ens_yoy_list = fcst_by_key.get((iso, "GDP_REAL", "ENSEMBLE_STACKED"), [])
+        ens_saar_list = fcst_by_key.get((iso, "GDP_REAL_QOQ_SAAR", "ENSEMBLE_STACKED"), [])
+        if not ens_yoy_list and not ens_saar_list:
             continue
 
-        drv_src = (dfm_saar[2] if dfm_saar else None) or (dfm_yoy[2] if dfm_yoy else None) or {}
+        # Anchor on the earliest unpublished GDP quarter (h=-1 backcast in Jan/Feb, else h=0 nowcast)
+        anchor_row = ens_saar_list[0] if ens_saar_list else ens_yoy_list[0]
+        anchor_tdt, target_per, _, anchor_bkt, _, _ = anchor_row
+        target_kind = "backcast" if anchor_bkt == "BACKCAST" else "nowcast"
+
+        ens_yoy = next((r for r in ens_yoy_list if r[0] == anchor_tdt), None)
+        ens_saar = next((r for r in ens_saar_list if r[0] == anchor_tdt), None)
+        dfm_saar = next(
+            (r for r in fcst_by_key.get((iso, "GDP_REAL_QOQ_SAAR", "DFM_NOWCAST"), []) if r[0] == anchor_tdt),
+            None,
+        )
+        dfm_yoy = next(
+            (r for r in fcst_by_key.get((iso, "GDP_REAL", "DFM_NOWCAST"), []) if r[0] == anchor_tdt),
+            None,
+        )
+        cpi_4q = fcst_by_h.get((iso, "CPI_HEADLINE", "ENSEMBLE_STACKED", 4))
+        y10_4q = fcst_by_h.get((iso, "YIELD_10Y", "ENSEMBLE_STACKED", 4))
+
+        drv_src = (dfm_saar[5] if dfm_saar else None) or (dfm_yoy[5] if dfm_yoy else None) or {}
         w_attr = drv_src.get("window_attribution") if isinstance(drv_src, dict) else None
         b45 = w_attr.get("45d") if isinstance(w_attr, dict) else None
         b30 = w_attr.get("30d") if isinstance(w_attr, dict) else None
@@ -317,15 +349,15 @@ def generate_weekly_report(
             else None
         )
 
-        target_per = (ens_saar[0] if ens_saar else None) or (ens_yoy[0] if ens_yoy else "—")
         forecast_moves.append(
             {
                 "countryIso": iso,
                 "countryName": countries.get(iso, {}).get("name", iso),
                 "targetPeriod": target_per,
-                "ensembleGdpYoy": round(ens_yoy[1], 2) if ens_yoy else None,
-                "ensembleGdpSaar": round(ens_saar[1], 2) if ens_saar else None,
-                "dfmNowcastSaar": round(dfm_saar[1], 2) if dfm_saar else None,
+                "targetKind": target_kind,
+                "ensembleGdpYoy": round(ens_yoy[4], 2) if ens_yoy else None,
+                "ensembleGdpSaar": round(ens_saar[4], 2) if ens_saar else None,
+                "dfmNowcastSaar": round(dfm_saar[4], 2) if dfm_saar else None,
                 "revision45dSaarPp": round(rev45_saar, 2) if rev45_saar is not None else None,
                 "revision45dYoyPp": round(rev45_yoy, 2) if rev45_yoy is not None else None,
                 "revision30dSaarPp": round(rev30_saar, 2) if rev30_saar is not None else None,
@@ -354,13 +386,13 @@ def generate_weekly_report(
         u = movers_up[0]
         drv_txt = f" led by {u['topDriverLabel']}" if u.get("topDriverLabel") else ""
         parts.append(
-            f"Largest 45D Q0 upgrade: {u['countryIso']} ({u['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
+            f"Largest 45D {u['targetPeriod']} upgrade: {u['countryIso']} ({u['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
         )
     if movers_dn:
         d = movers_dn[0]
         drv_txt = f" weighed down by {d['topDriverLabel']}" if d.get("topDriverLabel") else ""
         parts.append(
-            f"Largest 45D Q0 downgrade: {d['countryIso']} ({d['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
+            f"Largest 45D {d['targetPeriod']} downgrade: {d['countryIso']} ({d['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
         )
 
     report = {

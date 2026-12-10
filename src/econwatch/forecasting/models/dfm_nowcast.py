@@ -15,7 +15,7 @@ from econwatch.forecasting.models.base import (
     qoq_log_to_saar,
     quantiles_from_mean_se,
 )
-from econwatch.forecasting.panel import CountryForecastPanel, add_quarters, quarter_label
+from econwatch.forecasting.panel import CountryForecastPanel, add_quarters, quarter_diff, quarter_label
 
 _DFM_VAR_META: dict[str, tuple[str, int]] = {
     "GDP_QOQ_LOG": ("Quarterly Real GDP Release", 32),
@@ -337,15 +337,29 @@ def fit_dfm_nowcast(
                 standardize=True,
             )
             res = mod.fit(disp=False, maxiter=25)
-            full_pred = res.get_prediction(
+            pred_res = res.get_prediction(
                 end=last_m_period + forecast_months,
                 information_set="smoothed",
-            ).predicted_mean
+            )
+            full_pred = pred_res.predicted_mean
             full_pred = full_pred[~full_pred.index.duplicated(keep="last")].sort_index()
+            full_se = pred_res.se_mean
+            if full_se is not None and not full_se.empty:
+                full_se = full_se[~full_se.index.duplicated(keep="last")].sort_index()
             pred_1step = res.get_prediction(information_set="predicted").predicted_mean
             pred_1step = pred_1step[~pred_1step.index.duplicated(keep="last")].sort_index()
         except Exception:
             return []
+
+    # Raw observed QoQ log-growth for exact 4-quarter YoY reconstruction & first-unpublished anchor
+    obs_qoq_raw = panel.quarterly_core["GDP_QOQ_LOG"].dropna().sort_index()
+    if max_origin_ts is not None:
+        obs_qoq_raw = obs_qoq_raw[obs_qoq_raw.index <= max_origin_ts]
+    last_gdp_dt = obs_qoq_raw.index[-1].date() if not obs_qoq_raw.empty else add_quarters(origin_date, -1)
+    cand_target_dts = [add_quarters(origin_date, h) for h in sorted(hs)]
+    anchor_dt = next((dt for dt in cand_target_dts if dt > last_gdp_dt), origin_date)
+    anchor_period_m = pd.Period(anchor_dt, freq="M")
+    anchor_period_label = quarter_label(anchor_dt)
 
     # True fixed-parameter Banbura-Modugno 1-month news revision AND N-day per-variable driver attribution!
     news_delta_gdp: float | None = None
@@ -373,16 +387,15 @@ def fit_dfm_nowcast(
                 ).predicted_mean
                 pred_prev = pred_prev[~pred_prev.index.duplicated(keep="last")].sort_index()
 
-                q0_period_m = pd.Period(origin_date, freq="M")
                 if (
                     "GDP_QOQ_LOG" in full_pred.columns
                     and "GDP_QOQ_LOG" in pred_prev.columns
-                    and q0_period_m in full_pred.index
-                    and q0_period_m in pred_prev.index
+                    and anchor_period_m in full_pred.index
+                    and anchor_period_m in pred_prev.index
                 ):
                     # News impact on YoY GDP equals the QoQ log-growth revision in the target quarter (~1:1 in pp)
-                    raw_news = float(full_pred.loc[q0_period_m, "GDP_QOQ_LOG"]) - float(
-                        pred_prev.loc[q0_period_m, "GDP_QOQ_LOG"]
+                    raw_news = float(full_pred.loc[anchor_period_m, "GDP_QOQ_LOG"]) - float(
+                        pred_prev.loc[anchor_period_m, "GDP_QOQ_LOG"]
                     )
                     if np.isfinite(raw_news) and abs(raw_news) < 5.0:
                         news_delta_gdp = round(raw_news, 3)
@@ -392,7 +405,7 @@ def fit_dfm_nowcast(
                 endog_m,
                 endog_q,
                 full_pred,
-                pd.Period(origin_date, freq="M"),
+                anchor_period_m,
                 last_m_period,
                 forecast_months,
                 as_of_date=panel.as_of_date,
@@ -400,11 +413,6 @@ def fit_dfm_nowcast(
             )
         except Exception:
             news_delta_gdp = None
-
-    # Raw observed QoQ log-growth for exact 4-quarter YoY reconstruction
-    obs_qoq_raw = panel.quarterly_core["GDP_QOQ_LOG"].dropna().sort_index()
-    if max_origin_ts is not None:
-        obs_qoq_raw = obs_qoq_raw[obs_qoq_raw.index <= max_origin_ts]
 
     outputs: list[ForecastOutput] = []
     target_specs = [
@@ -454,27 +462,56 @@ def fit_dfm_nowcast(
                 else 3.0
             )
             saar_cap = max(12.0 * saar_mad, 30.0)
+            # Empirical 1-step-ahead SE scaled by smoothed-state SE ratio so parameter/misspecification
+            # uncertainty is preserved while backcasts narrow proportionally to monthly information gained.
+            ref_se_sm: float | None = None
+            if full_se is not None and "GDP_QOQ_LOG" in full_se.columns:
+                ref_p_m = pd.Period(origin_date, freq="M")
+                if ref_p_m in full_se.index:
+                    rv = float(full_se.loc[ref_p_m, "GDP_QOQ_LOG"])
+                    if np.isfinite(rv) and rv > 1e-4:
+                        ref_se_sm = rv
+
             for h in hs:
                 target_dt = add_quarters(origin_date, h)
+                g_step = quarter_diff(target_dt, last_gdp_dt)
+                if g_step <= 0:
+                    continue
                 q_ts = pd.Timestamp(target_dt)
                 if q_ts not in pred_q_saar.index or pd.isna(pred_q_saar.loc[q_ts]):
                     continue
                 pt_s = float(pred_q_saar.loc[q_ts])
                 if not np.isfinite(pt_s) or abs(pt_s - saar_med) > saar_cap:
                     continue
-                se_s = round(base_se * 4.0 * np.sqrt(1.0 + 0.15 * max(h, 0)), 4)
+                se_ratio = 1.0
+                tgt_p_m = pd.Period(target_dt, freq="M")
+                if (
+                    ref_se_sm is not None
+                    and full_se is not None
+                    and "GDP_QOQ_LOG" in full_se.columns
+                    and tgt_p_m in full_se.index
+                ):
+                    v_se = float(full_se.loc[tgt_p_m, "GDP_QOQ_LOG"])
+                    if np.isfinite(v_se) and v_se > 1e-4:
+                        se_ratio = float(np.clip(v_se / ref_se_sm, 0.65, 2.0))
+                se_s = round(
+                    max(base_se * 4.0 * se_ratio * np.sqrt(1.0 + 0.15 * max(g_step - 1, 0)), 1.0),
+                    4,
+                )
                 sq10, sq25, sq50, sq75, sq90 = quantiles_from_mean_se(pt_s, se_s)
                 s_drivers: dict[str, object] = {
                     "monthly_indicators_used": len(endog_m.columns),
                     "factors": 2,
                     "gdp_link": "mariano_murasawa_qoq_saar_native",
                 }
-                if news_delta_gdp is not None:
+                if target_dt == anchor_dt and news_delta_gdp is not None:
                     s_drivers["news_1m_revision_pp"] = round(news_delta_gdp * 4.0, 3)
                     s_drivers["latest_month_releases"] = latest_releases_list
                     s_drivers["news_method"] = "fixed_parameter_kalman_apply"
-                if h == 0 and window_attribution:
+                    s_drivers["news_target_period"] = anchor_period_label
+                if target_dt == anchor_dt and window_attribution:
                     s_drivers["window_attribution"] = window_attribution
+                    s_drivers["news_target_period"] = anchor_period_label
                 outputs.append(
                     ForecastOutput(
                         canonical_id=f"{panel.country_iso}.GDP_REAL_QOQ_SAAR",
@@ -499,6 +536,7 @@ def fit_dfm_nowcast(
                         std_error=se_s,
                         is_backtest=is_backtest,
                         drivers=s_drivers,
+                        lead_steps=g_step,
                     )
                 )
         else:
@@ -527,15 +565,35 @@ def fit_dfm_nowcast(
         hist_mad = max(float((hist_obs - hist_med).abs().median()) * 1.4826, 1.0) if len(hist_obs) >= 4 else 2.0
         plausible_cap = max(12.0 * hist_mad, 20.0)
 
+        last_hist_dt = (
+            last_gdp_dt
+            if is_gdp_qoq
+            else (hist_obs.index[-1].date() if not hist_obs.empty else add_quarters(origin_date, -1))
+        )
         for h in hs:
             target_dt = add_quarters(origin_date, h)
+            g_step = quarter_diff(target_dt, last_hist_dt)
+            if g_step <= 0:
+                continue
             q_ts = pd.Timestamp(target_dt)
             if q_ts not in pred_q.index or pd.isna(pred_q.loc[q_ts]):
                 continue
             pt = float(pred_q.loc[q_ts])
             if not np.isfinite(pt) or abs(pt - hist_med) > plausible_cap:
                 continue
-            se_h = round(base_se * np.sqrt(1.0 + 0.5 * max(h, 0)), 4)
+            se_ratio_yoy = 1.0
+            if is_gdp_qoq and full_se is not None and "GDP_QOQ_LOG" in full_se.columns:
+                ref_p_y = pd.Period(origin_date, freq="M")
+                tgt_p_m = pd.Period(target_dt, freq="M")
+                if ref_p_y in full_se.index and tgt_p_m in full_se.index:
+                    rv_y = float(full_se.loc[ref_p_y, "GDP_QOQ_LOG"])
+                    tv_y = float(full_se.loc[tgt_p_m, "GDP_QOQ_LOG"])
+                    if np.isfinite(rv_y) and np.isfinite(tv_y) and rv_y > 1e-4 and tv_y > 1e-4:
+                        se_ratio_yoy = float(np.clip(tv_y / rv_y, 0.65, 2.0))
+            se_h = round(
+                max(base_se * se_ratio_yoy * np.sqrt(1.0 + 0.5 * max(g_step - 1, 0)), 0.25),
+                4,
+            )
             q10, q25, q50, q75, q90 = quantiles_from_mean_se(pt, se_h)
 
             drivers: dict[str, object] = {
@@ -543,12 +601,14 @@ def fit_dfm_nowcast(
                 "factors": 2,
                 "gdp_link": "mariano_murasawa_qoq_log" if is_gdp_qoq else "monthly_average",
             }
-            if is_gdp_qoq and news_delta_gdp is not None:
+            if is_gdp_qoq and target_dt == anchor_dt and news_delta_gdp is not None:
                 drivers["news_1m_revision_pp"] = news_delta_gdp
                 drivers["latest_month_releases"] = latest_releases_list
                 drivers["news_method"] = "fixed_parameter_kalman_apply"
-            if is_gdp_qoq and h == 0 and window_attribution:
+                drivers["news_target_period"] = anchor_period_label
+            if is_gdp_qoq and target_dt == anchor_dt and window_attribution:
                 drivers["window_attribution"] = window_attribution
+                drivers["news_target_period"] = anchor_period_label
 
             outputs.append(
                 ForecastOutput(
@@ -574,6 +634,7 @@ def fit_dfm_nowcast(
                     std_error=se_h,
                     is_backtest=is_backtest,
                     drivers=drivers,
+                    lead_steps=g_step,
                 )
             )
 

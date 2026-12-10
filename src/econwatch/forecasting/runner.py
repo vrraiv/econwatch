@@ -15,6 +15,7 @@ import polars as pl
 from econwatch.config import Settings, get_settings
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
 from econwatch.forecasting.backtest_ensemble import (
+    _COL_FOR_INDICATOR,
     BacktestMetricRow,
     run_country_backtest_and_stack,
 )
@@ -28,8 +29,53 @@ from econwatch.forecasting.models.bvar_glp import fit_glp_bvar_forecast
 from econwatch.forecasting.models.dfm_nowcast import fit_dfm_nowcast
 from econwatch.forecasting.models.dra_macro_dns import fit_dra_macro_dns_forecast
 from econwatch.forecasting.models.local_projections import fit_nonlinear_lp_forecast
-from econwatch.forecasting.panel import build_country_panel, date_to_quarter_end
+from econwatch.forecasting.panel import (
+    CountryForecastPanel,
+    build_country_panel,
+    date_to_quarter_end,
+    quarter_diff,
+)
 from econwatch.quality.transforms import refresh_release_events
+
+MAX_BACKCAST_Q = 2
+_MARKET_RATE_INDS = {
+    "POLICY_RATE",
+    "YIELD_02Y",
+    "YIELD_05Y",
+    "YIELD_10Y",
+    "YIELD_30Y",
+    "SLOPE_2S10S",
+}
+_NATIONAL_ACCOUNTS_INDS = {"GDP_REAL", "GDP_REAL_QOQ_SAAR"}
+
+
+def _filter_and_annotate_live_forecasts(
+    live_list: list[ForecastOutput],
+    panel: CountryForecastPanel,
+    origin_q_end: date,
+) -> list[ForecastOutput]:
+    """Central post-filter: drop published targets, cap stale series, and annotate lead_steps `g`."""
+    kept: list[ForecastOutput] = []
+    for f in live_list:
+        if f.indicator_code in _MARKET_RATE_INDS and f.horizon_steps < 1:
+            continue
+        col = _COL_FOR_INDICATOR.get(f.indicator_code)
+        last_complete = panel.complete_through.get(col) if col else None
+        if last_complete is not None:
+            # Never emit a forecast for a target quarter that already has a complete published actual.
+            if f.target_date <= last_complete:
+                continue
+            origin_gap = quarter_diff(origin_q_end, last_complete)
+            # Cap backcast/staleness gap so abandoned series (e.g. stale UNEMP/CORE_CPI) are not
+            # backcast forever, while slow-reporting GDP economies (e.g. NOR/NZL at 2Q lag) stay live.
+            max_origin_gap = (MAX_BACKCAST_Q + 1) if f.indicator_code in _NATIONAL_ACCOUNTS_INDS else MAX_BACKCAST_Q
+            if origin_gap > max_origin_gap:
+                continue
+            g_lead = quarter_diff(f.target_date, last_complete)
+            f.lead_steps = g_lead
+            f.drivers["lead_steps"] = int(g_lead)
+        kept.append(f)
+    return kept
 
 
 FORECAST_G10_ISOS: tuple[str, ...] = (
@@ -85,12 +131,15 @@ def run_forecast_pipeline(
     countries_filter: list[str] | None = None,
     run_backtest: bool = True,
     horizons: list[int] | None = None,
+    as_of: date | None = None,
+    backtest_origins: int = 16,
 ) -> list[CountryForecastSummary]:
     """Run all 5 model classes + benchmarks + Conformalized Stacked Ensemble and persist to DuckDB."""
     cfg = settings or get_settings()
-    hs = horizons or [0, 1, 2, 3, 4, 6, 8]
+    hs = horizons if horizons is not None else list(range(-MAX_BACKCAST_Q, 9))
     model_run_id = str(uuid.uuid4())
-    origin_q_end = date_to_quarter_end(date.today())
+    today_dt = as_of or date.today()
+    origin_q_end = date_to_quarter_end(today_dt)
 
     with connect_warehouse(cfg, read_only=False) as conn:
         tier_u = tier.upper()
@@ -117,7 +166,7 @@ def run_forecast_pipeline(
             target_isos = ["USA", *[c for c in target_isos if c != "USA"]]
 
         # Load USA historical global block up front even when running a non-US single country
-        us_panel = build_country_panel(conn, "USA")
+        us_panel = build_country_panel(conn, "USA", as_of=as_of)
         us_exog_cols = [
             c
             for c in ("GDP_QOQ_LOG", "GDP_QOQ_SAAR", "GDP_YOY", "POLICY_RATE", "YIELD_10Y", "HY_OAS")
@@ -131,7 +180,7 @@ def run_forecast_pipeline(
                 us_panel.quarterly_core,
                 country_iso="USA",
                 origin_date=origin_q_end,
-                horizons=[1, 2, 3, 4, 5, 6, 7, 8],
+                horizons=hs,
             )
             us_exog_future = us_proj
 
@@ -139,10 +188,12 @@ def run_forecast_pipeline(
         all_metrics: list[BacktestMetricRow] = []
         summaries: list[CountryForecastSummary] = []
         us_bvar_cache: dict[date, pd.DataFrame] = {}
+        panels_by_iso: dict[str, CountryForecastPanel] = {}
 
         for iso in target_isos:
             t0 = time.perf_counter()
-            panel = us_panel if iso == "USA" else build_country_panel(conn, iso)
+            panel = us_panel if iso == "USA" else build_country_panel(conn, iso, as_of=as_of)
+            panels_by_iso[iso] = panel
             q_core = panel.quarterly_core
             if q_core.empty:
                 continue
@@ -168,6 +219,7 @@ def run_forecast_pipeline(
                             target_transform=tfm,
                             origin_date=origin_q_end,
                             horizons=ar_hs,
+                            partial_monthly=panel.partial_monthly_targets.get(col_name),
                         )
                     )
 
@@ -241,6 +293,9 @@ def run_forecast_pipeline(
                 )
             )
 
+            # 6b. Central post-filter: drop already-published targets, cap stale series, record lead_steps `g`
+            live_list = _filter_and_annotate_live_forecasts(live_list, panel, origin_q_end)
+
             # 7. Expanding-Window Publication-Lag-Aware Backtest + Nested OOS Stacked Ensemble
             bt_metrics: list[BacktestMetricRow] = []
             if run_backtest:
@@ -250,7 +305,7 @@ def run_forecast_pipeline(
                     us_exog_history=None if iso == "USA" else us_exog_history,
                     us_panel_full=None if iso == "USA" else us_panel,
                     us_bvar_cache=None if iso == "USA" else us_bvar_cache,
-                    n_origins=16,
+                    n_origins=backtest_origins,
                     eval_horizons=(0, 1, 2, 4),
                     include_dfm_backtest=True,
                 )
@@ -291,12 +346,42 @@ def run_forecast_pipeline(
         cur = conn.cursor()
         cur.execute("BEGIN TRANSACTION;")
         try:
-            # Replace live forecasts ONLY for this origin_date so prior origins stay archived for surprise scoring
+            # Target-aware delete: ONLY replace rows for still-unpublished targets at this origin_date.
+            # Any forecast whose target_date has just been published (<= complete_through) survives in
+            # `forecasts` as the final pre-release expectation for surprise scoring, while compiler/weekly
+            # disjointness filters keep published targets out of live forecast views.
             for iso in target_isos:
-                cur.execute(
-                    "DELETE FROM forecasts WHERE canonical_id LIKE ? AND is_backtest = FALSE AND origin_date = ?",
-                    [f"{iso}.%", origin_q_end],
-                )
+                panel_i = panels_by_iso.get(iso)
+                if panel_i is not None:
+                    for ind_code, col_name in _COL_FOR_INDICATOR.items():
+                        cid_i = f"{iso}.{ind_code}"
+                        last_comp = panel_i.complete_through.get(col_name)
+                        if last_comp is not None:
+                            cur.execute(
+                                """
+                                DELETE FROM forecasts
+                                WHERE canonical_id = ?
+                                  AND is_backtest = FALSE
+                                  AND origin_date = ?
+                                  AND target_date > ?
+                                """,
+                                [cid_i, origin_q_end, last_comp],
+                            )
+                        else:
+                            cur.execute(
+                                """
+                                DELETE FROM forecasts
+                                WHERE canonical_id = ?
+                                  AND is_backtest = FALSE
+                                  AND origin_date = ?
+                                """,
+                                [cid_i, origin_q_end],
+                            )
+                else:
+                    cur.execute(
+                        "DELETE FROM forecasts WHERE canonical_id LIKE ? AND is_backtest = FALSE AND origin_date = ?",
+                        [f"{iso}.%", origin_q_end],
+                    )
                 if run_backtest:
                     cur.execute(
                         "DELETE FROM model_backtest_metrics WHERE country_iso = ?",
@@ -411,7 +496,7 @@ def run_forecast_pipeline(
         finally:
             cur.close()
 
-        refresh_release_events(conn)
+        refresh_release_events(conn, as_of=as_of)
 
     export_gold_parquet(cfg)
     return summaries

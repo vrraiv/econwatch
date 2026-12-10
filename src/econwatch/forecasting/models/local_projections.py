@@ -16,7 +16,7 @@ from econwatch.forecasting.models.base import (
     horizon_bucket_for_quarter,
 )
 from econwatch.forecasting.models.bvar_glp import ENDO_TARGET_MAP
-from econwatch.forecasting.panel import add_quarters, quarter_label
+from econwatch.forecasting.panel import add_quarters, quarter_diff, quarter_label
 
 
 def _compute_regime_state(df: pd.DataFrame) -> pd.Series:
@@ -158,10 +158,13 @@ def fit_nonlinear_lp_forecast(
         base_val = float(y_ser.loc[x_origin_ts])
 
         for h in horizons:
-            if h == 0 and tcol in {"POLICY_RATE", "YIELD_10Y"}:
+            if h <= 0 and tcol in {"POLICY_RATE", "YIELD_10Y"}:
                 continue
             target_dt = add_quarters(origin_date, h)
-            step_h = round((target_dt - x_origin_dt).days / 91.25)
+            tgt_ts = pd.Timestamp(target_dt)
+            if tgt_ts in y_ser.index and pd.notna(y_ser.loc[tgt_ts]):
+                continue
+            step_h = quarter_diff(target_dt, x_origin_dt)
             if step_h <= 0:
                 continue
 

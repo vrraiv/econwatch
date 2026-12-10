@@ -106,6 +106,7 @@ def compile_static_shards(
     settings: Settings | None = None,
     *,
     out_dir: Path | None = None,
+    as_of: date | None = None,
 ) -> dict[str, Any]:
     """Compile all static JSON shards required by the EconWatch Cloudflare Worker SPA."""
     cfg = settings or get_settings()
@@ -246,7 +247,7 @@ def compile_static_shards(
                    q10, q25, q50, q75, q90, backtest_rmse_ratio_vs_ar, drivers_json
             FROM forecasts
             WHERE is_backtest = FALSE
-            QUALIFY origin_date = MAX(origin_date) OVER (PARTITION BY canonical_id, model_id)
+            QUALIFY origin_date = MAX(origin_date) OVER (PARTITION BY split_part(canonical_id, '.', 1))
             ORDER BY canonical_id, model_family, target_date
             """
         ).fetchall()
@@ -346,7 +347,7 @@ def compile_static_shards(
     theme_series: dict[str, list[dict[str, Any]]] = {k: [] for k in THEME_LABELS}
     unit_label_by_cid: dict[str, str] = {}
     change_tracker_series: list[dict[str, Any]] = []
-    today_dt = date.today()
+    today_dt = as_of or date.today()
     tracker_cutoff = today_dt - timedelta(days=730)
 
     # Limit daily series points in JSON shards to last ~12 years (~3,100 trading days) to keep shards <200KB
@@ -707,7 +708,9 @@ def compile_static_shards(
                 for idx_q in range(1, len(ordered_q)):
                     ql_prev, (_, lv_prev) = ordered_q[idx_q - 1]
                     ql_curr, (d_curr, lv_curr) = ordered_q[idx_q]
-                    if lv_prev > 0 and lv_curr > 0:
+                    yp, qp = int(ql_prev[:4]), int(ql_prev[-1])
+                    yc, qc = int(ql_curr[:4]), int(ql_curr[-1])
+                    if (yc * 4 + qc) - (yp * 4 + qp) == 1 and lv_prev > 0 and lv_curr > 0:
                         saar_v = ((lv_curr / lv_prev) ** 4 - 1.0) * 100.0
                         saar_hist.append((ql_curr, d_curr, round(saar_v, 3)))
                 tail_s = saar_hist[-20:]
@@ -725,6 +728,10 @@ def compile_static_shards(
         )
         if matching_s:
             use_mean = ind_code not in {"GDP_REAL", "POLICY_RATE"}
+            require_3_months = (
+                matching_s.get("frequency") == "M"
+                and ind_code in {"CPI_HEADLINE", "CPI_CORE", "UNEMPLOYMENT_RATE"}
+            )
             is_yoy_src = is_native_yoy(matching_s.get("units"), matching_s.get("transform"))
             vals_src = (
                 matching_s["levels"]
@@ -736,19 +743,27 @@ def compile_static_shards(
                 )
             )
             by_q_lists: dict[str, list[tuple[str, float]]] = {}
-            for d, v in zip(matching_s["dates"], vals_src):
-                if v is None:
-                    continue
+            by_q_obs_months: dict[str, set[str]] = {}
+            for d, lv_raw, v in zip(matching_s["dates"], matching_s["levels"], vals_src):
                 yr = int(d[:4])
                 mo = int(d[5:7])
                 q = (mo - 1) // 3 + 1
-                by_q_lists.setdefault(f"{yr}-Q{q}", []).append((d, float(v)))
+                ql_m = f"{yr}-Q{q}"
+                if lv_raw is not None:
+                    by_q_obs_months.setdefault(ql_m, set()).add(d[:7])
+                if v is None:
+                    continue
+                by_q_lists.setdefault(ql_m, []).append((d, float(v)))
+            latest_raw_q = max(by_q_obs_months.keys()) if by_q_obs_months else ""
             by_q: dict[str, tuple[str, float]] = {
                 ql: (
                     pts[-1][0],
                     float(np.mean([x for _, x in pts])) if use_mean else float(pts[-1][1]),
                 )
                 for ql, pts in by_q_lists.items()
+                if (not require_3_months)
+                or len(by_q_obs_months.get(ql, ())) >= 3
+                or (ql < latest_raw_q and len(by_q_obs_months.get(ql, ())) >= 2)
             }
             if cid in yc_q_hist:
                 by_q.update(yc_q_hist[cid])
@@ -766,27 +781,66 @@ def compile_static_shards(
                 "values": [round(v[1], 3) for _, v in tail_q],
             }
 
+    # Enforce strict disjointness between published complete actuals and live forecasts.
+    # Protects fan charts & tables both when ingestion runs before forecasts and when
+    # target-aware deletion preserves pre-release rows for release-surprise scoring.
+    last_actual_period_by_cid = {
+        cid: hist["periods"][-1]
+        for cid, hist in actual_history.items()
+        if hist.get("periods")
+    }
+    forecasts_payload = [
+        f
+        for f in forecasts_payload
+        if f["canonicalId"] not in last_actual_period_by_cid
+        or f["targetPeriod"] > last_actual_period_by_cid[f["canonicalId"]]
+    ]
+
     # Build IMF WEO-Style Regional Real GDP Reporting Table (Calendar Years + Next 4 Quarters across all 49 economies)
-    cur_yr = today_dt.year
+    # Anchor table calendar on injected `as_of` if provided, else the synchronized live forecast origin
+    # so a compile before the Jan 1 forecast run never shifts headers out of sync with live forecasts.
+    if as_of is not None:
+        ref_cal_dt = as_of
+    elif forecasts_payload:
+        max_orig_str = max(f["originDate"] for f in forecasts_payload if f.get("originDate"))
+        ref_cal_dt = date.fromisoformat(max_orig_str)
+    else:
+        ref_cal_dt = today_dt
+
+    cur_yr = ref_cal_dt.year
     prior_yr = cur_yr - 1
     next_yr = cur_yr + 1
-    cur_q = (today_dt.month - 1) // 3 + 1
-    # Reporting quarters: latest completed quarter (e.g. 2026-Q3), current quarter (2026-Q4), + next 4 quarters (2027-Q1..Q4)
+    cur_q = (ref_cal_dt.month - 1) // 3 + 1
+    origin_period_label = f"{cur_yr}-Q{cur_q}"
+    # Reporting quarters: Q-1 (last completed/backcast quarter), Q0 (current quarter), + next 4 quarters
     weo_q_labels: list[str] = []
-    start_q_idx = cur_yr * 4 + (cur_q - 1) - 1  # Q-1 (last completed quarter)
+    start_q_idx = cur_yr * 4 + (cur_q - 1) - 1  # Q-1
     for offset in range(6):
         q_tot = start_q_idx + offset
         yr_q, rem_q = divmod(q_tot, 4)
         weo_q_labels.append(f"{yr_q}-Q{rem_q + 1}")
 
-    ens_gdp_by_iso_period: dict[tuple[str, str], float] = {}
-    ens_gdp_saar_by_iso_period: dict[tuple[str, str], float] = {}
-    for f in forecasts_payload:
-        if f["modelId"] == "ENSEMBLE_STACKED":
-            if f["indicatorCode"] == "GDP_REAL":
-                ens_gdp_by_iso_period[(f["countryIso"], f["targetPeriod"])] = float(f["pointForecast"])
-            elif f["indicatorCode"] == "GDP_REAL_QOQ_SAAR":
-                ens_gdp_saar_by_iso_period[(f["countryIso"], f["targetPeriod"])] = float(f["pointForecast"])
+    ens_gdp_by_iso_period: dict[tuple[str, str], tuple[float, str]] = {}
+    ens_gdp_saar_by_iso_period: dict[tuple[str, str], tuple[float, str]] = {}
+    for pref_mid in ("BVAR_GLP_SV_GLOBAL", "ENSEMBLE_STACKED"):
+        for f in forecasts_payload:
+            if f["modelId"] == pref_mid:
+                bkt = str(f.get("horizonBucket") or "")
+                cell_status = (
+                    "backcast"
+                    if bkt == "BACKCAST"
+                    else ("nowcast" if bkt == "NOWCAST" else "forecast")
+                )
+                if f["indicatorCode"] == "GDP_REAL":
+                    ens_gdp_by_iso_period[(f["countryIso"], f["targetPeriod"])] = (
+                        float(f["pointForecast"]),
+                        cell_status,
+                    )
+                elif f["indicatorCode"] == "GDP_REAL_QOQ_SAAR":
+                    ens_gdp_saar_by_iso_period[(f["countryIso"], f["targetPeriod"])] = (
+                        float(f["pointForecast"]),
+                        cell_status,
+                    )
 
     weo_gdp_rows: list[dict[str, Any]] = []
     for c_meta in countries_list:
@@ -824,39 +878,62 @@ def compile_static_shards(
                     if yv is not None:
                         a_yoy[yr] = float(yv)
 
+        # Chain unpublished backcast/nowcast/forecast levels sequentially into a working dict
+        # so prior_yr (when Q4 is a backcast), cur_yr, and next_yr compound consistently.
+        work_lvl: dict[str, float] = dict(q_lvl)
+        fcst_lvl_qs: set[str] = set()
+        if gdp_s["frequency"] == "Q" and not is_precomputed_yoy:
+            for yr_i in (prior_yr, cur_yr, next_yr):
+                for q_i in (1, 2, 3, 4):
+                    ql_i = f"{yr_i}-Q{q_i}"
+                    if ql_i in work_lvl:
+                        continue
+                    prev_tot = yr_i * 4 + (q_i - 1) - 1
+                    py_i, pq_rem = divmod(prev_tot, 4)
+                    prev_ql = f"{py_i}-Q{pq_rem + 1}"
+                    yoy_prev_ql = f"{yr_i - 1}-Q{q_i}"
+                    if (iso, ql_i) in ens_gdp_by_iso_period and yoy_prev_ql in work_lvl:
+                        yoy_v = ens_gdp_by_iso_period[(iso, ql_i)][0]
+                        work_lvl[ql_i] = work_lvl[yoy_prev_ql] * (1.0 + yoy_v / 100.0)
+                        fcst_lvl_qs.add(ql_i)
+                    elif (iso, ql_i) in ens_gdp_saar_by_iso_period and prev_ql in work_lvl:
+                        saar_v = ens_gdp_saar_by_iso_period[(iso, ql_i)][0]
+                        work_lvl[ql_i] = work_lvl[prev_ql] * (max(1.0 + saar_v / 100.0, 0.25) ** 0.25)
+                        fcst_lvl_qs.add(ql_i)
+
         def _annual_avg_yoy(target_yr: int) -> tuple[float | None, bool]:
-            """Compute annual-average Real GDP growth % using actual levels + forecast fills where available."""
+            """Compute annual-average Real GDP growth % using actual + chained forecast levels."""
             if gdp_s["frequency"] == "A":
                 v = a_yoy.get(target_yr)
                 return (round(v, 2), False) if v is not None else (None, False)
-            prev_qs = [q_lvl.get(f"{target_yr - 1}-Q{q}") for q in (1, 2, 3, 4)]
-            curr_qs: list[float] = []
-            used_fcst = False
-            for q in (1, 2, 3, 4):
-                ql = f"{target_yr}-Q{q}"
-                if ql in q_lvl:
-                    curr_qs.append(q_lvl[ql])
-                elif (iso, ql) in ens_gdp_by_iso_period and prev_qs[q - 1] is not None:
-                    curr_qs.append(prev_qs[q - 1] * (1.0 + ens_gdp_by_iso_period[(iso, ql)] / 100.0))
-                    used_fcst = True
-            if len(curr_qs) == 4 and all(x is not None for x in prev_qs):
+            prev_qs = [work_lvl.get(f"{target_yr - 1}-Q{q}") for q in (1, 2, 3, 4)]
+            curr_q_keys = [f"{target_yr}-Q{q}" for q in (1, 2, 3, 4)]
+            curr_qs = [work_lvl.get(ql) for ql in curr_q_keys]
+            if all(x is not None for x in curr_qs) and all(x is not None for x in prev_qs):
                 prev_sum = sum(float(x) for x in prev_qs if x is not None)
+                curr_sum = sum(float(x) for x in curr_qs if x is not None)
                 if prev_sum > 0:
-                    return round((sum(curr_qs) / prev_sum - 1.0) * 100.0, 2), used_fcst
-            # Fallback: average of available YoY (actual + forecast) quarters in target_yr
+                    used_fcst = any(
+                        (ql in fcst_lvl_qs) for ql in curr_q_keys
+                    ) or any(
+                        (f"{target_yr - 1}-Q{q}" in fcst_lvl_qs) for q in (1, 2, 3, 4)
+                    )
+                    return round((curr_sum / prev_sum - 1.0) * 100.0, 2), used_fcst
+            # Fallback (native-YoY economies like CHN/TWN or incomplete levels): average of 4 quarterly YoYs
             yoy_vals: list[float] = []
+            used_fcst = False
             for q in (1, 2, 3, 4):
                 ql = f"{target_yr}-Q{q}"
                 if ql in q_yoy:
                     yoy_vals.append(q_yoy[ql])
                 elif (iso, ql) in ens_gdp_by_iso_period:
-                    yoy_vals.append(ens_gdp_by_iso_period[(iso, ql)])
+                    yoy_vals.append(ens_gdp_by_iso_period[(iso, ql)][0])
                     used_fcst = True
             if len(yoy_vals) >= 2:
                 return round(float(np.mean(yoy_vals)), 2), (used_fcst or len(yoy_vals) < 4)
             return None, False
 
-        prior_val, _ = _annual_avg_yoy(prior_yr)
+        prior_val, prior_is_est = _annual_avg_yoy(prior_yr)
         curr_val, curr_is_est = _annual_avg_yoy(cur_yr)
         next_val, _ = _annual_avg_yoy(next_yr)
 
@@ -877,30 +954,38 @@ def compile_static_shards(
         q_saar_cells: list[dict[str, Any]] = []
         for ql in weo_q_labels:
             if ql in q_yoy:
-                q_cells.append({"period": ql, "value": round(q_yoy[ql], 2), "isForecast": False})
+                q_cells.append(
+                    {"period": ql, "value": round(q_yoy[ql], 2), "isForecast": False, "status": "actual"}
+                )
             elif (iso, ql) in ens_gdp_by_iso_period:
+                v_f, st_f = ens_gdp_by_iso_period[(iso, ql)]
                 q_cells.append(
                     {
                         "period": ql,
-                        "value": round(ens_gdp_by_iso_period[(iso, ql)], 2),
+                        "value": round(v_f, 2),
                         "isForecast": True,
+                        "status": st_f,
                     }
                 )
             else:
-                q_cells.append({"period": ql, "value": None, "isForecast": False})
+                q_cells.append({"period": ql, "value": None, "isForecast": False, "status": "missing"})
 
             if ql in q_saar:
-                q_saar_cells.append({"period": ql, "value": round(q_saar[ql], 2), "isForecast": False})
+                q_saar_cells.append(
+                    {"period": ql, "value": round(q_saar[ql], 2), "isForecast": False, "status": "actual"}
+                )
             elif (iso, ql) in ens_gdp_saar_by_iso_period:
+                vs_f, sts_f = ens_gdp_saar_by_iso_period[(iso, ql)]
                 q_saar_cells.append(
                     {
                         "period": ql,
-                        "value": round(ens_gdp_saar_by_iso_period[(iso, ql)], 2),
+                        "value": round(vs_f, 2),
                         "isForecast": True,
+                        "status": sts_f,
                     }
                 )
             else:
-                q_saar_cells.append({"period": ql, "value": None, "isForecast": False})
+                q_saar_cells.append({"period": ql, "value": None, "isForecast": False, "status": "missing"})
 
         weo_gdp_rows.append(
             {
@@ -912,8 +997,9 @@ def compile_static_shards(
                 "frequency": gdp_s["frequency"],
                 "provider": gdp_s["provider"],
                 "latestPeriod": gdp_s["latestPeriod"],
-                "priorYearLabel": str(prior_yr),
+                "priorYearLabel": f"{prior_yr}E" if prior_is_est else str(prior_yr),
                 "priorYearAvg": prior_val,
+                "priorYearIsEst": prior_is_est,
                 "currentYearLabel": f"{cur_yr}E" if curr_is_est else str(cur_yr),
                 "currentYearEst": curr_val,
                 "currentYearIsEst": curr_is_est,
@@ -928,10 +1014,12 @@ def compile_static_shards(
         target_dir / "forecasts" / "matrix_latest.json",
         {
             "builtAt": built_at,
+            "originPeriod": origin_period_label,
             "forecasts": forecasts_payload,
             "backtestMetrics": backtest_payload,
             "actualHistory": actual_history,
             "weoGdpTable": {
+                "originPeriod": origin_period_label,
                 "priorYear": prior_yr,
                 "currentYear": cur_yr,
                 "nextYear": next_yr,

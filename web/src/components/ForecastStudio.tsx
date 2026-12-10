@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Clock, Download, Sparkles } from "lucide-react";
 import type { ForecastFocusRequest } from "../App";
 import type {
@@ -7,6 +7,7 @@ import type {
   ForecastRecord,
   ForecastsShard,
   WeoGdpRow,
+  WeoQuarterCell,
   WindowAttributionBucket,
 } from "../types";
 import { FanChart, type FanPoint, type OverlayModelLine } from "./FanChart";
@@ -64,7 +65,7 @@ const NOWCAST_LENSES: readonly TableLensOption<NowcastLens>[] = [
 ];
 
 const MACRO_LENSES: readonly TableLensOption<MacroMatrixLens>[] = [
-  { id: "near", label: "Near Path (Last..+2Q)", shortLabel: "Q0–+2Q" },
+  { id: "near", label: "Near Path (Q-1..+2Q)", shortLabel: "Q-1–+2Q" },
   { id: "outer", label: "Outer Path (+3Q..+8Q)", shortLabel: "+3Q–+8Q" },
   { id: "fan_acc", label: "+4Q Fan & RMSE", shortLabel: "+4Q/Acc" },
 ];
@@ -250,6 +251,32 @@ function ratioClass(r: number | null | undefined): string {
   return "text-rose-400";
 }
 
+function originDateToPeriod(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})/.exec(isoDate);
+  if (!m) return "";
+  const yr = Number(m[1]);
+  const q = Math.floor((Number(m[2]) - 1) / 3) + 1;
+  return `${yr}-Q${q}`;
+}
+
+function shiftQuarterPeriod(period: string, offset: number): string {
+  const m = /^(\d{4})-Q([1-4])$/.exec(period);
+  if (!m) return "";
+  const totalQ = Number(m[1]) * 4 + (Number(m[2]) - 1) + offset;
+  const yr = Math.floor(totalQ / 4);
+  const q = ((totalQ % 4) + 4) % 4;
+  return `${yr}-Q${q + 1}`;
+}
+
+function weoQuarterCellClass(q: WeoQuarterCell): string {
+  if (q.value === null) return "text-slate-500";
+  if (q.status === "backcast") {
+    return "bg-cyan-500/10 font-medium text-cyan-200 shadow-[inset_3px_0_0_#38bdf8]";
+  }
+  if (q.isForecast) return "bg-cyan-500/10 font-medium text-cyan-200";
+  return q.value < 0 ? "text-rose-300" : "text-slate-100";
+}
+
 function exportForecastsCsv(rows: ForecastRecord[]) {
   const header =
     "country_iso,indicator_code,model_family,model_id,origin_date,target_period,horizon_q,point_forecast,q10,q25,q75,q90,rmse_ratio_vs_bench\n";
@@ -321,7 +348,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
   const [nowcastTarget, setNowcastTarget] = useState<
     "GDP_REAL" | "GDP_REAL_QOQ_SAAR" | "CPI_HEADLINE"
   >("GDP_REAL");
-  const [nowcastHorizon, setNowcastHorizon] = useState<0 | 1>(0);
+  const [nowcastHorizon, setNowcastHorizon] = useState<-1 | 0 | 1>(0);
   const [nowcastLens, setNowcastLens] = useResponsiveLens<NowcastLens>("ensemble", "all", 1024);
   const [expandedNowcastIso, setExpandedNowcastIso] = useState<string | null>(null);
 
@@ -350,13 +377,83 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
 
   const activeIso = availableIsos.includes(fanIso) ? fanIso : (availableIsos[0] ?? "USA");
 
-  const fcstIndex = useMemo(() => {
+  const originPeriod = useMemo(() => {
+    if (shard?.originPeriod) return shard.originPeriod;
+    if (shard?.weoGdpTable?.originPeriod) return shard.weoGdpTable.originPeriod;
+    const maxOrig = forecasts.reduce((acc, f) => (f.originDate > acc ? f.originDate : acc), "");
+    return maxOrig ? originDateToPeriod(maxOrig) : "";
+  }, [shard, forecasts]);
+
+  const fcstByPeriodIndex = useMemo(() => {
     const m = new Map<string, ForecastRecord>();
     for (const f of forecasts) {
-      m.set(`${f.countryIso}|${f.indicatorCode}|${f.modelId}|${f.horizonSteps}`, f);
+      m.set(`${f.countryIso}|${f.indicatorCode}|${f.modelId}|${f.targetPeriod}`, f);
     }
     return m;
   }, [forecasts]);
+
+  const dfmAnchorByIso = useMemo(() => {
+    const m = new Map<string, ForecastRecord>();
+    const gdpDfms = forecasts
+      .filter(
+        (f) =>
+          f.modelId === "DFM_NOWCAST" &&
+          (f.indicatorCode === "GDP_REAL_QOQ_SAAR" || f.indicatorCode === "GDP_REAL"),
+      )
+      .sort((a, b) => {
+        const aHasAttr = a.drivers && typeof a.drivers.window_attribution === "object" ? 0 : 1;
+        const bHasAttr = b.drivers && typeof b.drivers.window_attribution === "object" ? 0 : 1;
+        if (aHasAttr !== bHasAttr) return aHasAttr - bHasAttr;
+        const aIsSaar = a.indicatorCode === "GDP_REAL_QOQ_SAAR" ? 0 : 1;
+        const bIsSaar = b.indicatorCode === "GDP_REAL_QOQ_SAAR" ? 0 : 1;
+        if (aIsSaar !== bIsSaar) return aIsSaar - bIsSaar;
+        return a.targetPeriod.localeCompare(b.targetPeriod);
+      });
+    for (const f of gdpDfms) {
+      if (!m.has(f.countryIso)) m.set(f.countryIso, f);
+    }
+    return m;
+  }, [forecasts]);
+
+  const getForecastByOffset = useCallback(
+    (iso: string, ind: string, modelId: string, hOffset: number): ForecastRecord | undefined => {
+      if (!originPeriod) return undefined;
+      const targetPer = shiftQuarterPeriod(originPeriod, hOffset);
+      return targetPer ? fcstByPeriodIndex.get(`${iso}|${ind}|${modelId}|${targetPer}`) : undefined;
+    },
+    [originPeriod, fcstByPeriodIndex],
+  );
+
+  const getActualForPeriod = useCallback(
+    (cid: string, targetPeriod: string): number | null => {
+      const hist = actualHistory[cid];
+      if (!hist || !targetPeriod) return null;
+      const idx = hist.periods.indexOf(targetPeriod);
+      if (idx < 0) return null;
+      const v = hist.values[idx];
+      return typeof v === "number" && Number.isFinite(v) ? v : null;
+    },
+    [actualHistory],
+  );
+
+  const prevPeriod = useMemo(
+    () => (originPeriod ? shiftQuarterPeriod(originPeriod, -1) : ""),
+    [originPeriod],
+  );
+  const next1Period = useMemo(
+    () => (originPeriod ? shiftQuarterPeriod(originPeriod, 1) : ""),
+    [originPeriod],
+  );
+  const hasActiveBackcast = useMemo(
+    () =>
+      Boolean(prevPeriod) &&
+      availableIsos.some((iso) =>
+        fcstByPeriodIndex.has(`${iso}|${nowcastTarget}|ENSEMBLE_STACKED|${prevPeriod}`),
+      ),
+    [prevPeriod, availableIsos, fcstByPeriodIndex, nowcastTarget],
+  );
+  const activeNowcastHorizon: -1 | 0 | 1 =
+    nowcastHorizon === -1 && !hasActiveBackcast ? 0 : nowcastHorizon;
 
   const fanAvailableIndicators = useMemo(() => {
     const found = new Set(
@@ -398,7 +495,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
     const matchingAll = forecasts.filter((f) => f.canonicalId === cid);
     const primRows = matchingAll
       .filter((f) => f.modelId === activeFanModel)
-      .sort((a, b) => a.horizonSteps - b.horizonSteps);
+      .sort((a, b) => a.targetPeriod.localeCompare(b.targetPeriod));
 
     const primaryPoints: FanPoint[] = primRows.map((r) => ({
       period: r.targetPeriod,
@@ -407,6 +504,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
       q25: r.q25,
       q75: r.q75,
       q90: r.q90,
+      isBackcast: r.horizonBucket === "BACKCAST",
     }));
 
     const overlayLines: OverlayModelLine[] = fanOverlays
@@ -414,40 +512,42 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
       .map((m) => {
         const pts = matchingAll
           .filter((f) => f.modelId === m)
-          .sort((a, b) => a.horizonSteps - b.horizonSteps)
+          .sort((a, b) => a.targetPeriod.localeCompare(b.targetPeriod))
           .map((r) => ({ period: r.targetPeriod, value: r.pointForecast }));
         const meta = MODEL_META[m] ?? { short: m, color: "#94a3b8" };
         return { modelId: m, label: meta.short, color: meta.color, points: pts };
       })
       .filter((l) => l.points.length > 0);
 
-    const primaryRef = primRows[0] ?? null;
+    const primaryRef =
+      primRows.find((r) => r.targetPeriod === originPeriod) ?? primRows[0] ?? null;
+    const buSorted = matchingAll
+      .filter((f) => f.modelId === "BOTTOM_UP_GDP")
+      .sort((a, b) => a.targetPeriod.localeCompare(b.targetPeriod));
     const buRef =
       activeFanIndicator === "GDP_REAL" || activeFanIndicator === "GDP_REAL_QOQ_SAAR"
-        ? (matchingAll.find((f) => f.modelId === "BOTTOM_UP_GDP" && f.horizonSteps === 0) ??
-          matchingAll.find((f) => f.modelId === "BOTTOM_UP_GDP") ??
-          null)
+        ? (buSorted[0] ?? null)
         : null;
-    const dfmRef =
-      matchingAll.find((f) => f.modelId === "DFM_NOWCAST" && f.horizonSteps === 0) ??
-      matchingAll.find((f) => f.modelId === "DFM_NOWCAST") ??
-      null;
-    const dfmGdpRef =
-      forecasts.find(
-        (f) =>
-          f.countryIso === activeIso &&
-          f.indicatorCode === "GDP_REAL_QOQ_SAAR" &&
-          f.modelId === "DFM_NOWCAST" &&
-          f.horizonSteps === 0,
-      ) ??
-      forecasts.find(
-        (f) =>
-          f.countryIso === activeIso &&
-          f.indicatorCode === "GDP_REAL" &&
-          f.modelId === "DFM_NOWCAST" &&
-          f.horizonSteps === 0,
-      ) ??
-      null;
+    const dfmSorted = matchingAll
+      .filter((f) => f.modelId === "DFM_NOWCAST")
+      .sort((a, b) => {
+        const aHasNews =
+          a.drivers &&
+          (typeof a.drivers.window_attribution === "object" ||
+            typeof a.drivers.news_1m_revision_pp === "number")
+            ? 0
+            : 1;
+        const bHasNews =
+          b.drivers &&
+          (typeof b.drivers.window_attribution === "object" ||
+            typeof b.drivers.news_1m_revision_pp === "number")
+            ? 0
+            : 1;
+        if (aHasNews !== bHasNews) return aHasNews - bHasNews;
+        return a.targetPeriod.localeCompare(b.targetPeriod);
+      });
+    const dfmRef = dfmSorted[0] ?? null;
+    const dfmGdpRef = dfmAnchorByIso.get(activeIso) ?? null;
 
     return {
       cid,
@@ -468,6 +568,8 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
     fanAvailableModels,
     forecasts,
     actualHistory,
+    originPeriod,
+    dfmAnchorByIso,
   ]);
 
   const kpiStats = useMemo(() => {
@@ -766,7 +868,13 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-cyan-200">
                   <Clock className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                  <span>What Drove {activeIso} GDP?</span>
+                  <span>
+                    What Drove {activeIso} GDP
+                    {fanPayload.dfmGdpRef?.targetPeriod
+                      ? ` (${compactPeriod(fanPayload.dfmGdpRef.targetPeriod)})`
+                      : ""}
+                    ?
+                  </span>
                 </span>
                 <div className="grid grid-cols-4 gap-0.5 rounded-md border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
                   {(["30d", "45d", "60d", "90d"] as const).map((win) => (
@@ -1040,9 +1148,13 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                   Annual ({shard.weoGdpTable.priorYear}, {shard.weoGdpTable.currentYear}E,{" "}
                   {shard.weoGdpTable.nextYear}F) = annual-average YoY %.{" "}
                   <span className="rounded bg-cyan-500/15 px-1 font-medium text-cyan-200">
-                    Cyan-tinted
+                    Cyan
                   </span>{" "}
-                  = Model Forecast.
+                  = Forecast ·{" "}
+                  <span className="rounded bg-cyan-500/10 px-1 font-medium text-cyan-200 shadow-[inset_3px_0_0_#38bdf8]">
+                    Tick
+                  </span>{" "}
+                  = Backcast.
                 </p>
               </div>
               <button
@@ -1131,7 +1243,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                       .map((qh) => (
                         <th
                           key={qh}
-                          className="w-[23%] px-1.5 py-2 text-right font-mono text-cyan-200"
+                          className="w-[23%] px-1.5 py-2 text-right font-mono text-slate-200"
                         >
                           {compactPeriod(qh)}
                         </th>
@@ -1142,7 +1254,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                   <tr>
                     <th className="w-[14%] px-3 py-2 font-semibold text-slate-100">Economy</th>
                     <th className="w-[10%] px-1.5 py-2 text-center text-slate-400">Src/Latest</th>
-                    <th className="w-[8%] border-l border-slate-700/80 px-1.5 py-2 text-right">
+                    <th className="w-[8%] border-l border-slate-700/80 px-1.5 py-2 text-right text-slate-200">
                       {shard.weoGdpTable.priorYear}
                     </th>
                     <th className="w-[8%] px-1.5 py-2 text-right text-cyan-200">
@@ -1151,12 +1263,10 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     <th className="w-[8%] border-r border-slate-700/80 px-1.5 py-2 text-right text-indigo-200">
                       {shard.weoGdpTable.nextYear}F
                     </th>
-                    {shard.weoGdpTable.quarterHeaders.map((qh, idx) => (
+                    {shard.weoGdpTable.quarterHeaders.map((qh) => (
                       <th
                         key={qh}
-                        className={`w-[8.6%] px-1.5 py-2 text-right font-mono ${
-                          idx === 0 ? "text-slate-100" : "text-cyan-200"
-                        }`}
+                        className="w-[8.6%] px-1.5 py-2 text-right font-mono text-slate-200"
                       >
                         {compactPeriod(qh)}
                       </th>
@@ -1183,6 +1293,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                       : null;
                   };
                   const regPrior = avgCol(grpRows.map((r) => r.priorYearAvg));
+                  const regPriorIsEst = grpRows.some((r) => Boolean(r.priorYearIsEst));
                   const regCurr = avgCol(grpRows.map((r) => r.currentYearEst));
                   const regNext = avgCol(grpRows.map((r) => r.nextYearFcst));
                   const colCount = weoLens === "all" ? 11 : 4;
@@ -1198,7 +1309,11 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                         </td>
                         {weoLens === "annual" && (
                           <>
-                            <td className="px-1.5 py-1.5 text-right font-mono text-[11px] text-slate-200">
+                            <td
+                              className={`px-1.5 py-1.5 text-right font-mono text-[11px] ${
+                                regPriorIsEst ? "text-cyan-200" : "text-slate-200"
+                              }`}
+                            >
                               {fmt(regPrior, 2, "%")}
                             </td>
                             <td className="px-1.5 py-1.5 text-right font-mono text-[11px] text-cyan-200">
@@ -1212,6 +1327,13 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                         {(weoLens === "near_q" || weoLens === "outer_q") &&
                           [0, 1, 2].map((offset) => {
                             const qi = (weoLens === "near_q" ? 0 : 3) + offset;
+                            const qHasEst = grpRows.some((r) => {
+                              const qArr =
+                                weoQBasis === "saar" && r.quartersSaar
+                                  ? r.quartersSaar
+                                  : r.quarters;
+                              return Boolean(qArr[qi]?.isForecast);
+                            });
                             const qAvg = avgCol(
                               grpRows.map((r) => {
                                 const qArr =
@@ -1224,7 +1346,9 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                             return (
                               <td
                                 key={qi}
-                                className="px-1.5 py-1.5 text-right font-mono text-[11px] text-slate-200"
+                                className={`px-1.5 py-1.5 text-right font-mono text-[11px] ${
+                                  qHasEst ? "text-cyan-200" : "text-slate-200"
+                                }`}
                               >
                                 {fmt(qAvg, 2, "%")}
                               </td>
@@ -1232,7 +1356,11 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                           })}
                         {weoLens === "all" && (
                           <>
-                            <td className="border-l border-slate-700/80 px-1.5 py-1.5 text-right font-mono text-[11px] text-slate-200">
+                            <td
+                              className={`border-l border-slate-700/80 px-1.5 py-1.5 text-right font-mono text-[11px] ${
+                                regPriorIsEst ? "text-cyan-200" : "text-slate-200"
+                              }`}
+                            >
                               {fmt(regPrior, 2, "%")}
                             </td>
                             <td className="px-1.5 py-1.5 text-right font-mono text-[11px] text-cyan-200">
@@ -1242,6 +1370,13 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                               {fmt(regNext, 2, "%")}
                             </td>
                             {shard.weoGdpTable!.quarterHeaders.map((qh, qi) => {
+                              const qHasEst = grpRows.some((r) => {
+                                const qArr =
+                                  weoQBasis === "saar" && r.quartersSaar
+                                    ? r.quartersSaar
+                                    : r.quarters;
+                                return Boolean(qArr[qi]?.isForecast);
+                              });
                               const qAvg = avgCol(
                                 grpRows.map((r) => {
                                   const qArr =
@@ -1254,7 +1389,9 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                               return (
                                 <td
                                   key={qh}
-                                  className="px-1.5 py-1.5 text-right font-mono text-[11px] text-slate-300"
+                                  className={`px-1.5 py-1.5 text-right font-mono text-[11px] ${
+                                    qHasEst ? "text-cyan-200" : "text-slate-200"
+                                  }`}
                                 >
                                   {fmt(qAvg, 2, "%")}
                                 </td>
@@ -1322,7 +1459,13 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
 
                               {weoLens === "annual" && (
                                 <>
-                                  <td className="px-1.5 py-1.5 text-right font-mono text-slate-200">
+                                  <td
+                                    className={`px-1.5 py-1.5 text-right font-mono ${
+                                      r.priorYearIsEst
+                                        ? "bg-cyan-500/10 font-medium text-cyan-200 shadow-[inset_3px_0_0_#38bdf8]"
+                                        : "text-slate-200"
+                                    }`}
+                                  >
                                     {fmt(r.priorYearAvg, 2, "%")}
                                   </td>
                                   <td
@@ -1346,15 +1489,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                                   .map((q) => (
                                     <td
                                       key={q.period}
-                                      className={`px-1.5 py-1.5 text-right font-mono ${
-                                        q.value === null
-                                          ? "text-slate-500"
-                                          : q.isForecast
-                                            ? "bg-cyan-500/10 font-medium text-cyan-200"
-                                            : q.value < 0
-                                              ? "text-rose-300"
-                                              : "text-slate-100"
-                                      }`}
+                                      className={`px-1.5 py-1.5 text-right font-mono ${weoQuarterCellClass(q)}`}
                                     >
                                       {fmt(q.value, 2, "%")}
                                     </td>
@@ -1366,7 +1501,13 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                                     {r.provider.replace("_DIRECT", "").replace("_WDS", "")} ·{" "}
                                     {compactPeriod(r.latestPeriod)}
                                   </td>
-                                  <td className="border-l border-slate-800 px-1.5 py-1.5 text-right font-mono text-slate-200">
+                                  <td
+                                    className={`border-l border-slate-800 px-1.5 py-1.5 text-right font-mono ${
+                                      r.priorYearIsEst
+                                        ? "bg-cyan-500/10 font-medium text-cyan-200 shadow-[inset_3px_0_0_#38bdf8]"
+                                        : "text-slate-200"
+                                    }`}
+                                  >
                                     {fmt(r.priorYearAvg, 2, "%")}
                                   </td>
                                   <td
@@ -1384,15 +1525,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                                   {qCells.map((q) => (
                                     <td
                                       key={q.period}
-                                      className={`px-1.5 py-1.5 text-right font-mono ${
-                                        q.value === null
-                                          ? "text-slate-500"
-                                          : q.isForecast
-                                            ? "bg-cyan-500/10 font-medium text-cyan-200"
-                                            : q.value < 0
-                                              ? "text-rose-300"
-                                              : "text-slate-100"
-                                      }`}
+                                      className={`px-1.5 py-1.5 text-right font-mono ${weoQuarterCellClass(q)}`}
                                     >
                                       {fmt(q.value, 2, "%")}
                                     </td>
@@ -1427,19 +1560,27 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                                 }
                                 metrics={[
                                   {
-                                    label: `${shard.weoGdpTable!.priorYear} Avg`,
+                                    label: `${r.priorYearLabel} Avg`,
                                     value: fmt(r.priorYearAvg, 2, "%"),
                                   },
                                   {
-                                    label: `${shard.weoGdpTable!.currentYear}E`,
+                                    label: r.currentYearLabel,
                                     value: fmt(r.currentYearEst, 2, "%"),
                                   },
                                   {
-                                    label: `${shard.weoGdpTable!.nextYear}F`,
+                                    label: r.nextYearLabel,
                                     value: fmt(r.nextYearFcst, 2, "%"),
                                   },
                                   ...qCells.map((q) => ({
-                                    label: `${q.period}${q.isForecast ? " (F)" : ""}`,
+                                    label: `${q.period}${
+                                      q.status === "backcast"
+                                        ? " (Backcast)"
+                                        : q.status === "nowcast"
+                                          ? " (Nowcast)"
+                                          : q.isForecast
+                                            ? " (F)"
+                                            : ""
+                                    }`,
                                     value: fmt(q.value, 2, "%"),
                                   })),
                                 ]}
@@ -1479,15 +1620,43 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
               />
 
               <Segmented
-                options={[
-                  { value: "0", shortLabel: "Q0 (h=0)", label: "Current Quarter (h=0)" },
-                  { value: "1", shortLabel: "+1Q (h=1)", label: "Next Quarter (+1Q)" },
-                ]}
-                value={String(nowcastHorizon) as "0" | "1"}
-                onChange={(v) => setNowcastHorizon(Number(v) as 0 | 1)}
+                options={
+                  hasActiveBackcast
+                    ? [
+                        {
+                          value: "-1",
+                          shortLabel: `Back ${compactPeriod(prevPeriod)}`,
+                          label: `Backcast (${compactPeriod(prevPeriod)})`,
+                        },
+                        {
+                          value: "0",
+                          shortLabel: `Now ${compactPeriod(originPeriod)}`,
+                          label: `Nowcast (${compactPeriod(originPeriod)})`,
+                        },
+                        {
+                          value: "1",
+                          shortLabel: `+1Q ${compactPeriod(next1Period)}`,
+                          label: `+1Q (${compactPeriod(next1Period)})`,
+                        },
+                      ]
+                    : [
+                        {
+                          value: "0",
+                          shortLabel: `Now ${compactPeriod(originPeriod)}`,
+                          label: `Nowcast (${compactPeriod(originPeriod)})`,
+                        },
+                        {
+                          value: "1",
+                          shortLabel: `+1Q ${compactPeriod(next1Period)}`,
+                          label: `+1Q (${compactPeriod(next1Period)})`,
+                        },
+                      ]
+                }
+                value={String(activeNowcastHorizon) as "-1" | "0" | "1"}
+                onChange={(v) => setNowcastHorizon(Number(v) as -1 | 0 | 1)}
                 accent="slate"
                 ariaLabel="Nowcast horizon"
-                className="w-full lg:w-64"
+                className="w-full lg:w-auto"
               />
             </div>
 
@@ -1507,7 +1676,11 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                   <tr>
                     <th className="w-[20%] px-2.5 py-2 md:px-4">Econ</th>
                     <th className="w-[24%] px-1 py-2 text-right">Last Act</th>
-                    <th className="w-[23%] px-1 py-2 text-right text-cyan-300">Ensemble</th>
+                    <th className="w-[23%] px-1 py-2 text-right text-cyan-300">
+                      {activeNowcastHorizon === -1
+                        ? compactPeriod(prevPeriod) || "Backcast"
+                        : "Ensemble"}
+                    </th>
                     <th className="w-[33%] px-1.5 pr-2.5 py-2 text-right md:pr-4">80% Fan</th>
                   </tr>
                 )}
@@ -1535,7 +1708,11 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                   <tr>
                     <th className="w-[13%] px-3 py-2">Economy</th>
                     <th className="w-[10%] px-1.5 py-2 text-right">Last Act</th>
-                    <th className="w-[9%] px-1.5 py-2 text-right text-cyan-300">Ensemble</th>
+                    <th className="w-[9%] px-1.5 py-2 text-right text-cyan-300">
+                      {activeNowcastHorizon === -1
+                        ? compactPeriod(prevPeriod) || "Backcast"
+                        : "Ensemble"}
+                    </th>
                     <th className="w-[13%] px-1.5 py-2 text-right">80% Fan</th>
                     <th className="w-[8%] px-1.5 py-2 text-right text-pink-300">DFM-MQ</th>
                     {nowcastTarget !== "CPI_HEADLINE" && (
@@ -1557,37 +1734,65 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     hist && hist.values.length > 0 ? hist.values[hist.values.length - 1] : null;
                   const lastPer =
                     hist && hist.periods.length > 0 ? hist.periods[hist.periods.length - 1] : "";
-                  const ens = fcstIndex.get(
-                    `${iso}|${nowcastTarget}|ENSEMBLE_STACKED|${nowcastHorizon}`,
+                  const activeTargetPeriod = originPeriod
+                    ? shiftQuarterPeriod(originPeriod, activeNowcastHorizon)
+                    : "";
+                  const reportedForTarget = activeTargetPeriod
+                    ? getActualForPeriod(cid, activeTargetPeriod)
+                    : null;
+                  const ens = getForecastByOffset(
+                    iso,
+                    nowcastTarget,
+                    "ENSEMBLE_STACKED",
+                    activeNowcastHorizon,
                   );
-                  const dfm = fcstIndex.get(
-                    `${iso}|${nowcastTarget}|DFM_NOWCAST|${nowcastHorizon}`,
+                  const dfm = getForecastByOffset(
+                    iso,
+                    nowcastTarget,
+                    "DFM_NOWCAST",
+                    activeNowcastHorizon,
                   );
-                  const dfm0 =
-                    fcstIndex.get(`${iso}|GDP_REAL_QOQ_SAAR|DFM_NOWCAST|0`) ??
-                    fcstIndex.get(`${iso}|GDP_REAL|DFM_NOWCAST|0`);
-                  const bu = fcstIndex.get(
-                    `${iso}|${nowcastTarget}|BOTTOM_UP_GDP|${nowcastHorizon}`,
+                  const dfmAnchor = dfmAnchorByIso.get(iso) ?? null;
+                  const bu = getForecastByOffset(
+                    iso,
+                    nowcastTarget,
+                    "BOTTOM_UP_GDP",
+                    activeNowcastHorizon,
                   );
-                  const bvar = fcstIndex.get(
-                    `${iso}|${nowcastTarget}|BVAR_GLP_SV_GLOBAL|${nowcastHorizon}`,
+                  const bvar = getForecastByOffset(
+                    iso,
+                    nowcastTarget,
+                    "BVAR_GLP_SV_GLOBAL",
+                    activeNowcastHorizon,
                   );
-                  const lp = fcstIndex.get(
-                    `${iso}|${nowcastTarget}|LP_NONLINEAR|${nowcastHorizon}`,
+                  const lp = getForecastByOffset(
+                    iso,
+                    nowcastTarget,
+                    "LP_NONLINEAR",
+                    activeNowcastHorizon,
                   );
-                  const ar = fcstIndex.get(
-                    `${iso}|${nowcastTarget}|AR_BENCHMARK|${nowcastHorizon}`,
+                  const ar = getForecastByOffset(
+                    iso,
+                    nowcastTarget,
+                    "AR_BENCHMARK",
+                    activeNowcastHorizon,
                   );
+                  const isReportedRow = !ens && reportedForTarget !== null;
                   const attrMap =
-                    dfm0?.drivers &&
-                    typeof dfm0.drivers.window_attribution === "object" &&
-                    dfm0.drivers.window_attribution !== null
-                      ? (dfm0.drivers.window_attribution as Record<string, WindowAttributionBucket>)
+                    dfmAnchor?.drivers &&
+                    typeof dfmAnchor.drivers.window_attribution === "object" &&
+                    dfmAnchor.drivers.window_attribution !== null
+                      ? (dfmAnchor.drivers.window_attribution as Record<
+                          string,
+                          WindowAttributionBucket
+                        >)
                       : null;
                   const top45 = attrMap?.["45d"]?.drivers?.[0] ?? null;
                   const newsVal =
-                    dfm?.drivers && typeof dfm.drivers.news_1m_revision_pp === "number"
-                      ? dfm.drivers.news_1m_revision_pp
+                    nowcastTarget !== "CPI_HEADLINE" &&
+                    dfmAnchor?.drivers &&
+                    typeof dfmAnchor.drivers.news_1m_revision_pp === "number"
+                      ? dfmAnchor.drivers.news_1m_revision_pp
                       : null;
 
                   const isFocused = activeIso === iso && activeFanIndicator === nowcastTarget;
@@ -1643,11 +1848,30 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                                 {compactPeriod(lastPer)}
                               </div>
                             </td>
-                            <td className="px-1.5 py-2 text-right font-bold text-cyan-200">
-                              {fmt(ens?.pointForecast, 2, "%")}
+                            <td
+                              className={`px-1.5 py-2 text-right font-bold ${
+                                isReportedRow
+                                  ? "text-white"
+                                  : ens?.horizonBucket === "BACKCAST"
+                                    ? "bg-cyan-500/10 text-cyan-200 shadow-[inset_3px_0_0_#38bdf8]"
+                                    : "text-cyan-200"
+                              }`}
+                            >
+                              {isReportedRow ? (
+                                <>
+                                  <div>{fmt(reportedForTarget, 2, "%")}</div>
+                                  <div className="text-[11px] font-medium text-emerald-300/90">
+                                    Act
+                                  </div>
+                                </>
+                              ) : (
+                                fmt(ens?.pointForecast, 2, "%")
+                              )}
                             </td>
                             <td className="px-1.5 pr-2.5 py-2 text-right text-[11px] text-slate-300 md:pr-4">
-                              {ens ? (
+                              {isReportedRow ? (
+                                <span className="font-sans text-slate-400">reported</span>
+                              ) : ens ? (
                                 <>
                                   <span className="sm:hidden">
                                     {fmt(ens.q10, 1)}..{fmt(ens.q90, 1)}
@@ -1703,11 +1927,34 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                                 {compactPeriod(lastPer)}
                               </span>
                             </td>
-                            <td className="px-1.5 py-2 text-right font-bold text-cyan-200">
-                              {fmt(ens?.pointForecast, 2, "%")}
+                            <td
+                              className={`px-1.5 py-2 text-right font-bold ${
+                                isReportedRow
+                                  ? "text-white"
+                                  : ens?.horizonBucket === "BACKCAST"
+                                    ? "bg-cyan-500/10 text-cyan-200 shadow-[inset_3px_0_0_#38bdf8]"
+                                    : "text-cyan-200"
+                              }`}
+                            >
+                              {isReportedRow ? (
+                                <>
+                                  <div>{fmt(reportedForTarget, 2, "%")}</div>
+                                  <div className="text-[10px] font-medium text-emerald-300/90">
+                                    Act
+                                  </div>
+                                </>
+                              ) : (
+                                fmt(ens?.pointForecast, 2, "%")
+                              )}
                             </td>
                             <td className="truncate px-1.5 py-2 text-right text-[11px] text-slate-300">
-                              {ens ? `[${fmt(ens.q10, 2)}, ${fmt(ens.q90, 2)}]` : "—"}
+                              {isReportedRow ? (
+                                <span className="font-sans text-slate-400">reported</span>
+                              ) : ens ? (
+                                `[${fmt(ens.q10, 2)}, ${fmt(ens.q90, 2)}]`
+                              ) : (
+                                "—"
+                              )}
                             </td>
                             <td className="px-1.5 py-2 text-right text-pink-200">
                               {fmt(dfm?.pointForecast, 2, "%")}
@@ -1737,7 +1984,15 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                         <InlineDetailRow
                           colSpan={colCount}
                           title={`${iso} — ${countryNameMap.get(iso) ?? iso} (${INDICATOR_META[nowcastTarget]?.label})`}
-                          subtitle={`Horizon: ${nowcastHorizon === 0 ? "Q0 (h=0)" : "+1Q (h=1)"} · Target ${ens?.targetPeriod ?? "—"}`}
+                          subtitle={`Target: ${activeTargetPeriod || "—"} (${
+                            isReportedRow
+                              ? "Reported Actual"
+                              : activeNowcastHorizon === -1
+                                ? "Backcast"
+                                : activeNowcastHorizon === 0
+                                  ? "Nowcast (Q0)"
+                                  : "+1Q"
+                          })`}
                           actions={
                             <button
                               type="button"
@@ -1755,10 +2010,21 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                               label: `Last Actual (${lastPer || "—"})`,
                               value: fmt(lastAct, 2, "%"),
                             },
-                            { label: "Stacked Ensemble", value: fmt(ens?.pointForecast, 2, "%") },
+                            {
+                              label: isReportedRow
+                                ? `Reported (${activeTargetPeriod})`
+                                : "Stacked Ensemble",
+                              value: isReportedRow
+                                ? fmt(reportedForTarget, 2, "%")
+                                : fmt(ens?.pointForecast, 2, "%"),
+                            },
                             {
                               label: "80% Conformal Fan",
-                              value: ens ? `[${fmt(ens.q10, 2)}%, ${fmt(ens.q90, 2)}%]` : "—",
+                              value: isReportedRow
+                                ? "Reported"
+                                : ens
+                                  ? `[${fmt(ens.q10, 2)}%, ${fmt(ens.q90, 2)}%]`
+                                  : "—",
                             },
                             { label: "DFM-MQ", value: fmt(dfm?.pointForecast, 2, "%") },
                             ...(nowcastTarget !== "CPI_HEADLINE"
@@ -1867,10 +2133,24 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     <th className="w-[26%] px-3 py-2 md:px-4">
                       {macroMode === "cross_country" ? "Econ" : "Model"}
                     </th>
-                    <th className="w-[18.5%] px-1 py-2 text-right">Last</th>
-                    <th className="w-[18.5%] px-1 py-2 text-right">Q0</th>
-                    <th className="w-[18.5%] px-1 py-2 text-right">+1Q</th>
-                    <th className="w-[18.5%] px-3 py-2 text-right md:px-4">+2Q</th>
+                    {([-1, 0, 1, 2] as const).map((h) => {
+                      const calP = originPeriod ? compactPeriod(shiftQuarterPeriod(originPeriod, h)) : "";
+                      return (
+                        <th
+                          key={h}
+                          className={`w-[18.5%] px-1 py-1.5 text-right leading-tight ${
+                            h === 2 ? "pr-3 md:pr-4" : ""
+                          }`}
+                        >
+                          <div>{h === -1 ? "Q-1" : h === 0 ? "Q0" : `+${h}Q`}</div>
+                          {calP && (
+                            <div className="font-mono text-[10px] font-normal text-slate-400">
+                              {calP}
+                            </div>
+                          )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 )}
                 {macroLens === "outer" && (
@@ -1878,10 +2158,24 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     <th className="w-[26%] px-3 py-2 md:px-4">
                       {macroMode === "cross_country" ? "Econ" : "Model"}
                     </th>
-                    <th className="w-[18.5%] px-1 py-2 text-right">+3Q</th>
-                    <th className="w-[18.5%] px-1 py-2 text-right text-cyan-200">+4Q</th>
-                    <th className="w-[18.5%] px-1 py-2 text-right">+6Q</th>
-                    <th className="w-[18.5%] px-3 py-2 text-right md:px-4">+8Q</th>
+                    {([3, 4, 6, 8] as const).map((h) => {
+                      const calP = originPeriod ? compactPeriod(shiftQuarterPeriod(originPeriod, h)) : "";
+                      return (
+                        <th
+                          key={h}
+                          className={`w-[18.5%] px-1 py-1.5 text-right leading-tight ${
+                            h === 4 ? "text-cyan-200" : ""
+                          } ${h === 8 ? "pr-3 md:pr-4" : ""}`}
+                        >
+                          <div>+{h}Q</div>
+                          {calP && (
+                            <div className="font-mono text-[10px] font-normal text-slate-400">
+                              {calP}
+                            </div>
+                          )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 )}
                 {macroLens === "fan_acc" && (
@@ -1899,12 +2193,27 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     <th className="w-[15%] px-3 py-2">
                       {macroMode === "cross_country" ? "Economy" : "Model Class"}
                     </th>
-                    <th className="w-[8%] px-1.5 py-2 text-right">Last</th>
-                    {MACRO_HORIZONS.map((h) => (
-                      <th key={h} className="w-[8%] px-1.5 py-2 text-right">
-                        {h === 0 ? "Q0" : `+${h}Q`}
-                      </th>
-                    ))}
+                    <th className="w-[8%] px-1.5 py-1.5 text-right leading-tight">
+                      <div>Q-1</div>
+                      {prevPeriod && (
+                        <div className="font-mono text-[10px] font-normal text-slate-400">
+                          {compactPeriod(prevPeriod)}
+                        </div>
+                      )}
+                    </th>
+                    {MACRO_HORIZONS.map((h) => {
+                      const calP = originPeriod ? compactPeriod(shiftQuarterPeriod(originPeriod, h)) : "";
+                      return (
+                        <th key={h} className="w-[8%] px-1.5 py-1.5 text-right leading-tight">
+                          <div>{h === 0 ? "Q0" : `+${h}Q`}</div>
+                          {calP && (
+                            <div className="font-mono text-[10px] font-normal text-slate-400">
+                              {calP}
+                            </div>
+                          )}
+                        </th>
+                      );
+                    })}
                     <th className="w-[12%] px-1.5 py-2 text-right">+4Q 80% Fan</th>
                     <th className="w-[9%] px-3 py-2 text-right">RMSE/B</th>
                   </tr>
@@ -1913,7 +2222,13 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
 
               <tbody className="divide-y divide-slate-800/70 font-mono">
                 {(macroMode === "cross_country"
-                  ? availableIsos.map((iso) => ({ iso, modelId: macroModel }))
+                  ? availableIsos
+                      .filter((iso) =>
+                        [-1, ...MACRO_HORIZONS].some((h) =>
+                          Boolean(getForecastByOffset(iso, macroIndicator, macroModel, h)),
+                        ),
+                      )
+                      .map((iso) => ({ iso, modelId: macroModel }))
                   : [
                       "ENSEMBLE_STACKED",
                       "BVAR_GLP_SV_GLOBAL",
@@ -1923,18 +2238,25 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                       "AR_BENCHMARK",
                     ]
                       .filter((m) =>
-                        MACRO_HORIZONS.some((h) =>
-                          fcstIndex.has(`${macroSingleIso}|${macroIndicator}|${m}|${h}`),
+                        [-1, ...MACRO_HORIZONS].some((h) =>
+                          Boolean(getForecastByOffset(macroSingleIso, macroIndicator, m, h)),
                         ),
                       )
                       .map((modelId) => ({ iso: macroSingleIso, modelId }))
                 ).map(({ iso, modelId }) => {
                   const rowKey = `${iso}-${modelId}`;
                   const isExpanded = expandedMacroKey === rowKey;
-                  const hist = actualHistory[`${iso}.${macroIndicator}`];
+                  const cid = `${iso}.${macroIndicator}`;
+                  const hist = actualHistory[cid];
                   const lastAct =
                     hist && hist.values.length > 0 ? hist.values[hist.values.length - 1] : null;
-                  const f4 = fcstIndex.get(`${iso}|${macroIndicator}|${modelId}|4`);
+                  const lastPer =
+                    hist && hist.periods.length > 0 ? hist.periods[hist.periods.length - 1] : "";
+                  const qPrevAct = prevPeriod ? getActualForPeriod(cid, prevPeriod) : null;
+                  const qPrevFcst = getForecastByOffset(iso, macroIndicator, modelId, -1);
+                  const qPrevIsBackcast = qPrevAct === null && Boolean(qPrevFcst);
+                  const qPrevVal = qPrevAct !== null ? qPrevAct : (qPrevFcst?.pointForecast ?? null);
+                  const f4 = getForecastByOffset(iso, macroIndicator, modelId, 4);
                   const mMeta = MODEL_META[modelId];
                   const colCount =
                     macroLens === "all" ? 11 : macroLens === "fan_acc" ? 4 : 5;
@@ -1980,11 +2302,17 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
 
                         {macroLens === "near" && (
                           <>
-                            <td className="px-1 py-2 text-right text-slate-300">
-                              {fmt(lastAct, 2, "%")}
+                            <td
+                              className={`px-1 py-2 text-right ${
+                                qPrevIsBackcast
+                                  ? "bg-cyan-500/10 font-medium text-cyan-200 shadow-[inset_3px_0_0_#38bdf8]"
+                                  : "text-slate-300"
+                              }`}
+                            >
+                              {fmt(qPrevVal, 2, "%")}
                             </td>
                             {[0, 1, 2].map((h) => {
-                              const rec = fcstIndex.get(`${iso}|${macroIndicator}|${modelId}|${h}`);
+                              const rec = getForecastByOffset(iso, macroIndicator, modelId, h);
                               return (
                                 <td
                                   key={h}
@@ -2001,7 +2329,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
 
                         {macroLens === "outer" &&
                           [3, 4, 6, 8].map((h) => {
-                            const rec = fcstIndex.get(`${iso}|${macroIndicator}|${modelId}|${h}`);
+                            const rec = getForecastByOffset(iso, macroIndicator, modelId, h);
                             return (
                               <td
                                 key={h}
@@ -2045,11 +2373,17 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
 
                         {macroLens === "all" && (
                           <>
-                            <td className="px-1.5 py-2 text-right text-slate-300">
-                              {fmt(lastAct, 2, "%")}
+                            <td
+                              className={`px-1.5 py-2 text-right ${
+                                qPrevIsBackcast
+                                  ? "bg-cyan-500/10 font-medium text-cyan-200 shadow-[inset_3px_0_0_#38bdf8]"
+                                  : "text-slate-300"
+                              }`}
+                            >
+                              {fmt(qPrevVal, 2, "%")}
                             </td>
                             {MACRO_HORIZONS.map((h) => {
-                              const rec = fcstIndex.get(`${iso}|${macroIndicator}|${modelId}|${h}`);
+                              const rec = getForecastByOffset(iso, macroIndicator, modelId, h);
                               return (
                                 <td
                                   key={h}
@@ -2079,7 +2413,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                         <InlineDetailRow
                           colSpan={colCount}
                           title={`${iso} (${countryNameMap.get(iso) ?? iso}) — ${INDICATOR_META[macroIndicator]?.label}`}
-                          subtitle={`Model: ${mMeta?.label ?? modelId}`}
+                          subtitle={`Model: ${mMeta?.label ?? modelId} · Last Actual: ${lastPer || "—"} (${fmt(lastAct, 2, "%")})`}
                           actions={
                             <button
                               type="button"
@@ -2093,9 +2427,12 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                             </button>
                           }
                           metrics={[
-                            { label: "Last Actual", value: fmt(lastAct, 2, "%") },
+                            {
+                              label: `Q-1 (${prevPeriod || "—"}${qPrevIsBackcast ? " Backcast" : ""})`,
+                              value: fmt(qPrevVal, 2, "%"),
+                            },
                             ...MACRO_HORIZONS.map((h) => {
-                              const rec = fcstIndex.get(`${iso}|${macroIndicator}|${modelId}|${h}`);
+                              const rec = getForecastByOffset(iso, macroIndicator, modelId, h);
                               return {
                                 label: `${h === 0 ? "Q0" : `+${h}Q`}${rec?.targetPeriod ? ` (${rec.targetPeriod})` : ""}`,
                                 value: fmt(rec?.pointForecast, 2, "%"),
@@ -2215,10 +2552,28 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     <th className="w-[26%] px-3 py-2 md:px-4">
                       {yieldMode === "cross_country" ? "Econ" : "Tenor"}
                     </th>
-                    <th className="w-[18.5%] px-1 py-2 text-right">Spot</th>
-                    <th className="w-[18.5%] px-1 py-2 text-right">+1Q</th>
-                    <th className="w-[18.5%] px-1 py-2 text-right">+2Q</th>
-                    <th className="w-[18.5%] px-3 py-2 text-right text-orange-200 md:px-4">+4Q</th>
+                    <th className="w-[18.5%] px-1 py-1.5 text-right leading-tight">
+                      <div>Spot</div>
+                      <div className="font-mono text-[10px] font-normal text-slate-400">QTD</div>
+                    </th>
+                    {([1, 2, 4] as const).map((h) => {
+                      const calP = originPeriod ? compactPeriod(shiftQuarterPeriod(originPeriod, h)) : "";
+                      return (
+                        <th
+                          key={h}
+                          className={`w-[18.5%] px-1 py-1.5 text-right leading-tight ${
+                            h === 4 ? "pr-3 text-orange-200 md:pr-4" : ""
+                          }`}
+                        >
+                          <div>+{h}Q</div>
+                          {calP && (
+                            <div className="font-mono text-[10px] font-normal text-slate-400">
+                              {calP}
+                            </div>
+                          )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 )}
                 {yieldLens === "outer" && (
@@ -2226,8 +2581,19 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     <th className="w-[21%] px-2.5 py-2 md:px-4">
                       {yieldMode === "cross_country" ? "Econ" : "Tenor"}
                     </th>
-                    <th className="w-[17%] px-1 py-2 text-right">+6Q</th>
-                    <th className="w-[17%] px-1 py-2 text-right">+8Q</th>
+                    {([6, 8] as const).map((h) => {
+                      const calP = originPeriod ? compactPeriod(shiftQuarterPeriod(originPeriod, h)) : "";
+                      return (
+                        <th key={h} className="w-[17%] px-1 py-1.5 text-right leading-tight">
+                          <div>+{h}Q</div>
+                          {calP && (
+                            <div className="font-mono text-[10px] font-normal text-slate-400">
+                              {calP}
+                            </div>
+                          )}
+                        </th>
+                      );
+                    })}
                     <th className="w-[17%] px-1 py-2 text-right">+4Q Δ</th>
                     <th className="w-[28%] px-1.5 pr-2.5 py-2 text-right md:pr-4">+4Q Fan</th>
                   </tr>
@@ -2237,12 +2603,23 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     <th className="w-[16%] px-3 py-2">
                       {yieldMode === "cross_country" ? "Economy" : "Curve Tenor"}
                     </th>
-                    <th className="w-[9%] px-1.5 py-2 text-right">Spot</th>
-                    {YIELD_HORIZONS.map((h) => (
-                      <th key={h} className="w-[9.5%] px-1.5 py-2 text-right">
-                        +{h}Q
-                      </th>
-                    ))}
+                    <th className="w-[9%] px-1.5 py-1.5 text-right leading-tight">
+                      <div>Spot</div>
+                      <div className="font-mono text-[10px] font-normal text-slate-400">QTD</div>
+                    </th>
+                    {YIELD_HORIZONS.map((h) => {
+                      const calP = originPeriod ? compactPeriod(shiftQuarterPeriod(originPeriod, h)) : "";
+                      return (
+                        <th key={h} className="w-[9.5%] px-1.5 py-1.5 text-right leading-tight">
+                          <div>+{h}Q</div>
+                          {calP && (
+                            <div className="font-mono text-[10px] font-normal text-slate-400">
+                              {calP}
+                            </div>
+                          )}
+                        </th>
+                      );
+                    })}
                     <th className="w-[11%] px-1.5 py-2 text-right">+4Q Δ</th>
                     <th className="w-[16.5%] px-3 py-2 text-right">+4Q 80% Fan</th>
                   </tr>
@@ -2263,7 +2640,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     }))
                 )
                   .filter(({ iso, ind, modelId }) =>
-                    YIELD_HORIZONS.some((h) => fcstIndex.has(`${iso}|${ind}|${modelId}|${h}`)),
+                    YIELD_HORIZONS.some((h) => Boolean(getForecastByOffset(iso, ind, modelId, h))),
                   )
                   .map(({ iso, ind, modelId }) => {
                     const rowKey = `${iso}-${ind}-${modelId}`;
@@ -2279,7 +2656,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                     const hist = actualHistory[`${iso}.${ind}`];
                     const lastAct =
                       hist && hist.values.length > 0 ? hist.values[hist.values.length - 1] : null;
-                    const f4 = fcstIndex.get(`${iso}|${ind}|${modelId}|4`);
+                    const f4 = getForecastByOffset(iso, ind, modelId, 4);
                     const chg4Bps =
                       f4 && lastAct !== null
                         ? isBps
@@ -2330,7 +2707,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                                 {fmt(lastAct, meta.digits, suffix)}
                               </td>
                               {[1, 2, 4].map((h) => {
-                                const rec = fcstIndex.get(`${iso}|${ind}|${modelId}|${h}`);
+                                const rec = getForecastByOffset(iso, ind, modelId, h);
                                 return (
                                   <td
                                     key={h}
@@ -2350,7 +2727,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                           {yieldLens === "outer" && (
                             <>
                               {[6, 8].map((h) => {
-                                const rec = fcstIndex.get(`${iso}|${ind}|${modelId}|${h}`);
+                                const rec = getForecastByOffset(iso, ind, modelId, h);
                                 return (
                                   <td key={h} className="px-1 py-2 text-right text-slate-100">
                                     {fmt(rec?.pointForecast, meta.digits, suffix)}
@@ -2392,7 +2769,7 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                                 {fmt(lastAct, meta.digits, suffix)}
                               </td>
                               {YIELD_HORIZONS.map((h) => {
-                                const rec = fcstIndex.get(`${iso}|${ind}|${modelId}|${h}`);
+                                const rec = getForecastByOffset(iso, ind, modelId, h);
                                 return (
                                   <td
                                     key={h}
@@ -2443,9 +2820,9 @@ export function ForecastStudio({ shard, countries, focusRequest }: ForecastStudi
                               </button>
                             }
                             metrics={[
-                              { label: "Spot / Last", value: fmt(lastAct, meta.digits, suffix) },
+                              { label: "Spot (QTD)", value: fmt(lastAct, meta.digits, suffix) },
                               ...YIELD_HORIZONS.map((h) => {
-                                const rec = fcstIndex.get(`${iso}|${ind}|${modelId}|${h}`);
+                                const rec = getForecastByOffset(iso, ind, modelId, h);
                                 return {
                                   label: `+${h}Q${rec?.targetPeriod ? ` (${rec.targetPeriod})` : ""}`,
                                   value: fmt(rec?.pointForecast, meta.digits, suffix),

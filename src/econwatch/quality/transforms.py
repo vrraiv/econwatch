@@ -369,8 +369,14 @@ def build_series_revision_summary(
     }
 
 
-def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
+def refresh_release_events(
+    conn: duckdb.DuckDBPyConnection,
+    *,
+    as_of: date | None = None,
+) -> int:
     """Rebuild `release_events` for active canonical macro & market series (with forecast surprise join)."""
+    from econwatch.forecasting.panel import date_to_quarter_end, is_native_yoy
+
     meta_rows = conn.execute(
         """
         SELECT
@@ -388,13 +394,19 @@ def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
 
     # Preload multi-vintage histories once for revised selected series so release_events
     # reports growth-rate revisions in the exact same display units as actual_transform_value.
+    mv_params: list[object] = []
+    mv_as_of_clause = ""
+    if as_of is not None:
+        mv_as_of_clause = "AND o.obs_date <= ?"
+        mv_params = [as_of, as_of]
     mv_rows = conn.execute(
-        """
+        f"""
         WITH revised_uids AS (
             SELECT DISTINCT o.series_uid
             FROM observations o
             JOIN v_selected_series s ON o.series_uid = s.series_uid
             WHERE o.quality_status != 'QUARANTINED'
+              {mv_as_of_clause}
             GROUP BY o.series_uid, o.obs_date
             HAVING COUNT(DISTINCT o.vintage_date) >= 2
                AND MAX(o.vintage_date) >= DATE '2000-01-01'
@@ -404,27 +416,35 @@ def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
         FROM observations o
         JOIN revised_uids r ON o.series_uid = r.series_uid
         WHERE o.quality_status != 'QUARANTINED'
+          {mv_as_of_clause}
         ORDER BY o.series_uid, o.obs_date ASC, o.vintage_date ASC
-        """
+        """,
+        mv_params,
     ).fetchall()
     mv_by_uid: dict[str, list[tuple[date, str, date, float]]] = {}
     for uid_m, odt_m, plbl_m, vdt_m, val_m in mv_rows:
         mv_by_uid.setdefault(uid_m, []).append((odt_m, plbl_m, vdt_m, float(val_m)))
 
     events_to_insert: list[list[object]] = []
-    today = date.today()
+    today = as_of or date.today()
 
     for series_uid, canonical_id, freq, transform, units, lag_days in meta_rows:
+        obs_params: list[object] = [series_uid]
+        obs_as_of = ""
+        if as_of is not None:
+            obs_as_of = "AND obs_date <= ?"
+            obs_params.append(as_of)
         pts = conn.execute(
-            """
+            f"""
             SELECT obs_date, period_label, vintage_date, value_canonical
             FROM observations
             WHERE series_uid = ?
               AND is_latest_vintage = TRUE
               AND quality_status != 'QUARANTINED'
+              {obs_as_of}
             ORDER BY obs_date ASC
             """,
-            [series_uid],
+            obs_params,
         ).fetchall()
         if not pts:
             continue
@@ -472,49 +492,55 @@ def refresh_release_events(conn: duckdb.DuckDBPyConnection) -> int:
                             revision_delta = round(float(rrow["growthDelta"]), 3)
                         break
 
-        # Join against pre-release EconWatch forecast matching target transform (origin_date < rel_dt).
-        # For quarterly QOQ_SAAR GDP series, match `<ISO>.GDP_REAL_QOQ_SAAR` so actual and expected share exact units.
-        use_saar_fcst = (
-            transform == "QOQ_SAAR" and freq == "Q" and canonical_id.endswith(".GDP_REAL")
-        )
-        fcst_cid = f"{canonical_id}_QOQ_SAAR" if use_saar_fcst else canonical_id
-        fcst_rows = conn.execute(
-            """
-            SELECT point_forecast, std_error, target_transform
-            FROM forecasts
-            WHERE canonical_id = ?
-              AND target_date = ?
-              AND origin_date < ?
-              AND model_id IN ('ENSEMBLE_STACKED', 'BVAR_GLP_SV_GLOBAL')
-            ORDER BY
-                CASE WHEN model_id = 'ENSEMBLE_STACKED' THEN 0 ELSE 1 END ASC,
-                origin_date DESC
-            LIMIT 1
-            """,
-            [fcst_cid, latest_obs_dt, rel_dt],
-        ).fetchall()
-        fcst_row = fcst_rows[0] if fcst_rows else None
+        # Join against surviving pre-release EconWatch forecast matching target quarter & transform.
+        # Score quarterly releases only (monthly prints are not comparable to quarter-average forecasts).
+        # Target-aware delete in runner.py preserves the newest pre-release forecast row for any published
+        # target_date, so matching on quarter-end target_date finds the exact final pre-release expectation.
         model_exp: float | None = None
         surprise_z: float | None = None
-        if fcst_row is not None:
-            model_exp = float(fcst_row[0])
-            se = float(fcst_row[1]) if fcst_row[1] and fcst_row[1] > 1e-9 else None
-            fcst_tfm = str(fcst_row[2] or "")
-            comparable_actual = (
-                summary.seq_value
-                if fcst_tfm == "QOQ_SAAR"
-                else (
-                    summary.yoy_value
-                    if fcst_tfm == "YOY_PCT"
+        if freq == "Q":
+            use_saar_fcst = (
+                transform == "QOQ_SAAR" and canonical_id.endswith(".GDP_REAL")
+            )
+            fcst_cid = f"{canonical_id}_QOQ_SAAR" if use_saar_fcst else canonical_id
+            target_q_end = date_to_quarter_end(latest_obs_dt)
+            fcst_rows = conn.execute(
+                """
+                SELECT point_forecast, std_error, target_transform
+                FROM forecasts
+                WHERE canonical_id = ?
+                  AND is_backtest = FALSE
+                  AND target_date = ?
+                  AND model_id IN ('ENSEMBLE_STACKED', 'BVAR_GLP_SV_GLOBAL')
+                ORDER BY
+                    CASE WHEN model_id = 'ENSEMBLE_STACKED' THEN 0 ELSE 1 END ASC,
+                    origin_date DESC,
+                    created_at DESC
+                LIMIT 1
+                """,
+                [fcst_cid, target_q_end],
+            ).fetchall()
+            fcst_row = fcst_rows[0] if fcst_rows else None
+            if fcst_row is not None:
+                model_exp = float(fcst_row[0])
+                se = float(fcst_row[1]) if fcst_row[1] and fcst_row[1] > 1e-9 else None
+                fcst_tfm = str(fcst_row[2] or "")
+                native_yoy = is_native_yoy(units, transform)
+                comparable_actual = (
+                    summary.seq_value
+                    if fcst_tfm == "QOQ_SAAR"
                     else (
-                        summary.latest_level
-                        if fcst_tfm == "LEVEL"
-                        else summary.latest_display_value
+                        (summary.latest_level if native_yoy else summary.yoy_value)
+                        if fcst_tfm == "YOY_PCT"
+                        else (
+                            summary.latest_level
+                            if fcst_tfm == "LEVEL"
+                            else summary.latest_display_value
+                        )
                     )
                 )
-            )
-            if se is not None and comparable_actual is not None:
-                surprise_z = round((comparable_actual - model_exp) / se, 2)
+                if se is not None and comparable_actual is not None:
+                    surprise_z = round((comparable_actual - model_exp) / se, 2)
 
         next_period_end = latest_obs_dt + timedelta(days=_STEP_DAYS.get(freq, 30))
         next_expected_rel = next_period_end + timedelta(days=int(lag_days))

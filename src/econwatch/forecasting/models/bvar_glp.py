@@ -17,7 +17,7 @@ from econwatch.forecasting.models.base import (
     horizon_bucket_for_quarter,
     qoq_log_to_saar,
 )
-from econwatch.forecasting.panel import add_quarters, quarter_label
+from econwatch.forecasting.panel import add_quarters, quarter_diff, quarter_label
 
 ENDO_TARGET_MAP: dict[str, tuple[str, str]] = {
     "GDP_YOY": ("GDP_REAL", "YOY_PCT"),
@@ -438,7 +438,7 @@ def fit_glp_bvar_forecast(
     Sigma_pred = 0.5 * (Sigma_pred + Sigma_pred.T) + 1e-6 * np.eye(n)
 
     last_obs_dt = df_endo.index[-1].date()
-    step_offset = max(0, round((origin_date - last_obs_dt).days / 91.25))
+    step_offset = max(0, quarter_diff(origin_date, last_obs_dt))
     max_h = max(horizons)
     total_steps = max(1, max_h + step_offset)
 
@@ -458,31 +458,37 @@ def fit_glp_bvar_forecast(
             if obs_s:
                 ragged_obs_by_step[s] = obs_s
 
-    # Prepare conditioned future exogenous US spillover trajectory
+    # Prepare conditioned future exogenous US spillover trajectory:
+    # Per-column priority: observed US history (<= origin_date) -> US BVAR projection -> last known US value.
     future_exog = np.zeros((total_steps, m_exog), dtype=float)
     if m_exog > 0:
         last_exog = exog_mat[-1]
         for s in range(total_steps):
             tgt_dt = add_quarters(last_obs_dt, s + 1)
             tgt_ts = pd.Timestamp(tgt_dt)
-            if us_exog_history is not None and tgt_ts in us_exog_history.index and tgt_dt <= origin_date:
-                row_vals = [
-                    float(us_exog_history.loc[tgt_ts, c])
-                    if c in us_exog_history.columns and pd.notna(us_exog_history.loc[tgt_ts, c])
-                    else float(last_exog[j])
-                    for j, c in enumerate(exog_cols)
-                ]
-                future_exog[s, :] = row_vals
-            elif us_exog_future is not None and tgt_ts in us_exog_future.index:
-                row_vals = [
-                    float(us_exog_future.loc[tgt_ts, c])
-                    if c in us_exog_future.columns and pd.notna(us_exog_future.loc[tgt_ts, c])
-                    else float(last_exog[j])
-                    for j, c in enumerate(exog_cols)
-                ]
-                future_exog[s, :] = row_vals
-            else:
-                future_exog[s, :] = last_exog
+            row_vals: list[float] = []
+            for j, c in enumerate(exog_cols):
+                val_found: float | None = None
+                if (
+                    us_exog_history is not None
+                    and tgt_dt <= origin_date
+                    and tgt_ts in us_exog_history.index
+                    and c in us_exog_history.columns
+                ):
+                    hv = us_exog_history.loc[tgt_ts, c]
+                    if pd.notna(hv) and np.isfinite(float(hv)):
+                        val_found = float(hv)
+                if (
+                    val_found is None
+                    and us_exog_future is not None
+                    and tgt_ts in us_exog_future.index
+                    and c in us_exog_future.columns
+                ):
+                    fv = us_exog_future.loc[tgt_ts, c]
+                    if pd.notna(fv) and np.isfinite(float(fv)):
+                        val_found = float(fv)
+                row_vals.append(val_found if val_found is not None else float(last_exog[j]))
+            future_exog[s, :] = row_vals
 
     # Deterministic mean path with exact ragged-edge Gaussian conditional updating
     mean_path = np.zeros((total_steps, n), dtype=float)
@@ -596,14 +602,17 @@ def fit_glp_bvar_forecast(
             cid = f"{country_iso}.{ind_code}"
             for h in horizons:
                 target_dt = add_quarters(origin_date, h)
-                raw_steps = round((target_dt - last_obs_dt).days / 91.25)
+                raw_steps = quarter_diff(target_dt, last_obs_dt)
                 if raw_steps <= 0:
                     continue
                 step_idx = raw_steps - 1
                 if step_idx < 0 or step_idx >= total_steps:
                     continue
-                # Do not emit a trivial h=0 "forecast" for a variable already observed at origin_date
-                if h == 0 and j in ragged_obs_by_step.get(step_idx, {}):
+                # Do not emit a backcast/nowcast for already-observed cells or real-time market/rate targets
+                if h <= 0 and (
+                    j in ragged_obs_by_step.get(step_idx, {})
+                    or col in {"POLICY_RATE", "YIELD_10Y"}
+                ):
                     continue
 
                 draws_h = d_mat[:, step_idx]

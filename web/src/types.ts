@@ -225,6 +225,7 @@ export interface WeoQuarterCell {
   period: string;
   value: number | null;
   isForecast: boolean;
+  status?: "actual" | "backcast" | "nowcast" | "forecast" | "missing";
 }
 
 export interface WeoGdpRow {
@@ -238,6 +239,7 @@ export interface WeoGdpRow {
   latestPeriod: string;
   priorYearLabel: string;
   priorYearAvg: number | null;
+  priorYearIsEst?: boolean;
   currentYearLabel: string;
   currentYearEst: number | null;
   currentYearIsEst: boolean;
@@ -248,6 +250,7 @@ export interface WeoGdpRow {
 }
 
 export interface WeoGdpTablePayload {
+  originPeriod?: string;
   priorYear: number;
   currentYear: number;
   nextYear: number;
@@ -257,6 +260,7 @@ export interface WeoGdpTablePayload {
 
 export interface ForecastsShard {
   builtAt: string;
+  originPeriod?: string;
   forecasts: ForecastRecord[];
   backtestMetrics: BacktestMetricRecord[];
   actualHistory: Record<string, ActualHistorySeries>;
@@ -422,6 +426,7 @@ export interface WeeklyForecastMove {
   countryIso: string;
   countryName: string;
   targetPeriod: string;
+  targetKind?: "backcast" | "nowcast";
   ensembleGdpYoy: number | null;
   ensembleGdpSaar: number | null;
   dfmNowcastSaar: number | null;

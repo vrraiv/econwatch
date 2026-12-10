@@ -14,7 +14,9 @@ COVID_END = pd.Timestamp("2021-06-30")
 
 
 def horizon_bucket_for_quarter(h: int) -> str:
-    if h <= 0:
+    if h < 0:
+        return "BACKCAST"
+    if h == 0:
         return "NOWCAST"
     if h <= 2:
         return "NEAR_TERM"
@@ -42,7 +44,7 @@ class ForecastOutput:
     target_period_label: str
     horizon_steps: int
     horizon_unit: str  # 'Q'
-    horizon_bucket: str  # 'NOWCAST' | 'NEAR_TERM' | 'MEDIUM_TERM'
+    horizon_bucket: str  # 'BACKCAST' | 'NOWCAST' | 'NEAR_TERM' | 'MEDIUM_TERM'
     target_transform: str  # 'YOY_PCT' | 'LEVEL' | 'SPREAD_BPS'
     point_forecast: float
     q10: float
@@ -54,6 +56,7 @@ class ForecastOutput:
     is_backtest: bool = False
     backtest_rmse_ratio_vs_ar: float | None = None
     drivers: dict[str, Any] = field(default_factory=dict)
+    lead_steps: int | None = None
 
 
 def quantiles_from_mean_se(mean: float, se: float) -> tuple[float, float, float, float, float]:

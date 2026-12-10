@@ -15,7 +15,7 @@ from econwatch.forecasting.models.base import (
     horizon_bucket_for_quarter,
     quantiles_from_mean_se,
 )
-from econwatch.forecasting.panel import CountryForecastPanel, add_quarters, quarter_label
+from econwatch.forecasting.panel import CountryForecastPanel, add_quarters, quarter_diff, quarter_label
 
 # Economic monthly feeder mapping per Real GDP expenditure component
 _COMPONENT_FEEDERS: dict[str, list[str]] = {
@@ -219,8 +219,8 @@ def fit_bottom_up_gdp_forecast(
                     if np.isfinite(r) and 0.01 <= abs(r) <= 1.25:
                         shares[c] = -abs(r) if c == "GDP_IMPORTS_REAL" else abs(r)
 
-    # Fit bridge model for each expenditure component & project out to max_target_dt
-    comp_forecasts: dict[tuple[str, date], float] = {}
+    # Fit bridge model for each expenditure component
+    comp_models: dict[str, tuple[StandardScaler, RidgeCV, list[str], pd.Series]] = {}
     comp_in_sample: dict[str, pd.Series] = {}
     alphas = np.logspace(-0.5, 3.0, 15)
 
@@ -248,38 +248,10 @@ def fit_bottom_up_gdp_forecast(
         model = RidgeCV(alphas=alphas)
         model.fit(X_tr_s, y_tr, sample_weight=w_tr)
         comp_in_sample[comp] = pd.Series(model.predict(X_tr_s), index=train.index)
-
-        # Iteratively step forward from last observed quarter of component through max_target_dt
-        last_comp_dt = y_comp.index[-1].date()
-        hist_vals = list(y_comp.tail(2).to_numpy(dtype=float))
-        step_dt = last_comp_dt
-        for _ in range(12):
-            step_dt = add_quarters(step_dt, 1)
-            if step_dt > max_target_dt:
-                break
-            ts = pd.Timestamp(step_dt)
-            row_vals: list[float] = []
-            for fc in fcols:
-                if fc == "SELF_L1":
-                    row_vals.append(hist_vals[-1])
-                elif fc == "SELF_L2":
-                    row_vals.append(hist_vals[-2])
-                else:
-                    if ts in q_feeders.index and pd.notna(q_feeders.loc[ts, fc]):
-                        row_vals.append(float(q_feeders.loc[ts, fc]))
-                    else:
-                        row_vals.append(float(q_feeders[fc].dropna().iloc[-1]))
-            x_s = scaler.transform(np.array([row_vals], dtype=float))
-            pred_c = float(model.predict(x_s)[0])
-            # Clip extreme inventory swings
-            if comp == "GDP_INVENTORIES_REAL":
-                pred_c = float(np.clip(pred_c, -2.5, 2.5))
-            hist_vals.append(pred_c)
-            comp_forecasts[(comp, step_dt)] = pred_c
+        comp_models[comp] = (scaler, model, fcols, y_comp)
 
     # Calibrate chain-linking accounting residual mean & error variance against realized GDP_YOY
-    gdp_yoy = q_core["GDP_YOY"].dropna()
-    recon_hist = pd.Series(0.0, index=gdp_yoy.index)
+    gdp_yoy = q_core["GDP_YOY"].dropna().sort_index()
     valid_share_comps = [c for c in active_components if c in shares and c in comp_in_sample]
     if len(valid_share_comps) < 3:
         return []
@@ -298,10 +270,76 @@ def fit_bottom_up_gdp_forecast(
     bias_adj = float(np.clip(tail_resid.mean(), -0.5, 0.5))
     base_se = max(float(tail_resid.std(ddof=1)) * 1.15, 0.40)
 
+    # Step all components synchronously quarter-by-quarter so published headline GDP (e.g. flash release
+    # before expenditure breakdown) reconciles unobserved component backcasts before stepping to Q0.
+    comp_forecasts: dict[tuple[str, date], float] = {}
+    comp_hist: dict[str, dict[date, float]] = {
+        c: {ts.date(): float(v) for ts, v in comp_models[c][3].items()} for c in valid_share_comps
+    }
+    earliest_next = min(add_quarters(comp_models[c][3].index[-1].date(), 1) for c in valid_share_comps)
+    step_dt = earliest_next
+    for _ in range(16):
+        if step_dt > max_target_dt:
+            break
+        ts = pd.Timestamp(step_dt)
+        unobs_comps: list[str] = []
+        step_vals: dict[str, float] = {}
+        for comp in valid_share_comps:
+            if step_dt in comp_hist[comp]:
+                step_vals[comp] = comp_hist[comp][step_dt]
+                continue
+            scaler, model, fcols, _ = comp_models[comp]
+            prev1 = comp_hist[comp].get(add_quarters(step_dt, -1))
+            prev2 = comp_hist[comp].get(add_quarters(step_dt, -2))
+            if prev1 is None or prev2 is None:
+                continue
+            row_vals: list[float] = []
+            for fc in fcols:
+                if fc == "SELF_L1":
+                    row_vals.append(prev1)
+                elif fc == "SELF_L2":
+                    row_vals.append(prev2)
+                else:
+                    if ts in q_feeders.index and pd.notna(q_feeders.loc[ts, fc]):
+                        row_vals.append(float(q_feeders.loc[ts, fc]))
+                    else:
+                        row_vals.append(float(q_feeders[fc].dropna().iloc[-1]))
+            x_s = scaler.transform(np.array([row_vals], dtype=float))
+            pred_c = float(model.predict(x_s)[0])
+            if comp == "GDP_INVENTORIES_REAL":
+                pred_c = float(np.clip(pred_c, -2.5, 2.5))
+            step_vals[comp] = pred_c
+            unobs_comps.append(comp)
+
+        # If headline GDP is already published for step_dt while components lag, reconcile unobserved
+        # components via minimum-norm share-weighted projection so subsequent SELF_L1 lags stay anchored.
+        if (
+            unobs_comps
+            and len(step_vals) == len(valid_share_comps)
+            and ts in gdp_yoy.index
+            and pd.notna(gdp_yoy.loc[ts])
+        ):
+            implied = bias_adj + sum(shares[c] * step_vals[c] for c in valid_share_comps)
+            gap = float(gdp_yoy.loc[ts]) - implied
+            denom_w = sum(shares[c] ** 2 for c in unobs_comps)
+            if denom_w > 1e-6 and np.isfinite(gap):
+                for c in unobs_comps:
+                    adj_c = float(np.clip(gap * shares[c] / denom_w, -2.5, 2.5))
+                    step_vals[c] += adj_c
+
+        for c in unobs_comps:
+            comp_hist[c][step_dt] = step_vals[c]
+            comp_forecasts[(c, step_dt)] = step_vals[c]
+        step_dt = add_quarters(step_dt, 1)
+
+    last_gdp_yoy_dt = gdp_yoy.index[-1].date()
     outputs: list[ForecastOutput] = []
     cid = f"{panel.country_iso}.GDP_REAL"
     for h in hs:
         target_dt = add_quarters(origin_date, h)
+        g_step = quarter_diff(target_dt, last_gdp_yoy_dt)
+        if g_step <= 0:
+            continue
         contribs: dict[str, float] = {}
         total_gdp = bias_adj
         missing_any = False
@@ -324,7 +362,7 @@ def fit_bottom_up_gdp_forecast(
         if missing_any or not contribs:
             continue
 
-        se_h = round(base_se * np.sqrt(1.0 + 0.45 * max(h, 0)), 4)
+        se_h = round(base_se * np.sqrt(1.0 + 0.45 * max(g_step - 1, 0)), 4)
         q10, q25, q50, q75, q90 = quantiles_from_mean_se(total_gdp, se_h)
         outputs.append(
             ForecastOutput(
@@ -350,6 +388,7 @@ def fit_bottom_up_gdp_forecast(
                 std_error=se_h,
                 is_backtest=is_backtest,
                 drivers={"component_contributions_pp": contribs, "accounting_bias_adj": round(bias_adj, 3)},
+                lead_steps=g_step,
             )
         )
 
@@ -445,8 +484,12 @@ def fit_bottom_up_gdp_forecast(
                 tr_tail = cr_s.tail(max(12, len(cr_s) // 2))
                 bias_s = float(np.clip(tr_tail.mean(), -1.5, 1.5))
                 base_se_s = max(float(tr_tail.std(ddof=1)) * 1.15, 1.2)
+                last_gdp_saar_dt = gdp_saar.index[-1].date()
                 for h in hs:
                     target_dt = add_quarters(origin_date, h)
+                    g_step_s = quarter_diff(target_dt, last_gdp_saar_dt)
+                    if g_step_s <= 0:
+                        continue
                     contribs_s: dict[str, float] = {}
                     tot_s = bias_s
                     miss_s = False
@@ -464,7 +507,7 @@ def fit_bottom_up_gdp_forecast(
                         tot_s += cpp
                     if miss_s or not contribs_s:
                         continue
-                    se_sh = round(base_se_s * np.sqrt(1.0 + 0.2 * max(h, 0)), 4)
+                    se_sh = round(base_se_s * np.sqrt(1.0 + 0.2 * max(g_step_s - 1, 0)), 4)
                     sq10, sq25, sq50, sq75, sq90 = quantiles_from_mean_se(tot_s, se_sh)
                     outputs.append(
                         ForecastOutput(
@@ -490,6 +533,7 @@ def fit_bottom_up_gdp_forecast(
                             std_error=se_sh,
                             is_backtest=is_backtest,
                             drivers={"component_contributions_pp": contribs_s, "accounting_bias_adj": round(bias_s, 3)},
+                            lead_steps=g_step_s,
                         )
                     )
 

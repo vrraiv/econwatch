@@ -186,7 +186,7 @@ export function WeeklyTracking({
         <CardBleed className="border-t border-slate-800">
           {/* Aligned 4-Column Numeric Header */}
           <div className="grid grid-cols-[minmax(56px,1.15fr)_minmax(62px,1fr)_minmax(66px,1.05fr)_minmax(58px,0.95fr)] items-center gap-1.5 border-b border-slate-700/80 bg-slate-950/60 px-3 py-2 text-[11px] font-semibold text-slate-300 md:px-4">
-            <div>Economy / Q0</div>
+            <div>Econ / Qtr</div>
             <div className="text-right text-cyan-200">SAAR / YoY</div>
             <div className="text-right">45D / 30D Δ</div>
             <div className="text-right">+4Q CPI / 10Y</div>
@@ -221,8 +221,15 @@ export function WeeklyTracking({
                           {row.countryName}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div
+                        className={`text-[11px] ${
+                          row.targetKind === "backcast" ? "text-cyan-300/90" : "text-slate-400"
+                        }`}
+                      >
                         {compactPeriod(row.targetPeriod)}
+                        {row.targetKind === "backcast" && (
+                          <span className="hidden sm:inline"> · Backcast</span>
+                        )}
                       </div>
                     </div>
 

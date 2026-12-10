@@ -26,6 +26,7 @@ from econwatch.forecasting.panel import (
     CountryForecastPanel,
     add_quarters,
     eval_fixed_tau_diebold_li,
+    quarter_diff,
     quarter_label,
 )
 
@@ -139,7 +140,7 @@ def fit_dra_macro_dns_forecast(
     Sigma_pred = 0.5 * (best_Sigma + best_Sigma.T) + 1e-6 * np.eye(n)
 
     last_obs_dt = df.index[-1].date()
-    step_offset = max(0, round((origin_date - last_obs_dt).days / 91.25))
+    step_offset = max(0, quarter_diff(origin_date, last_obs_dt))
     max_h = max(horizons)
     total_steps = max(1, max_h + step_offset)
 
@@ -289,7 +290,7 @@ def fit_dra_macro_dns_forecast(
 
         for h in horizons:
             target_dt = add_quarters(origin_date, h)
-            raw_steps = round((target_dt - last_obs_dt).days / 91.25)
+            raw_steps = quarter_diff(target_dt, last_obs_dt)
             if raw_steps <= 0:
                 continue
             step_idx = raw_steps - 1

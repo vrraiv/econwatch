@@ -19,6 +19,7 @@ export interface FanPoint {
   q25: number | null;
   q75: number | null;
   q90: number | null;
+  isBackcast?: boolean;
 }
 
 export interface OverlayModelLine {
@@ -114,8 +115,28 @@ export function FanChart({
       const primMap = new Map<string, FanPoint>();
       for (const pt of primaryPoints) primMap.set(pt.period, pt);
 
-      const primLineData: (number | null)[] = allPeriods.map((p) => {
-        if (primMap.has(p)) return primMap.get(p)!.point;
+      const primLineData: (
+        | number
+        | null
+        | {
+            value: number;
+            symbol?: string;
+            symbolSize?: number;
+            itemStyle?: { color: string; borderColor: string; borderWidth: number };
+          }
+      )[] = allPeriods.map((p) => {
+        const fp = primMap.get(p);
+        if (fp) {
+          if (fp.isBackcast) {
+            return {
+              value: fp.point,
+              symbol: "emptyCircle",
+              symbolSize: 7,
+              itemStyle: { color: "#0f172a", borderColor: "#22d3ee", borderWidth: 2 },
+            };
+          }
+          return fp.point;
+        }
         if (p === lastHistPeriod && lastHistVal !== null) return lastHistVal;
         return null;
       });
@@ -299,8 +320,9 @@ export function FanChart({
             }
             const fp = primMap.get(period);
             if (fp && activeSeriesNames.has(primaryModelLabel)) {
+              const ptLabel = fp.isBackcast ? `${primaryModelLabel} (Backcast)` : primaryModelLabel;
               rows.push(
-                `<div style="${rowStyle}"><span style="color:#22d3ee">${primaryModelLabel}:</span><b style="color:#22d3ee">${fmt(fp.point)}</b></div>`,
+                `<div style="${rowStyle}"><span style="color:#22d3ee">${ptLabel}:</span><b style="color:#22d3ee">${fmt(fp.point)}</b></div>`,
               );
               if (fp.q25 !== null && fp.q75 !== null) {
                 rows.push(
