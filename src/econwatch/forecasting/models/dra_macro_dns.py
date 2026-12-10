@@ -54,12 +54,29 @@ def fit_dra_macro_dns_forecast(
         return []
 
     ref_max_ts = max(q[c].dropna().index.max() for c in dl_cols)
-    stale_cutoff = ref_max_ts - pd.Timedelta(days=280)
+    # Anchor macro freshness on GDP (typical 1Q lag behind curves) so stale Core CPI doesn't truncate 3Q of history
+    gdp_max_ts = (
+        q["GDP_YOY"].dropna().index.max()
+        if "GDP_YOY" in q.columns and q["GDP_YOY"].notna().any()
+        else ref_max_ts
+    )
+    stale_cutoff = gdp_max_ts - pd.Timedelta(days=105)
+
+    infl_macro_col: str | None = None
+    for cand_inf in ("CORE_CPI_YOY", "CPI_YOY"):
+        if (
+            cand_inf in q.columns
+            and q[cand_inf].dropna().shape[0] >= 18
+            and q[cand_inf].dropna().index.max() >= stale_cutoff
+        ):
+            infl_macro_col = cand_inf
+            break
 
     macro_cols = [
         c
-        for c in ("GDP_YOY", "CORE_CPI_YOY", "POLICY_RATE")
-        if c in q.columns
+        for c in ("GDP_YOY", infl_macro_col, "POLICY_RATE")
+        if c is not None
+        and c in q.columns
         and q[c].dropna().shape[0] >= 18
         and q[c].dropna().index.max() >= stale_cutoff
     ]

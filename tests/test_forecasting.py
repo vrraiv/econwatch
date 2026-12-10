@@ -353,3 +353,70 @@ def test_native_yoy_gdp_never_double_smooths_or_emits_fake_saar() -> None:
     assert chosen_vals == [5.4, 5.2, 4.8, 4.5]
 
 
+def test_lp_nonlinear_resists_stale_predictors_and_long_horizon_explosion() -> None:
+    """LP_NONLINEAR must anchor on the target's actual latest quarter, cap at h<=4, and keep Ridge alpha regularized."""
+    panel = _make_synthetic_panel(include_covid_shock=True)
+    qdf = panel.quarterly_core.copy()
+
+    # Simulate CAN/EA20/FRA/GBR stale predictor lag: UNEMP & CORE_CPI_YOY end 3 quarters early
+    # while GDP_YOY and CPI_YOY step up meaningfully in the latest 3 quarters.
+    qdf.iloc[-4, qdf.columns.get_loc("GDP_YOY")] = 0.2
+    qdf.iloc[-3:, qdf.columns.get_loc("GDP_YOY")] = [1.8, 2.3, 2.6]
+    qdf.iloc[-4, qdf.columns.get_loc("CPI_YOY")] = 1.2
+    qdf.iloc[-3:, qdf.columns.get_loc("CPI_YOY")] = [2.8, 3.3, 3.6]
+    qdf.iloc[-3:, qdf.columns.get_loc("UNEMP")] = np.nan
+    qdf.iloc[-3:, qdf.columns.get_loc("CORE_CPI_YOY")] = np.nan
+
+    origin = date(2026, 12, 31)
+    lp_out = fit_nonlinear_lp_forecast(
+        qdf,
+        country_iso="SYN",
+        origin_date=origin,
+        horizons=[0, 1, 2, 4, 6, 8],
+    )
+    assert len(lp_out) > 0
+
+    # 1. Must cap direct LP at h <= 4 (no untested h=6,8 extrapolations)
+    assert all(f.horizon_steps <= 4 for f in lp_out)
+    # 2. Must not emit POLICY_RATE or YIELD_10Y (rates covered by BVAR/DNS/RW)
+    assert not any(f.indicator_code in {"POLICY_RATE", "YIELD_10Y"} for f in lp_out)
+    # 3. Must keep regularized alpha >= 10.0 across every emitted horizon
+    for f in lp_out:
+        assert float(f.drivers["ridge_alpha"]) >= 10.0
+
+    # 4. Must anchor on latest published GDP_YOY (2.6%) and CPI_YOY (3.6%), NOT stale 3Q-ago values (0.2% / 1.2%)
+    gdp_h0 = next(f for f in lp_out if f.indicator_code == "GDP_REAL" and f.horizon_steps == 0)
+    cpi_h0 = next(f for f in lp_out if f.indicator_code == "CPI_HEADLINE" and f.horizon_steps == 0)
+    assert gdp_h0.point_forecast > 1.5, f"GDP h=0 anchored on stale origin: {gdp_h0.point_forecast}"
+    assert cpi_h0.point_forecast > 2.5, f"CPI h=0 anchored on stale origin: {cpi_h0.point_forecast}"
+
+
+def test_bvar_dampen_companion_preserves_varx_equilibrium_with_exog() -> None:
+    """_dampen_companion must include B_z @ exog_mean so VARX damping never double-counts exogenous drift."""
+    from econwatch.forecasting.models.bvar_glp import _dampen_companion
+
+    n, p, m_exog = 2, 1, 2
+    # Persistent VARX with spectral radius 0.99 > 0.965 and strong positive exogenous spillover
+    A_old = np.array([[0.99, 0.0], [0.02, 0.95]])
+    B_z = np.array([[0.05, 0.04], [0.03, 0.06]])  # shape (n, m_exog)
+    z_mean = np.array([2.5, 4.0])
+    true_mu = np.array([2.0, 3.0])
+    # Exact intercept producing true_mu at z_mean: c_old = (I - A_old) @ true_mu - B_z @ z_mean
+    c_old = (np.eye(n) - A_old) @ true_mu - B_z @ z_mean
+
+    # B_hat layout: [A_1^T; B_z^T; c^T] -> shape (n*p + m_exog + 1, n)
+    B_hat = np.vstack([A_old.T, B_z.T, c_old.reshape(1, n)])
+    B_damped = _dampen_companion(
+        B_hat, n, p, max_eig=0.965, sample_mean=true_mu, m_exog=m_exog, exog_mean=z_mean
+    )
+    A_new = B_damped[:n, :].T
+    B_z_new = B_damped[n : n + m_exog, :].T
+    c_new = B_damped[-1, :]
+
+    # Implied equilibrium at z_mean MUST stay anchored on true_mu (old buggy code shifted it by >+15pp!)
+    eq_new = np.linalg.solve(np.eye(n) - A_new, c_new + B_z_new @ z_mean)
+    assert np.allclose(eq_new, true_mu, atol=1e-4), f"VARX equilibrium drifted: {eq_new} vs {true_mu}"
+
+
+
+
