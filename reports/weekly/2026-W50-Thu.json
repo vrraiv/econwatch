@@ -1203,7 +1203,7 @@
       "source": "Federal Reserve Board",
       "publishedDate": "2026-12-09",
       "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
-      "takeaway": "Voting 12–0 on December 9, the FOMC hiked the federal funds rate 25bp to 4.00%–4.25% (IORB to 4.15%), with Chair Kevin Warsh citing strong economic activity, robust capital investment and productivity, and elevated inflation while projections pointed to 4.6% by end-2027 (two more 25bp hikes). The hawkish stance aligns with EconWatch's 3.25% +4Q CPI and 4.85% +4Q 10Y yield projections alongside USA Q4 GDP tracking at 2.34% QoQ SAAR (+0.46pp 45D).",
+      "takeaway": "Voting 12–0 on December 9, the FOMC lifted the federal funds target range 25bp to 4.00%–4.25%, citing strong economic expansion, resilient domestic spending, robust capital investment and productivity, and still-elevated inflation. The hawkish hike aligns with EconWatch's updated USA Q4 GDP nowcast of 2.37% QoQ SAAR (+0.32pp 45D, led by Goods Imports +0.34pp), 2.90% +4Q CPI, and 4.92% +4Q 10Y yield projections.",
       "tags": [
         "USA",
         "FOMC",
@@ -1213,12 +1213,27 @@
       ]
     },
     {
+      "headline": "US November Headline CPI Dips -0.1% MoM to 3.7% YoY on Energy Drop; Core Steady at 2.9%",
+      "region": "United States",
+      "source": "U.S. Bureau of Labor Statistics",
+      "publishedDate": "2026-12-10",
+      "url": "https://www.bls.gov/news.release/cpi.nr0.htm",
+      "takeaway": "Released December 10, US CPI-U edged down 0.1% MoM SA in November (from +0.4% in October) as energy dropped 4.6% MoM (-8.6% gasoline), pulling headline inflation down to 3.73% YoY (-0.35pp vs. October) alongside Brent crude falling 13.05% 1M to $83.33/bbl in Global Pulse. Core CPI moderated to +0.2% MoM (2.93% YoY, +0.06pp vs. October) as shelter (+0.4% MoM, +3.7% YoY) offset used cars (-1.6% MoM), matching EconWatch's 2.90% +4Q CPI projection.",
+      "tags": [
+        "USA",
+        "CPI",
+        "Inflation",
+        "Energy",
+        "BLS"
+      ]
+    },
+    {
       "headline": "Bank of Canada Hikes Overnight Rate 25bp to 2.75% in Second Consecutive Move",
       "region": "Canada",
       "source": "Bank of Canada",
       "publishedDate": "2026-12-09",
       "url": "https://www.bankofcanada.ca/2026/12/fad-press-release-2026-12-09/",
-      "takeaway": "The Bank of Canada lifted its target for the overnight rate by 25bp to 2.75% (Bank Rate 3.00%) on December 9, following October's hike to 2.50%. Governing Council pointed to upward H1 national accounts revisions (2.4% growth across Q1–Q3 2026), reduced economic slack, and elevated producer and import price pressures—consistent with EconWatch's 3.44% SAAR Q4 GDP nowcast and 2.55% +4Q CPI forecast.",
+      "takeaway": "The Bank of Canada raised its overnight rate target by 25bp to 2.75% (Bank Rate 3.00%) on December 9, following October's move to 2.50%. Governing Council highlighted upward H1 national accounts revisions (2.4% growth across Q1–Q3 2026), reduced economic slack, and elevated producer and import cost pressures—consistent with EconWatch's 3.41% SAAR Q4 GDP nowcast (-0.71pp 45D) and 2.60% +4Q CPI forecast.",
       "tags": [
         "CAN",
         "BoC",
@@ -1232,7 +1247,7 @@
       "source": "CEO Magazine Poland (SNB Assessment)",
       "publishedDate": "2026-12-10",
       "url": "https://ceo.com.pl/en/snb-zero-rate-inflation-forecast-december-2026/",
-      "takeaway": "The Swiss National Bank kept its policy rate unchanged at 0% on December 10—widening its policy gap with the Fed to 4.00–4.25pp—even as Swiss November CPI rose to 1.4% YoY and 2027–28 inflation forecasts edged up from 0.8% to 0.9%. The SNB noted AI investment is supporting global growth while high energy prices weigh, aligning with EconWatch's 1.00% +4Q CPI and 2.08% SAAR Q4 GDP tracking (-0.84pp 45D).",
+      "takeaway": "The Swiss National Bank held its policy rate at 0% on December 10—widening the Fed–SNB spread to 4.00–4.25pp—while nudging its 2027–28 inflation forecasts up from 0.8% to 0.9% after Swiss November CPI reached 1.4% YoY. The SNB noted AI investment is supporting global growth while energy costs weigh, matching EconWatch's 0.96% +4Q CPI and 1.71% SAAR Q4 GDP tracking (-0.84pp 45D).",
       "tags": [
         "CHE",
         "SNB",
@@ -1241,41 +1256,27 @@
       ]
     },
     {
-      "headline": "China November CPI Eases to 0.6% YoY and PPI Slows to 5.3% as Oil Retreats",
-      "region": "China",
-      "source": "Lianhe Zaobao (NBS Data)",
-      "publishedDate": "2026-12-09",
-      "url": "https://www.zaobao.com.sg/en/finance/china/chinas-cpi-and-ppi-inflation-ease-november-analysts-expect-inflation-remain-low-next-year",
-      "takeaway": "China NBS data on December 9 showed November CPI eased to 0.6% YoY (down from 0.7% in October) with core CPI steady at 0.8% YoY on soft consumer demand, while PPI moderated from October's 5.7% to 5.3% YoY alongside lower Brent crude (-6.06% 1M) and metals (-7.58% 1M copper). Subdued consumer inflation matches EconWatch's 0.65% +4Q CPI and 4.67% YoY Q4 GDP tracking.",
-      "tags": [
-        "CHN",
-        "CPI",
-        "PPI",
-        "Inflation",
-        "Commodities"
-      ]
-    },
-    {
-      "headline": "KPMG/REC & S&P Global UK Survey Signals Hiring Contraction and Easing Pay Pressures",
-      "region": "United Kingdom & Global PMI",
-      "source": "KPMG / REC & S&P Global",
+      "headline": "Eurozone & UK PMIs Revised Up Ahead of Dec 17 ECB While Brazil Contracts in Q3",
+      "region": "Global & Europe PMI",
+      "source": "BNP Paribas Economic Research",
       "publishedDate": "2026-12-07",
-      "url": "https://kpmg.com/uk/en/media/press-releases/2026/12/kpmg-and-rec-uk-report-on-jobs-december-2026.html",
-      "takeaway": "Compiled by S&P Global and released December 7, the UK Report on Jobs showed permanent placements fell for a second straight month (48.0) and temp billings posted their steepest drop since September 2025 (46.9) as candidate supply expanded and starting-salary inflation cooled to its slowest pace since May. Paired with UK Services PMI accelerating to 53.3 while Services Employment fell to 47.9 and Global Manufacturing PMI cooling to 52.4, survey momentum points to growth led by tech/services alongside softer hiring.",
+      "url": "https://economic-research.bnpparibas.com/en/articles/econews-of-7-december-2026-07-12-2026-45489",
+      "takeaway": "BNP Paribas's December 7 EcoNews highlighted upward November composite PMI revisions in the Eurozone (51.9; Germany at a 3.5-year high of 55.9) and UK (53.4, services 53.3) alongside BoE DMP 1Y inflation expectations rising to 3.7%, keeping the ECB on track for a December 17 hike despite headline inflation easing to 3.7% YoY (PPI 13.1%). In EM, Brazil Q3 GDP contracted 0.4% q/q with manufacturing PMI sliding to 43.4—echoing EconWatch's -2.07pp 45D Q4 downgrade for BRA—while China's RatingDog manufacturing PMI edged to 51.6.",
       "tags": [
+        "EA20",
         "GBR",
+        "BRA",
         "PMI",
-        "Labor",
-        "S&PGlobal"
+        "ECB"
       ]
     },
     {
-      "headline": "Japan Q3 GDP Revised Down to -0.8% Annualized While German Oct Output Falls 2.6% YoY",
+      "headline": "Japan Q3 GDP Revised Down to -0.8% Annualized Despite Stronger AI Capex",
       "region": "Japan & Euro Area",
       "source": "CEO Magazine Poland (ESRI Data)",
       "publishedDate": "2026-12-08",
       "url": "https://ceo.com.pl/en/japan-gdp-q3-2026-business-investment-23985/",
-      "takeaway": "Japan's second Q3 GDP print on December 8 was revised to -0.8% annualized (-0.77% QoQ SAAR in EconWatch) from -0.1% on weaker exports (-0.9% QoQ), even as business capex was lifted to +1.8% QoQ on AI investment and Q4 tracking holds at +1.11% SAAR. In Europe, Destatis reported German October industrial production contracted 2.61% YoY (down 3.71pp from September), trimming Germany's Q4 nowcast 0.13pp 45D to 1.00% SAAR.",
+      "takeaway": "Japan's second Q3 GDP estimate on December 8 was revised down to -0.8% annualized (-0.77% QoQ SAAR) from -0.1% on weaker exports (-0.9% QoQ), even as business capex was raised to +1.8% QoQ on AI infrastructure demand and Q4 tracking sits at 0.83% SAAR (+0.19pp 45D). Elsewhere, RBA held its cash rate at 4.85% on December 8 and Destatis reported German October industrial output fell 2.61% YoY (even as Italy +1.07% YoY and Netherlands +10.40% YoY surprised higher on December 11).",
       "tags": [
         "JPN",
         "DEU",
