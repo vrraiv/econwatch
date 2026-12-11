@@ -17,6 +17,7 @@ from econwatch.global_pulse.connectors import (
     GlobalObs,
     fetch_cpb_wtm,
     fetch_ecb_ciss,
+    fetch_fed_ebp,
     fetch_fed_fci_g,
     fetch_fred_global,
     fetch_nyfed_gscpi,
@@ -55,6 +56,9 @@ def sync_global_series_registry(
             s.alias_series_id,
             s.source_url,
             None,
+            s.availability_rule,
+            s.gar_pub_lag_days,
+            s.revises_history,
             now,
         )
         for s in specs
@@ -66,9 +70,10 @@ def sync_global_series_registry(
             provider, frequency, cadence_group, units, display_multiplier,
             scale_kind, polarity, write_mode, staleness_days, is_component,
             parent_key, alias_provider, alias_series_id, source_url,
-            source_vintage, updated_at
+            source_vintage, availability_rule, gar_pub_lag_days, revises_history,
+            updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (series_key) DO UPDATE SET
             domain = EXCLUDED.domain,
             subgroup = EXCLUDED.subgroup,
@@ -89,6 +94,9 @@ def sync_global_series_registry(
             alias_provider = EXCLUDED.alias_provider,
             alias_series_id = EXCLUDED.alias_series_id,
             source_url = COALESCE(EXCLUDED.source_url, global_series.source_url),
+            availability_rule = EXCLUDED.availability_rule,
+            gar_pub_lag_days = EXCLUDED.gar_pub_lag_days,
+            revises_history = EXCLUDED.revises_history,
             updated_at = EXCLUDED.updated_at
         """,
         rows,
@@ -289,6 +297,7 @@ def run_global_pulse_ingestion(
         tasks.extend(
             [
                 ("FED_FCIG", lambda: fetch_fed_fci_g(active_specs)),
+                ("FED_EBP", lambda: fetch_fed_ebp(active_specs)),
                 ("CPB_WTM", lambda: fetch_cpb_wtm(active_specs)),
                 ("NYFED_GSCPI", lambda: fetch_nyfed_gscpi(active_specs)),
                 ("WB_PINK_SHEET", lambda: fetch_wb_pink_sheet(active_specs)),

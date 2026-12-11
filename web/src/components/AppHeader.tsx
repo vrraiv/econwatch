@@ -8,6 +8,7 @@ import {
   LineChart,
   Newspaper,
   Scale,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -19,6 +20,7 @@ export type WorkspaceTab =
   | "heatmap"
   | "weekly"
   | "changes"
+  | "gar"
   | "economy"
   | "theme"
   | "yield_curves"
@@ -57,6 +59,7 @@ export const NAV_DOMAINS: readonly DomainSpec[] = [
       { tab: "heatmap", shortLabel: "Matrix", label: "Regime Matrix", Icon: Globe },
       { tab: "weekly", shortLabel: "Weekly", label: "Weekly Tracking", Icon: Newspaper },
       { tab: "changes", shortLabel: "Changes", label: "Change Monitor", Icon: CalendarClock },
+      { tab: "gar", shortLabel: "GaR", label: "Growth-at-Risk", Icon: ShieldAlert },
     ],
   },
   {
@@ -99,6 +102,7 @@ export const GROUP_OF: Record<WorkspaceTab, NavDomainId | null> = {
   heatmap: "monitor",
   weekly: "monitor",
   changes: "monitor",
+  gar: "monitor",
   economy: "explore",
   theme: "explore",
   releases: "explore",
@@ -273,15 +277,15 @@ export function AppHeader({
                       type="button"
                       aria-current={isViewActive ? "page" : undefined}
                       onClick={() => onSelectTab(view.tab)}
-                      className={`flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium transition md:px-3 ${
+                      className={`flex min-h-8 min-w-0 items-center justify-center gap-1 rounded-md px-1 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:text-xs md:px-2.5 lg:px-3 ${
                         isViewActive
                           ? "bg-slate-800 text-white ring-1 ring-cyan-400/55"
                           : "text-slate-300 hover:bg-slate-900 hover:text-white"
                       }`}
                     >
-                      <ViewIcon className="hidden h-3.5 w-3.5 shrink-0 sm:inline-block" />
-                      <span className="truncate sm:hidden">{view.shortLabel}</span>
-                      <span className="hidden truncate sm:inline">{view.label}</span>
+                      <ViewIcon className="hidden h-3.5 w-3.5 shrink-0 lg:inline-block" />
+                      <span className="truncate lg:hidden">{view.shortLabel}</span>
+                      <span className="hidden truncate lg:inline">{view.label}</span>
                     </button>
                   );
                 })}

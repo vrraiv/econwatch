@@ -19,6 +19,8 @@ export interface NavSnapshot {
   globalMarketsSubTab?: GlobalMarketsSubTab;
   weeklyEdition?: string;
   weeklyReleaseFilter?: WeeklyReleaseFilter;
+  garIso?: string;
+  garHorizon?: 1 | 4;
   section?: "global_trade";
   scrollY: number;
   innerScrolls?: Record<string, number>;
@@ -29,6 +31,7 @@ export const TAB_LABELS: Record<WorkspaceTab, string> = {
   heatmap: "Regime Matrix",
   weekly: "Weekly Tracking",
   changes: "Change Monitor",
+  gar: "Growth-at-Risk",
   economy: "By Economy",
   theme: "By Theme",
   releases: "By Release Date",
@@ -61,6 +64,7 @@ export function parseNavFromUrl(search: string): Partial<NavSnapshot> {
   const ind = params.get("ind")?.trim().toUpperCase();
   const sub = params.get("sub");
   const week = params.get("week")?.trim();
+  const hParam = params.get("h")?.trim();
   const section = params.get("section");
 
   if (tab === "economy") {
@@ -69,6 +73,10 @@ export function parseNavFromUrl(search: string): Partial<NavSnapshot> {
   } else if (tab === "forecasts") {
     if (iso) out.forecastIso = iso;
     if (ind) out.forecastIndicator = ind;
+  } else if (tab === "gar") {
+    if (iso) out.garIso = iso;
+    if (hParam === "1") out.garHorizon = 1;
+    else if (hParam === "4") out.garHorizon = 4;
   } else if (tab === "global_markets") {
     if (sub === "financial" || sub === "commodities") {
       out.globalMarketsSubTab = sub;
@@ -95,6 +103,11 @@ export function buildNavUrl(snap: NavSnapshot): string {
   } else if (snap.tab === "forecasts") {
     if (snap.forecastIso) params.set("iso", snap.forecastIso);
     if (snap.forecastIndicator) params.set("ind", snap.forecastIndicator);
+  } else if (snap.tab === "gar") {
+    if (snap.garIso) params.set("iso", snap.garIso);
+    if (snap.garHorizon === 1 || snap.garHorizon === 4) {
+      params.set("h", String(snap.garHorizon));
+    }
   } else if (snap.tab === "global_markets") {
     if (snap.globalMarketsSubTab && snap.globalMarketsSubTab !== "financial") {
       params.set("sub", snap.globalMarketsSubTab);

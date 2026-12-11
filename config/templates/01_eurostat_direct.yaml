@@ -264,3 +264,40 @@ templates:
     metadata:
       eurostat_filters: { indic: BS-CSMCI-BAL, s_adj: SA }
       note: "European Commission Consumer Confidence Balance"
+
+  # --- 4. EUROPEAN SOVEREIGN 10Y YIELDS & 3M INTERBANK BACKSTOPS (Live Monthly Averages) ---
+  - indicator_code: YIELD_10Y
+    provider: EUROSTAT_DIRECT
+    provider_dataset: irt_lt_mcby_m
+    series_id_pattern: "irt_lt_mcby_m.MCBY.{eurostat_code}"
+    require_field: eurostat_code
+    eligible_countries: [EA20, DEU, FRA, ITA, SWE, ESP, NLD, POL]
+    priority_rank: 2
+    frequency: M
+    period_alignment: AVERAGE
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: MONTH_AVG_LAGGED
+    gar_pub_lag_days: 45
+    metadata:
+      eurostat_filters: { int_rt: MCBY }
+      note: "Eurostat Maastricht criterion 10Y bond yield (rank-2 live European backstop)"
+
+  - indicator_code: RATE_3M_INTERBANK
+    provider: EUROSTAT_DIRECT
+    provider_dataset: irt_st_m
+    series_id_pattern: "irt_st_m.IRT_M3.{eurostat_code}"
+    require_field: eurostat_code
+    eligible_countries: [EA20, SWE, POL]
+    priority_rank: 2
+    frequency: M
+    period_alignment: AVERAGE
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: MONTH_AVG_LAGGED
+    gar_pub_lag_days: 45
+    metadata:
+      eurostat_filters: { int_rt: IRT_M3 }
+      note: "Eurostat 3-month money market rate (rank-2 live European backstop)"

@@ -5,6 +5,7 @@ import { AppHeader, type WorkspaceTab } from "./components/AppHeader";
 import { ChangeHeatmap, type ChangeHeatmapPersistedState } from "./components/ChangeHeatmap";
 import { ForecastStudio } from "./components/ForecastStudio";
 import { FxValuationStudio } from "./components/FxValuationStudio";
+import { GarMonitorStudio } from "./components/GarMonitorStudio";
 import { GlobalMarketsStudio, type GlobalMarketsSubTab } from "./components/GlobalMarketsStudio";
 import { GlobalTradeSection } from "./components/GlobalTradeSection";
 import { TimeSeriesChart, type PlotLine } from "./components/TimeSeriesChart";
@@ -51,6 +52,7 @@ import type {
   EconomyShard,
   ForecastsShard,
   FxValuationShard,
+  GarOverviewShard,
   GlobalMarketsShard,
   GlobalTradeShard,
   HeatmapCell,
@@ -350,6 +352,9 @@ export default function App() {
   const [weeklyReleaseFilter, setWeeklyReleaseFilter] = useState<WeeklyReleaseFilter>(
     initialNav.weeklyReleaseFilter ?? "all",
   );
+  const [garShard, setGarShard] = useState<GarOverviewShard | null>(null);
+  const [garIso, setGarIso] = useState<string>(initialNav.garIso ?? "USA");
+  const [garHorizon, setGarHorizon] = useState<1 | 4>(initialNav.garHorizon ?? 4);
   const [health, setHealth] = useState<QualityHealthShard | null>(null);
   const [heatmapTheme, setHeatmapTheme] = useState<string>("HEADLINE");
   const [heatmapLens, setHeatmapLens] = useResponsiveLens<string>("0", "ALL", 1280);
@@ -400,6 +405,8 @@ export default function App() {
     globalMarketsSubTab,
     weeklyEdition,
     weeklyReleaseFilter,
+    garIso,
+    garHorizon,
     activeDrilldown,
   });
   navStateRef.current = {
@@ -410,6 +417,8 @@ export default function App() {
     globalMarketsSubTab,
     weeklyEdition,
     weeklyReleaseFilter,
+    garIso,
+    garHorizon,
     activeDrilldown,
   };
 
@@ -426,6 +435,8 @@ export default function App() {
         globalMarketsSubTab: cur.globalMarketsSubTab,
         weeklyEdition: cur.weeklyEdition || undefined,
         weeklyReleaseFilter: cur.weeklyReleaseFilter,
+        garIso: cur.garIso,
+        garHorizon: cur.garHorizon,
         scrollY: typeof window !== "undefined" ? Math.round(window.scrollY) : 0,
         innerScrolls: captureInnerScrolls(),
         drilldown: cur.activeDrilldown,
@@ -525,6 +536,9 @@ export default function App() {
       } else if (snap.tab === "weekly") {
         if (snap.weeklyEdition !== undefined) setWeeklyEdition(snap.weeklyEdition);
         if (snap.weeklyReleaseFilter) setWeeklyReleaseFilter(snap.weeklyReleaseFilter);
+      } else if (snap.tab === "gar") {
+        if (snap.garIso) setGarIso(snap.garIso);
+        if (snap.garHorizon === 1 || snap.garHorizon === 4) setGarHorizon(snap.garHorizon);
       }
 
       if (snap.tab === "heatmap" && snap.section === "global_trade" && snap.scrollY === 0) {
@@ -558,6 +572,7 @@ export default function App() {
       (tab === "heatmap" && heatmap.length > 0) ||
       (tab === "weekly" && weeklyReports !== null) ||
       (tab === "changes" && changeTracker !== null) ||
+      (tab === "gar" && garShard !== null) ||
       (tab === "economy" && economyShard !== null) ||
       (tab === "theme" && themeShard !== null) ||
       (tab === "releases" && releases.length > 0) ||
@@ -574,6 +589,7 @@ export default function App() {
     heatmap.length,
     weeklyReports,
     changeTracker,
+    garShard,
     economyShard,
     themeShard,
     releases.length,
@@ -603,6 +619,8 @@ export default function App() {
         globalMarketsSubTab: cur.globalMarketsSubTab,
         weeklyEdition: cur.weeklyEdition || undefined,
         weeklyReleaseFilter: cur.weeklyReleaseFilter,
+        garIso: cur.garIso,
+        garHorizon: cur.garHorizon,
         scrollY: 0,
         drilldown: null,
       };
@@ -819,6 +837,55 @@ export default function App() {
     [replaceHistoryEntry],
   );
 
+  const openGar = useCallback(
+    (iso3?: string, horizon?: 1 | 4, contextLabel?: string) => {
+      const cur = navStateRef.current;
+      const nextIso = iso3 ?? cur.garIso ?? "USA";
+      const nextH: 1 | 4 = horizon === 1 || horizon === 4 ? horizon : cur.garHorizon;
+      const drilldown: DrilldownOrigin | null =
+        cur.tab !== "gar"
+          ? {
+              fromTab: cur.tab,
+              fromLabel: TAB_LABELS[cur.tab],
+              contextLabel: contextLabel ?? `${nextIso} · Growth-at-Risk`,
+            }
+          : cur.activeDrilldown;
+
+      const nextSnap: NavSnapshot = {
+        __ewNav: 1,
+        tab: "gar",
+        garIso: nextIso,
+        garHorizon: nextH,
+        scrollY: 0,
+        drilldown,
+      };
+      pushHistoryEntry(nextSnap);
+      setGarIso(nextIso);
+      setGarHorizon(nextH);
+      setTab("gar");
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0 });
+      }
+    },
+    [pushHistoryEntry],
+  );
+
+  const handleSelectGarIso = useCallback(
+    (iso: string) => {
+      setGarIso(iso);
+      replaceHistoryEntry({ garIso: iso });
+    },
+    [replaceHistoryEntry],
+  );
+
+  const handleChangeGarHorizon = useCallback(
+    (h: 1 | 4) => {
+      setGarHorizon(h);
+      replaceHistoryEntry({ garHorizon: h });
+    },
+    [replaceHistoryEntry],
+  );
+
   const handleGlobalMarketsSubTabChange = useCallback(
     (subTab: GlobalMarketsSubTab) => {
       setGlobalMarketsSubTab(subTab);
@@ -906,6 +973,12 @@ export default function App() {
         .then((ct) => setChangeTracker(ct))
         .catch(() => setChangeTracker(null));
     }
+    if (tab === "gar" && garShard === null) {
+      api
+        .getGar()
+        .then((g) => setGarShard(g))
+        .catch(() => setGarShard(null));
+    }
     if (tab === "weekly" && weeklyReports === null) {
       api
         .getWeeklyReports()
@@ -944,6 +1017,7 @@ export default function App() {
     fxValuation,
     globalMarketsShard,
     changeTracker,
+    garShard,
     weeklyReports,
     health,
   ]);
@@ -1664,6 +1738,7 @@ export default function App() {
             onOpenForecast={openForecast}
             onOpenGlobalTrade={openGlobalTrade}
             onOpenGlobalMarkets={openGlobalMarkets}
+            onOpenGar={openGar}
           />
         )}
 
@@ -1676,6 +1751,20 @@ export default function App() {
             persistedState={changeHeatmapState}
             onPersistState={setChangeHeatmapState}
             onJumpToSeries={jumpToSeries}
+          />
+        )}
+
+        {/* 1D. GROWTH-AT-RISK & EARLY WARNING MONITOR */}
+        {tab === "gar" && (
+          <GarMonitorStudio
+            shard={garShard}
+            countries={catalog?.countries ?? []}
+            selectedIso={garIso}
+            horizon={garHorizon}
+            onSelectIso={handleSelectGarIso}
+            onChangeHorizon={handleChangeGarHorizon}
+            onJumpToEconomy={jumpToEconomy}
+            onOpenForecast={openForecast}
           />
         )}
 

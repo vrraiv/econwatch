@@ -13,6 +13,7 @@ from econwatch.config import get_settings
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
 from econwatch.forecasting.runner import run_forecast_pipeline
 from econwatch.fx.valuation import compile_fx_valuation_shard
+from econwatch.gar.runner import run_gar_pipeline
 from econwatch.global_pulse.pipeline import run_global_pulse_ingestion
 from econwatch.markets.curve_pipeline import run_yield_curve_ingestion
 from econwatch.pipeline import run_ingestion_pipeline
@@ -41,6 +42,7 @@ registry_app = typer.Typer(help="Compile, sync, and audit the Canonical Series R
 quality_app = typer.Typer(help="Run automated staleness and anomaly hygiene checks.")
 curves_app = typer.Typer(help="Ingest official G10 zero-coupon & benchmark sovereign yield curves.")
 forecast_app = typer.Typer(help="Run multi-model quantitative macro & yield curve forecasts + backtests.")
+gar_app = typer.Typer(help="Run High-Frequency Growth-at-Risk (GaR) & Early Warning System (EWS) models.")
 fx_app = typer.Typer(help="Estimate FX Fair Value models (BEER, Balassa-Samuelson PPP, STFV, BIS REER).")
 global_app = typer.Typer(help="Ingest global & cross-cutting macro indicators (Financial Conditions, Global Trade, Commodities).")
 report_app = typer.Typer(help="Generate structured weekly macro tracking reports.")
@@ -50,6 +52,7 @@ app.add_typer(registry_app, name="registry")
 app.add_typer(quality_app, name="quality")
 app.add_typer(curves_app, name="curves")
 app.add_typer(forecast_app, name="forecast")
+app.add_typer(gar_app, name="gar")
 app.add_typer(fx_app, name="fx")
 app.add_typer(global_app, name="global")
 app.add_typer(report_app, name="report")
@@ -330,6 +333,42 @@ def forecast_run_cmd(
             _f(s.y10_4q_ens),
             f"{s.duration_ms / 1000.0:.1f}",
         )
+    console.print(table)
+
+
+@gar_app.command("run")
+def gar_run_cmd(
+    tier: str = typer.Option("CORE", "--tier", help="Economy tier: CORE (23 G10+G20) or EXTENDED (27)"),
+    country: str | None = typer.Option(None, "--country", help="Optional single ISO3 override"),
+    run_backtest: bool = typer.Option(
+        False, "--run-backtest", help="Run expanding-window pseudo-OOS backtest (2007-Q1..2025-Q3) + benchmarks"
+    ),
+    with_ablations: bool = typer.Option(
+        False, "--with-ablations", help="Also evaluate intra-quarter week-of-quarter (4, 8, 13) backtest ablations"
+    ),
+) -> None:
+    """Compute weekly causal FCI, quarterly 4-pillar EWS, and hierarchical Growth-at-Risk distributions."""
+    cfg = get_settings()
+    c_list = [country.upper()] if country else None
+    res = run_gar_pipeline(
+        cfg,
+        tier=tier,
+        countries_filter=c_list,
+        run_backtest=run_backtest,
+        with_ablations=with_ablations,
+    )
+    table = Table(title=f"EconWatch Growth-at-Risk & EWS Run Summary ({res['tier']})")
+    table.add_column("Metric", style="bold cyan")
+    table.add_column("Value", justify="right")
+    table.add_row("Run ID", str(res["run_id"]))
+    table.add_row("As-of Week", str(res["as_of_week"]))
+    table.add_row("Economies", str(res["economies"]))
+    table.add_row("Weekly FCI Rows", f"{res['fci_rows']:,}")
+    table.add_row("Quarterly EWS Rows", f"{res['ews_rows']:,}")
+    table.add_row("Live GaR Distributions", f"{res['live_dist_rows']:,}")
+    table.add_row("Pseudo-OOS Backtest Rows", f"{res['bt_oos_rows']:,}")
+    table.add_row("Backtest Metric Rows", f"{res['bt_metric_rows']:,}")
+    table.add_row("Elapsed (s)", f"{res['elapsed_sec']:.2f}")
     console.print(table)
 
 

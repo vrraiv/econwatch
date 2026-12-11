@@ -207,3 +207,38 @@ templates:
     seasonal_adj: SA
     units: INDEX
     transform: LEVEL
+
+  # --- 5. LIVE DIRECT OECD FINANCIAL MARKETS (Monthly-Average 10Y Yields & Isolated 3M Interbank) ---
+  - indicator_code: YIELD_10Y
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_FINMARK"
+    series_id_pattern: "{oecd_code}.M.IRLT.PA._Z._Z._Z._Z.N"
+    require_field: oecd_code
+    eligible_countries: [EA20, DEU, FRA, ITA, GBR, JPN, AUS, CHE, SWE, NOR, NZL, KOR, MEX, ZAF, IND, CHN, BRA]
+    priority_rank: 1
+    frequency: M
+    period_alignment: AVERAGE
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: MONTH_AVG_LAGGED
+    gar_pub_lag_days: 45
+    metadata:
+      note: "OECD Direct FINMARK monthly-average 10Y sovereign yield (live 2026-10/11)"
+
+  - indicator_code: RATE_3M_INTERBANK
+    provider: OECD_DIRECT
+    provider_dataset: "OECD.SDD.STES,DSD_STES@DF_FINMARK"
+    series_id_pattern: "{oecd_code}.M.IR3TIB.PA._Z._Z._Z._Z.N"
+    require_field: oecd_code
+    eligible_countries: [USA, CAN, EA20, DEU, FRA, ITA, GBR, JPN, AUS, CHE, SWE, NOR, NZL, KOR, MEX, ZAF, IND, CHN]
+    priority_rank: 1
+    frequency: M
+    period_alignment: AVERAGE
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: MONTH_AVG_LAGGED
+    gar_pub_lag_days: 45
+    metadata:
+      note: "OECD Direct FINMARK monthly-average 3M interbank rate (isolated from YIELD_02Y)"

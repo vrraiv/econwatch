@@ -32,6 +32,7 @@ TransformType = Literal[
     "LEVEL",
 ]
 DataKindType = Literal["published", "market"]
+AvailabilityRuleType = Literal["TRADING_DAY", "MONTH_AVG_LAGGED", "PUBLISHED_LAG", "REVISING_INDEX"]
 PublicationStatusType = Literal[
     "ACTIVE",
     "DISCONTINUED_SPLICED",
@@ -136,6 +137,8 @@ class IndicatorDef(BaseModel):
     anomaly_mad_threshold: float = 6.0
     higher_is_expansionary: bool | None = True
     data_kind: DataKindType = "published"
+    availability_rule: AvailabilityRuleType = "PUBLISHED_LAG"
+    gar_pub_lag_days: int | None = None
     description: str = ""
 
 
@@ -160,6 +163,8 @@ class SeriesSpec(BaseModel):
     expected_release_lag_days: int | None = None
     staleness_buffer_days: int | None = None
     anomaly_mad_threshold: float | None = None
+    availability_rule: AvailabilityRuleType | None = None
+    gar_pub_lag_days: int | None = None
     publication_status: PublicationStatusType = "ACTIVE"
     is_active: bool = True
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -188,6 +193,8 @@ class TemplateRule(BaseModel):
     expected_release_lag_days: int | None = None
     staleness_buffer_days: int | None = None
     anomaly_mad_threshold: float | None = None
+    availability_rule: AvailabilityRuleType | None = None
+    gar_pub_lag_days: int | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -216,6 +223,8 @@ class CompiledRegistryRow(BaseModel):
     expected_release_lag_days: int
     staleness_buffer_days: int
     anomaly_mad_threshold: float
+    availability_rule: AvailabilityRuleType = "PUBLISHED_LAG"
+    gar_pub_lag_days: int = 0
     publication_status: PublicationStatusType
     is_active: bool
     metadata_json: dict[str, Any]

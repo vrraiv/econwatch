@@ -34,6 +34,9 @@ class GlobalSeriesSpec:
     alias_provider: str | None = None
     alias_series_id: str | None = None
     source_url: str | None = None
+    availability_rule: str = "TRADING_DAY"
+    gar_pub_lag_days: int = 0
+    revises_history: bool = False
 
     @property
     def is_alias(self) -> bool:
@@ -100,6 +103,14 @@ def load_global_series_specs(
                 alias_provider=str(alias_provider).strip() if alias_provider else None,
                 alias_series_id=str(alias_series_id).strip() if alias_series_id else None,
                 source_url=str(row["source_url"]).strip() if row.get("source_url") else None,
+                availability_rule=str(
+                    row.get(
+                        "availability_rule",
+                        "REVISING_INDEX" if write_mode == "full_replace" else "TRADING_DAY",
+                    )
+                ).strip(),
+                gar_pub_lag_days=int(row.get("gar_pub_lag_days", 0)),
+                revises_history=bool(row.get("revises_history", write_mode == "full_replace")),
             )
         )
 

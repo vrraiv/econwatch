@@ -623,6 +623,62 @@ def fetch_fred_global(
 
 
 # ==============================================================================
+# 7B. Federal Reserve Board Gilchrist-Zakrajsek EBP & GZ Spread (Monthly CSV)
+# ==============================================================================
+
+FED_EBP_URL = "https://www.federalreserve.gov/econres/notes/feds-notes/ebp_csv.csv"
+
+
+def parse_fed_ebp_csv(text: str, specs: list[GlobalSeriesSpec]) -> list[GlobalObs]:
+    """Parse FRB Gilchrist-Zakrajsek CSV (month-start dates normalized to month-end)."""
+    ebp_specs = [s for s in specs if s.provider == "FED_EBP" and s.provider_code]
+    if not ebp_specs:
+        return []
+
+    df = pd.read_csv(io.StringIO(text))
+    df.columns = [str(c).strip().lower() for c in df.columns]
+    date_col = "date" if "date" in df.columns else df.columns[0]
+
+    obs: list[GlobalObs] = []
+    for _, row in df.iterrows():
+        raw_dt = str(row.get(date_col, "")).strip()[:10]
+        if len(raw_dt) < 10:
+            continue
+        try:
+            d0 = date.fromisoformat(raw_dt)
+        except ValueError:
+            continue
+        odt = _month_end(d0.year, d0.month)
+        plbl = f"{odt.year:04d}-{odt.month:02d}"
+        for spec in ebp_specs:
+            col = (spec.provider_code or "").strip().lower()
+            if col not in df.columns:
+                continue
+            val = _clean_float(row.get(col))
+            if val is None:
+                continue
+            obs.append(GlobalObs(spec.series_key, odt, plbl, val * spec.display_multiplier))
+    return obs
+
+
+def fetch_fed_ebp(specs: list[GlobalSeriesSpec]) -> ConnectorPayload:
+    ebp_specs = [s for s in specs if s.provider == "FED_EBP"]
+    if not ebp_specs:
+        return ConnectorPayload(connector_id="FED_EBP")
+    with _http_client(timeout=30.0) as client:
+        resp = client.get(FED_EBP_URL)
+        resp.raise_for_status()
+    obs = parse_fed_ebp_csv(resp.text, ebp_specs)
+    max_dt = max((o.obs_date for o in obs), default=None)
+    return ConnectorPayload(
+        connector_id="FED_EBP",
+        observations=obs,
+        source_vintage=f"{max_dt.year:04d}-{max_dt.month:02d}" if max_dt else None,
+        source_url=FED_EBP_URL,
+    )
+
+
+# ==============================================================================
 # 8. YFinance Global Series (CL=F, NG=F, SI=F, ZC=F, ZW=F, BDRY)
 # ==============================================================================
 
