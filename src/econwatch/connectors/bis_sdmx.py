@@ -46,8 +46,15 @@ class BISSDMXConnector(BaseConnector):
         stop=stop_after_attempt(3),
         reraise=True,
     )
-    def _fetch_flow(self, client: httpx.Client, dataflow: str, combined_key: str, start_period: str) -> dict:
-        url = f"{BIS_API_V2}/{dataflow}/1.0/{combined_key}"
+    def _fetch_flow(
+        self,
+        client: httpx.Client,
+        dataflow: str,
+        combined_key: str,
+        start_period: str,
+        version: str = "1.0",
+    ) -> dict:
+        url = f"{BIS_API_V2}/{dataflow}/{version}/{combined_key}"
         resp = client.get(
             url,
             params={"startPeriod": start_period, "format": "sdmx-json"},
@@ -67,24 +74,41 @@ class BISSDMXConnector(BaseConnector):
         if not series_rows:
             return res
 
-        min_dt = start_date or date(1995, 1, 1)
-        start_period = min_dt.strftime("%Y-%m")
+        default_min_dt = start_date or date(1995, 1, 1)
 
-        # Group rows by BIS dataflow (e.g. 'BIS/WS_CBPOL' -> 'WS_CBPOL')
-        by_flow: dict[str, dict[str, list[CompiledRegistryRow]]] = {}
+        # Group rows by (BIS dataflow, version, key arity) so incompatible keys never mix
+        by_flow: dict[tuple[str, str, int], dict[str, list[CompiledRegistryRow]]] = {}
         for row in series_rows:
             raw_ds = row.provider_dataset or ""
             flow = raw_ds.split("/")[-1] if "/" in raw_ds else raw_ds
             if not flow:
                 res.failed_uids[row.series_uid] = "Missing BIS dataflow in provider_dataset"
                 continue
-            by_flow.setdefault(flow, {}).setdefault(row.series_id, []).append(row)
+            version = str((row.metadata_json or {}).get("bis_version", "1.0")).strip() or "1.0"
+            arity = len(row.series_id.split("."))
+            by_flow.setdefault((flow, version, arity), {}).setdefault(row.series_id, []).append(row)
 
-        with httpx.Client(timeout=35.0) as client:
-            for flow, key_map in by_flow.items():
+        with httpx.Client(timeout=45.0) as client:
+            for (flow, version, arity), key_map in by_flow.items():
                 try:
+                    # Honor earliest per-row start_date override (e.g., 1990-01-01 for BIS credit ratio)
+                    row_min_dts: dict[str, date] = {}
+                    flow_min_dt = default_min_dt
+                    for rows in key_map.values():
+                        for r in rows:
+                            override_str = (r.metadata_json or {}).get("start_date")
+                            r_dt = (
+                                date.fromisoformat(str(override_str))
+                                if override_str
+                                else default_min_dt
+                            )
+                            row_min_dts[r.series_uid] = r_dt
+                            if r_dt < flow_min_dt:
+                                flow_min_dt = r_dt
+
                     combined_key = _combine_sdmx_keys(list(key_map.keys()))
-                    payload = self._fetch_flow(client, flow, combined_key, start_period)
+                    start_period = flow_min_dt.strftime("%Y-%m")
+                    payload = self._fetch_flow(client, flow, combined_key, start_period, version=version)
                     res.http_requests_count += 1
 
                     data = payload.get("data", payload)
@@ -101,6 +125,10 @@ class BISSDMXConnector(BaseConnector):
                         else data["structure"]
                     )
                     series_dims = struct["dimensions"]["series"]
+                    if len(series_dims) != arity:
+                        raise ValueError(
+                            f"BIS {flow} v{version} dimension mismatch: expected {arity}, got {len(series_dims)}"
+                        )
                     obs_values = struct["dimensions"]["observation"][0]["values"]
                     obs_periods = [v["id"] for v in obs_values]
 
@@ -119,13 +147,14 @@ class BISSDMXConnector(BaseConnector):
                         obs_dict = series_obj.get("observations", {})
                         for row in target_rows:
                             added = 0
+                            r_min_dt = row_min_dts[row.series_uid]
                             for obs_idx_str, obs_arr in obs_dict.items():
                                 val = parse_clean_float(obs_arr[0] if obs_arr else None)
                                 if val is None:
                                     continue
                                 raw_period = obs_periods[int(obs_idx_str)]
                                 obs_dt, label = normalize_period(raw_period, row.frequency)
-                                if obs_dt < min_dt:
+                                if obs_dt < r_min_dt:
                                     continue
                                 res.observations.append(
                                     RawObservation(

@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ExternalLink,
   Newspaper,
+  ShieldAlert,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
@@ -23,6 +24,7 @@ interface WeeklyTrackingProps {
   onOpenForecast: (iso3?: string, indicatorCode?: string, contextLabel?: string) => void;
   onOpenGlobalTrade?: (contextLabel?: string) => void;
   onOpenGlobalMarkets?: (subTab: "financial" | "commodities", contextLabel?: string) => void;
+  onOpenGar?: (iso3?: string, horizon?: 1 | 4, contextLabel?: string) => void;
 }
 
 function fmtSigned(v: number | null | undefined, digits = 2, suffix = ""): string {
@@ -51,6 +53,7 @@ export function WeeklyTracking({
   onOpenForecast,
   onOpenGlobalTrade,
   onOpenGlobalMarkets,
+  onOpenGar,
 }: WeeklyTrackingProps) {
   const reports = shard?.reports ?? [];
   const [internalWeekId, setInternalWeekId] = useState<string>(reports[0]?.weekId ?? "");
@@ -177,6 +180,51 @@ export function WeeklyTracking({
           </div>
         </CardSection>
       </Card>
+
+      {/* Optional Growth-at-Risk & FCI Tail Pulse Banner (when present on report JSON) */}
+      {activeReport.garPulse && (
+        <button
+          type="button"
+          onClick={() =>
+            onOpenGar?.(
+              activeReport.garPulse?.largest4wTailShift?.countryIso ?? "USA",
+              4,
+              "Weekly · Growth-at-Risk",
+            )
+          }
+          className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-slate-900/90 px-3.5 py-2.5 text-left transition hover:border-rose-400/60 hover:bg-slate-900"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-rose-300" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white">
+                Growth-at-Risk &amp; Financial Stress Pulse{" "}
+                <span className="font-mono text-[11px] font-normal text-slate-400">
+                  ({activeReport.garPulse.asOfDate})
+                </span>
+              </div>
+              <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-300">
+                <span>
+                  G10/EM FCI: {fmtSigned(activeReport.garPulse.g10MedianFci, 2, "σ")} /{" "}
+                  {fmtSigned(activeReport.garPulse.emMedianFci, 2, "σ")}
+                </span>
+                <span>Median 4Q GaR 5%: {fmtNum(activeReport.garPulse.medianGar5_4q, 2, "%")}</span>
+                <span>Stressed: {activeReport.garPulse.stressedCount}</span>
+                {activeReport.garPulse.largest4wTailShift && (
+                  <span className="text-rose-300">
+                    Largest 4W shift: {activeReport.garPulse.largest4wTailShift.countryIso}{" "}
+                    {fmtSigned(activeReport.garPulse.largest4wTailShift.chg4wGar5Pp, 2, "pp")}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-cyan-300">
+            Open GaR Monitor
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      )}
 
       {/* Optional 3-Card Global Backdrop Strip (only rendered when present on report JSON) */}
       {activeReport.globalPulse && (

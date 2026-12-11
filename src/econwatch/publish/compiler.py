@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -14,6 +15,7 @@ from econwatch.config import Settings, get_settings
 from econwatch.db.connection import connect_warehouse
 from econwatch.forecasting.panel import is_native_yoy
 from econwatch.fx.valuation import compile_fx_valuation_shard
+from econwatch.gar.compiler import compile_gar_shards, extract_gar_pulse_summary
 from econwatch.global_pulse.analytics import (
     build_global_backdrop_snapshot,
     extract_trade_pulse_scalars,
@@ -146,7 +148,8 @@ def compile_static_shards(
         indicators_rows = conn.execute(
             """
             SELECT indicator_code, name, short_name, category, default_frequency,
-                   default_units, default_transform, higher_is_expansionary, description
+                   default_units, default_transform, higher_is_expansionary, description,
+                   COALESCE(data_kind, 'published') AS data_kind
             FROM dim_indicators
             """
         ).fetchall()
@@ -305,6 +308,15 @@ def compile_static_shards(
         bytes_written += gt_bytes + gm_bytes
         files_written += 2
 
+        try:
+            gar_files, gar_bytes = compile_gar_shards(conn, target_dir, built_at=built_at)
+            bytes_written += gar_bytes
+            files_written += gar_files
+            gar_pulse = extract_gar_pulse_summary(conn)
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Skipping GaR shard compilation due to error: %s", exc)
+            gar_pulse = None
+
     # Index lookup maps
     countries_list = [
         {
@@ -336,6 +348,7 @@ def compile_static_shards(
             "defaultTransform": r[6],
             "higherIsExpansionary": r[7],
             "description": r[8],
+            "dataKind": r[9] or "published",
         }
         for r in indicators_rows
     }
@@ -549,6 +562,7 @@ def compile_static_shards(
                     "shortName": ind_info.get("shortName", ind_code),
                     "category": cat,
                     "categoryLabel": THEME_LABELS.get(cat, cat),
+                    "dataKind": ind_info.get("dataKind", "published"),
                     "frequency": freq,
                     "displayUnit": unit_label,
                     "higherIsExpansionary": ind_info.get("higherIsExpansionary"),
@@ -626,6 +640,8 @@ def compile_static_shards(
     heatmap_payload: dict[str, Any] = {"builtAt": built_at, "cells": heatmap_cells}
     if trade_pulse_scalars is not None:
         heatmap_payload["tradePulse"] = trade_pulse_scalars
+    if gar_pulse is not None:
+        heatmap_payload["garPulse"] = gar_pulse
     bytes_written += _write_json(
         target_dir / "overview" / "heatmap_latest.json",
         heatmap_payload,

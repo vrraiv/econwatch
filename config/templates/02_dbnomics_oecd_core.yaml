@@ -521,3 +521,89 @@ templates:
     seasonal_adj: NA
     units: PCT
     transform: LEVEL
+    availability_rule: MONTH_AVG_LAGGED
+    gar_pub_lag_days: 45
+
+  # --- BIS MACRO-PRUDENTIAL CREDIT-TO-GDP GAP, RATIO, DSR & DAILY POLICY RATES ---
+  - indicator_code: CREDIT_TO_GDP_GAP
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_CREDIT_GAP
+    series_id_pattern: "Q.{bis_code}.P.A.C"
+    require_field: bis_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: PUBLISHED_LAG
+    gar_pub_lag_days: 165
+    metadata:
+      bis_version: "1.0"
+      note: "BIS Basel III private non-financial credit-to-GDP gap (pp above one-sided HP trend)"
+
+  - indicator_code: CREDIT_TO_GDP_RATIO
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_CREDIT_GAP
+    series_id_pattern: "Q.{bis_code}.P.A.A"
+    require_field: bis_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: PUBLISHED_LAG
+    gar_pub_lag_days: 165
+    metadata:
+      bis_version: "1.0"
+      start_date: "1990-01-01"
+      note: "BIS total credit to private non-financial sector (% of GDP, 1990+ for 12Q change)"
+
+  - indicator_code: PRIVATE_DSR
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_DSR
+    series_id_pattern: "Q.{bis_code}.P"
+    require_field: bis_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: PUBLISHED_LAG
+    gar_pub_lag_days: 165
+    metadata:
+      bis_version: "1.0"
+      note: "BIS private non-financial sector debt service ratio (%)"
+
+  - indicator_code: POLICY_RATE_DAILY
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_CBPOL
+    series_id_pattern: "D.{bis_code}"
+    require_field: bis_code
+    exclude_countries: [DEU, FRA, ITA, ESP, NLD, BEL, AUT, FIN, PRT, IRL, GRC, ARG]
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 2
+    metadata:
+      bis_version: "1.0"
+      note: "BIS daily central bank policy rate (isolated from published monthly POLICY_RATE)"
+
+  - indicator_code: POLICY_RATE_DAILY
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_CBPOL
+    series_id_pattern: "D.XM"
+    require_field: bis_code
+    eligible_countries: [DEU, FRA, ITA, ESP, NLD]
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 2
+    metadata:
+      bis_version: "1.0"
+      note: "BIS daily ECB policy rate (D.XM) mapped to Eurozone member economies"

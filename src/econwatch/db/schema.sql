@@ -32,9 +32,16 @@ CREATE TABLE IF NOT EXISTS dim_indicators (
     staleness_buffer_days       INTEGER NOT NULL,
     anomaly_mad_threshold       DOUBLE NOT NULL DEFAULT 6.0,
     higher_is_expansionary      BOOLEAN,
+    data_kind                   VARCHAR NOT NULL DEFAULT 'published',
+    availability_rule           VARCHAR DEFAULT 'PUBLISHED_LAG',
+    gar_pub_lag_days            INTEGER,
     description                 TEXT,
     updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE dim_indicators ADD COLUMN IF NOT EXISTS data_kind VARCHAR DEFAULT 'published';
+ALTER TABLE dim_indicators ADD COLUMN IF NOT EXISTS availability_rule VARCHAR;
+ALTER TABLE dim_indicators ADD COLUMN IF NOT EXISTS gar_pub_lag_days INTEGER;
 
 -- 1. CANONICAL SERIES REGISTRY
 CREATE TABLE IF NOT EXISTS series_registry (
@@ -60,11 +67,16 @@ CREATE TABLE IF NOT EXISTS series_registry (
     expected_release_lag_days   INTEGER NOT NULL,
     staleness_buffer_days       INTEGER NOT NULL,
     anomaly_mad_threshold       DOUBLE NOT NULL DEFAULT 6.0,
+    availability_rule           VARCHAR DEFAULT 'PUBLISHED_LAG',
+    gar_pub_lag_days            INTEGER,
     publication_status          VARCHAR NOT NULL DEFAULT 'ACTIVE',
     is_active                   BOOLEAN NOT NULL DEFAULT TRUE,
     metadata_json               JSON,
     updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE series_registry ADD COLUMN IF NOT EXISTS availability_rule VARCHAR;
+ALTER TABLE series_registry ADD COLUMN IF NOT EXISTS gar_pub_lag_days INTEGER;
 
 CREATE INDEX IF NOT EXISTS idx_registry_canonical_rank
     ON series_registry (canonical_id, priority_rank);
@@ -289,8 +301,15 @@ CREATE TABLE IF NOT EXISTS global_series (
     alias_series_id             VARCHAR,
     source_url                  VARCHAR,
     source_vintage              VARCHAR,
+    availability_rule           VARCHAR DEFAULT 'TRADING_DAY',
+    gar_pub_lag_days            INTEGER DEFAULT 0,
+    revises_history             BOOLEAN DEFAULT FALSE,
     updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE global_series ADD COLUMN IF NOT EXISTS availability_rule VARCHAR;
+ALTER TABLE global_series ADD COLUMN IF NOT EXISTS gar_pub_lag_days INTEGER;
+ALTER TABLE global_series ADD COLUMN IF NOT EXISTS revises_history BOOLEAN;
 
 CREATE TABLE IF NOT EXISTS global_observations (
     series_key                  VARCHAR NOT NULL,
@@ -411,3 +430,148 @@ JOIN observations o
     ON s.series_uid = o.series_uid
    AND o.is_latest_vintage = TRUE
    AND o.quality_status != 'QUARANTINED';
+
+-- ============================================================================
+-- 10. HIGH-FREQUENCY GROWTH-AT-RISK (GaR) & EARLY WARNING SYSTEM (EWS) MONITOR
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS gar_fci_weekly (
+    country_iso                 VARCHAR NOT NULL,
+    obs_date                    DATE NOT NULL,              -- Always week-ending Friday
+    data_through_date           DATE NOT NULL,              -- Actual latest trading date inside week
+    is_partial                  BOOLEAN NOT NULL DEFAULT FALSE,
+    period_label                VARCHAR NOT NULL,
+    fci_ewma13w                 DOUBLE NOT NULL,            -- 13w-truncated causal EWMA (hl=4w, unit 15Y MAD)
+    fci_spot_1w                 DOUBLE NOT NULL,            -- Unsmoothed weekly spot FCI (unit 15Y MAD)
+    fci_percentile              DOUBLE,
+    regime_label                VARCHAR NOT NULL,           -- 'Loose' | 'Normal' | 'Tight' | 'Stressed'
+    fci_tier                    VARCHAR NOT NULL,           -- 'DAILY_CURVE_6LEG' | 'MONTHLY_YIELD_6LEG' | 'SHORT_RATE_5LEG'
+    coverage_weight             DOUBLE NOT NULL,
+    fci_scale_s                 DOUBLE NOT NULL,            -- Causal 15Y MAD denominator
+    chg_1w                      DOUBLE,
+    chg_4w                      DOUBLE,
+    chg_13w                     DOUBLE,
+    rates_short_contrib         DOUBLE,
+    term_curve_contrib          DOUBLE,
+    credit_stress_contrib       DOUBLE,
+    equity_price_contrib        DOUBLE,
+    market_vol_contrib          DOUBLE,
+    external_fx_contrib         DOUBLE,
+    components_json             JSON,
+    model_run_id                VARCHAR NOT NULL,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (country_iso, obs_date)
+);
+
+CREATE TABLE IF NOT EXISTS gar_ews_quarterly (
+    country_iso                 VARCHAR NOT NULL,
+    obs_date                    DATE NOT NULL,
+    period_label                VARCHAR NOT NULL,
+    ews_zscore                  DOUBLE NOT NULL,
+    ews_score_0_100             DOUBLE NOT NULL,
+    regime_label                VARCHAR NOT NULL,           -- 'Low' | 'Moderate' | 'Elevated' | 'High'
+    coverage_weight             DOUBLE NOT NULL,
+    credit_boom_z               DOUBLE,
+    housing_val_z               DOUBLE,
+    external_deficit_z          DOUBLE,
+    reer_overval_z              DOUBLE,
+    credit_gap_pp               DOUBLE,
+    credit_3y_chg_pp            DOUBLE,
+    private_dsr_pct             DOUBLE,
+    real_house_3y_pct           DOUBLE,
+    ca_gdp_pct                  DOUBLE,
+    reer_misalign_pct           DOUBLE,
+    pillars_json                JSON,
+    model_run_id                VARCHAR NOT NULL,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (country_iso, obs_date)
+);
+
+CREATE TABLE IF NOT EXISTS gar_model_params (
+    country_iso                 VARCHAR NOT NULL,
+    origin_date                 DATE NOT NULL,
+    as_of_week_date             DATE NOT NULL,
+    horizon_quarters            SMALLINT NOT NULL,          -- 1 | 4
+    tau                         DOUBLE NOT NULL,            -- 0.05 | 0.10 | 0.25 | 0.50 | 0.75 | 0.90
+    model_id                    VARCHAR NOT NULL,           -- 'GAR_HIERARCHICAL' | ...
+    alpha                       DOUBLE NOT NULL,
+    beta_json                   JSON NOT NULL,
+    mu_y                        DOUBLE NOT NULL,
+    sigma_y                     DOUBLE NOT NULL,
+    fci_scale_s                 DOUBLE NOT NULL,
+    active_weights_json         JSON NOT NULL,
+    x_json                      JSON NOT NULL,              -- Exact X_w snapshot (lagged GDP, activity, 6 FCI blocks, g)
+    lambda_used                 DOUBLE NOT NULL,
+    n_train_pairs               INTEGER NOT NULL,
+    model_run_id                VARCHAR NOT NULL,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (country_iso, origin_date, as_of_week_date, horizon_quarters, tau, model_id)
+);
+
+CREATE TABLE IF NOT EXISTS gar_distributions (
+    country_iso                 VARCHAR NOT NULL,
+    origin_date                 DATE NOT NULL,
+    as_of_week_date             DATE NOT NULL,
+    horizon_quarters            SMALLINT NOT NULL,          -- 1 | 4
+    target_date                 DATE NOT NULL,
+    target_period_label         VARCHAR NOT NULL,
+    target_transform            VARCHAR NOT NULL,           -- 'QOQ_SAAR' | 'YOY_PCT'
+    model_id                    VARCHAR NOT NULL,           -- 'GAR_HIERARCHICAL' | 'BENCH_QR_NO_FCI' | 'BENCH_LOC_SHIFT' | 'BENCH_AR1_GAUSS' | 'BENCH_UNCOND'
+    estimation_kind             VARCHAR NOT NULL,           -- 'LIVE_REALTIME' | 'PSEUDO_OOS' | 'INSAMPLE_REFIT'
+    info_lag_g                  SMALLINT NOT NULL,
+    q05_raw                     DOUBLE NOT NULL,
+    q05                         DOUBLE NOT NULL,            -- Official CFG-sorted GaR 5%
+    q10                         DOUBLE NOT NULL,
+    q25                         DOUBLE,
+    q50                         DOUBLE NOT NULL,
+    q75                         DOUBLE,
+    q90                         DOUBLE,
+    skewt_xi                    DOUBLE,
+    skewt_omega                 DOUBLE,
+    skewt_alpha                 DOUBLE,
+    skewt_nu                    DOUBLE,
+    fit_status                  VARCHAR,                    -- 'OK' | 'FALLBACK_LINEAR' | 'SKIPPED_HISTORY'
+    fit_rmse                    DOUBLE,
+    gar_5pct                    DOUBLE NOT NULL,            -- Identical to q05
+    es_5pct                     DOUBLE,                     -- Skew-t implied ES 5% (fixed pooled nu)
+    prob_below_zero             DOUBLE,
+    prob_growth_recession       DOUBLE,
+    downside_skew               DOUBLE,
+    data_sufficiency_status     VARCHAR NOT NULL DEFAULT 'FULL', -- 'FULL' | 'PRIOR_DOMINATED'
+    chg_1w_gar5                 DOUBLE,
+    chg_4w_gar5                 DOUBLE,
+    chg_13w_gar5                DOUBLE,
+    attribution_json            JSON,
+    density_grid_json           JSON,                       -- Precomputed 61-pt server PDF grids (live only)
+    model_run_id                VARCHAR NOT NULL,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (country_iso, origin_date, as_of_week_date, horizon_quarters, target_date, model_id, estimation_kind)
+);
+
+CREATE TABLE IF NOT EXISTS gar_backtest_metrics (
+    country_iso                 VARCHAR NOT NULL,           -- ISO3 or '__POOLED__'
+    horizon_quarters            SMALLINT NOT NULL,          -- 1 | 4
+    model_id                    VARCHAR NOT NULL,
+    eval_sample                 VARCHAR NOT NULL,           -- 'FULL' | 'EX_COVID'
+    target_transform            VARCHAR NOT NULL,           -- 'QOQ_SAAR' | 'YOY_PCT' | 'STANDARDIZED'
+    n_eval_origins              INTEGER NOT NULL,
+    n_hits_q05                  INTEGER NOT NULL,
+    emp_cov_q05                 DOUBLE NOT NULL,
+    cov_ci_low_q05              DOUBLE NOT NULL,            -- Clopper-Pearson 95% low (or block-bootstrap for pooled)
+    cov_ci_high_q05             DOUBLE NOT NULL,            -- Clopper-Pearson 95% high
+    emp_cov_q10                 DOUBLE,
+    emp_cov_80                  DOUBLE,
+    pinball_q05                 DOUBLE NOT NULL,
+    pinball_q10                 DOUBLE,
+    pinball_q50                 DOUBLE NOT NULL,
+    tail_qw_crps                DOUBLE,
+    qsr_q05_vs_nofci            DOUBLE,
+    qsr_q05_vs_locshift         DOUBLE,
+    qsr_q05_vs_ar1              DOUBLE,
+    qsr_q05_vs_uncond           DOUBLE,
+    dm_pval_vs_nofci            DOUBLE,                     -- Time-clustered Diebold-Mariano p-value
+    dm_pval_vs_ar1              DOUBLE,
+    dq_pooled_pval              DOUBLE,                     -- Pooled time-clustered DQ (lags >= h)
+    model_run_id                VARCHAR NOT NULL,
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (country_iso, horizon_quarters, model_id, eval_sample)
+);

@@ -297,6 +297,8 @@ indicators:
     default_transform: LEVEL
     expected_release_lag_days: 85
     staleness_buffer_days: 35
+    availability_rule: PUBLISHED_LAG
+    gar_pub_lag_days: 270
     higher_is_expansionary: null
     description: Current account balance expressed as percentage of nominal GDP.
 
@@ -304,6 +306,9 @@ indicators:
     name: Real Effective Exchange Rate (BIS Broad)
     short_name: BIS Broad REER
     category: EXTERNAL_SECTOR
+    data_kind: market
+    availability_rule: MONTH_AVG_LAGGED
+    gar_pub_lag_days: 35
     default_frequency: M
     default_units: INDEX
     default_transform: LEVEL
@@ -505,6 +510,9 @@ indicators:
     name: 2Y / Short-Term Sovereign Rate
     short_name: 2Y / Short Rate
     category: MONETARY_MARKETS
+    data_kind: market
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 0
     default_frequency: D
     default_units: PCT
     default_transform: LEVEL
@@ -517,6 +525,9 @@ indicators:
     name: 10Y Sovereign Bond Yield
     short_name: 10Y Govt Yield
     category: MONETARY_MARKETS
+    data_kind: market
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 0
     default_frequency: D
     default_units: PCT
     default_transform: LEVEL
@@ -525,10 +536,88 @@ indicators:
     higher_is_expansionary: null
     description: 10-year benchmark government bond yield (% p.a.).
 
+  - code: POLICY_RATE_DAILY
+    name: Daily Central Bank Policy Rate (BIS)
+    short_name: Policy Rate (D)
+    category: MONETARY_MARKETS
+    data_kind: market
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 2
+    default_frequency: D
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 3
+    staleness_buffer_days: 14
+    higher_is_expansionary: false
+    description: Daily central bank policy rate from BIS WS_CBPOL (isolated from published monthly POLICY_RATE calendar feed).
+
+  - code: RATE_3M_INTERBANK
+    name: 3-Month Interbank / Money Market Rate
+    short_name: 3M Interbank
+    category: MONETARY_MARKETS
+    data_kind: market
+    availability_rule: MONTH_AVG_LAGGED
+    gar_pub_lag_days: 45
+    default_frequency: M
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 20
+    staleness_buffer_days: 35
+    higher_is_expansionary: false
+    description: Monthly-average 3-month interbank rate (OECD IR3TIB / Eurostat irt_st_m), isolated from YIELD_02Y.
+
+  - code: CREDIT_TO_GDP_GAP
+    name: BIS Private Credit-to-GDP Gap
+    short_name: Credit/GDP Gap
+    category: MONETARY_MARKETS
+    data_kind: published
+    availability_rule: PUBLISHED_LAG
+    gar_pub_lag_days: 165
+    default_frequency: Q
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 155
+    staleness_buffer_days: 45
+    higher_is_expansionary: null
+    description: BIS Basel III private non-financial sector credit-to-GDP gap (percentage points above one-sided HP trend).
+
+  - code: CREDIT_TO_GDP_RATIO
+    name: BIS Private Credit-to-GDP Ratio
+    short_name: Credit/GDP Ratio
+    category: MONETARY_MARKETS
+    data_kind: published
+    availability_rule: PUBLISHED_LAG
+    gar_pub_lag_days: 165
+    default_frequency: Q
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 155
+    staleness_buffer_days: 45
+    higher_is_expansionary: null
+    description: BIS total credit to the private non-financial sector as a percentage of GDP.
+
+  - code: PRIVATE_DSR
+    name: BIS Private Non-Financial Debt Service Ratio
+    short_name: Private DSR
+    category: MONETARY_MARKETS
+    data_kind: published
+    availability_rule: PUBLISHED_LAG
+    gar_pub_lag_days: 165
+    default_frequency: Q
+    default_units: PCT
+    default_transform: LEVEL
+    expected_release_lag_days: 155
+    staleness_buffer_days: 45
+    higher_is_expansionary: false
+    description: BIS debt service ratio for the private non-financial sector (% of income).
+
   - code: CREDIT_SPREAD_HY
     name: High-Yield Corporate Credit OAS Spread
     short_name: HY Credit OAS
     category: MONETARY_MARKETS
+    data_kind: market
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 0
     default_frequency: D
     default_units: PCT
     default_transform: LEVEL
@@ -541,6 +630,9 @@ indicators:
     name: 10Y Inflation Breakeven Rate
     short_name: 10Y Breakeven
     category: MONETARY_MARKETS
+    data_kind: market
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 0
     default_frequency: D
     default_units: PCT
     default_transform: LEVEL
@@ -553,6 +645,9 @@ indicators:
     name: FX Spot Rate (LCU per USD)
     short_name: FX vs USD
     category: MONETARY_MARKETS
+    data_kind: market
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 0
     default_frequency: D
     default_units: RATIO
     default_transform: YOY_PCT
@@ -565,6 +660,9 @@ indicators:
     name: Headline Equity Benchmark Index
     short_name: Equity Index
     category: MONETARY_MARKETS
+    data_kind: market
+    availability_rule: TRADING_DAY
+    gar_pub_lag_days: 0
     default_frequency: D
     default_units: INDEX
     default_transform: YOY_PCT
@@ -577,6 +675,7 @@ indicators:
     name: IMF All Primary Commodities Price Index
     short_name: All Commodities
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: YOY_PCT
@@ -589,6 +688,7 @@ indicators:
     name: IMF Energy Commodities Price Index
     short_name: Energy Index
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: YOY_PCT
@@ -601,6 +701,7 @@ indicators:
     name: IMF Base Metals Price Index
     short_name: Metals Index
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: YOY_PCT
@@ -613,6 +714,7 @@ indicators:
     name: IMF Food & Agriculture Price Index
     short_name: Food & Agri Index
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: INDEX
     default_transform: YOY_PCT
@@ -625,6 +727,7 @@ indicators:
     name: Brent Crude Oil Benchmark (USD/bbl)
     short_name: Brent Crude
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: USD
     default_transform: YOY_PCT
@@ -637,6 +740,7 @@ indicators:
     name: Copper Benchmark (USD)
     short_name: Copper
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: USD
     default_transform: YOY_PCT
@@ -649,6 +753,7 @@ indicators:
     name: Iron Ore 62% Fe CFR China (USD/mt)
     short_name: Iron Ore
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: USD
     default_transform: YOY_PCT
@@ -661,6 +766,7 @@ indicators:
     name: Gold Spot / Futures Benchmark (USD/oz)
     short_name: Gold
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: USD
     default_transform: YOY_PCT
@@ -673,6 +779,7 @@ indicators:
     name: European Natural Gas TTF (USD/MMBtu)
     short_name: EU NatGas TTF
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: USD
     default_transform: YOY_PCT
@@ -685,6 +792,7 @@ indicators:
     name: Australian Thermal Coal Benchmark (USD/mt)
     short_name: AU Thermal Coal
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: M
     default_units: USD
     default_transform: YOY_PCT
@@ -697,6 +805,7 @@ indicators:
     name: Soybeans Benchmark (USD)
     short_name: Soybeans
     category: MONETARY_MARKETS
+    data_kind: market
     default_frequency: D
     default_units: USD
     default_transform: YOY_PCT

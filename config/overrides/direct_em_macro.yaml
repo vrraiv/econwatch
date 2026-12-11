@@ -82,6 +82,8 @@ series:
     seasonal_adj: NA
     units: PCT
     transform: LEVEL
+    availability_rule: MONTH_AVG_LAGGED
+    gar_pub_lag_days: 45
     metadata:
       note: "OECD Direct FINMARK: China 10-Year Government Bond Yield (%)"
 

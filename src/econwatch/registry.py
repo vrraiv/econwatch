@@ -136,6 +136,8 @@ def compile_registry(settings: Settings | None = None) -> RegistryBundle:
                         expected_release_lag_days=tpl.expected_release_lag_days,
                         staleness_buffer_days=tpl.staleness_buffer_days,
                         anomaly_mad_threshold=tpl.anomaly_mad_threshold,
+                        availability_rule=tpl.availability_rule,
+                        gar_pub_lag_days=tpl.gar_pub_lag_days,
                         metadata=dict(tpl.metadata),
                     )
                     specs.append(spec)
@@ -154,8 +156,26 @@ def compile_registry(settings: Settings | None = None) -> RegistryBundle:
         country = countries[s.country_iso]
         ind = indicators[s.indicator_code]
 
+        if ind.data_kind == "market" and bool(s.metadata.get("track_alfred_vintages")):
+            raise ValueError(
+                f"Market series '{s.country_iso}.{s.indicator_code}' ({s.provider}:{s.series_id}) "
+                "cannot enable track_alfred_vintages"
+            )
+
         canonical_id = f"{s.country_iso}.{s.indicator_code}"
         series_uid = _make_series_uid(s.country_iso, s.indicator_code, s.provider, s.series_id)
+
+        resolved_expected_lag = (
+            s.expected_release_lag_days
+            if s.expected_release_lag_days is not None
+            else ind.expected_release_lag_days
+        )
+        resolved_avail = s.availability_rule or ind.availability_rule
+        resolved_gar_lag = (
+            s.gar_pub_lag_days
+            if s.gar_pub_lag_days is not None
+            else (ind.gar_pub_lag_days if ind.gar_pub_lag_days is not None else resolved_expected_lag)
+        )
 
         compiled.append(
             CompiledRegistryRow(
@@ -178,11 +198,7 @@ def compile_registry(settings: Settings | None = None) -> RegistryBundle:
                 currency=s.currency,
                 scale_multiplier=s.scale_multiplier,
                 transform=s.transform or ind.default_transform,
-                expected_release_lag_days=(
-                    s.expected_release_lag_days
-                    if s.expected_release_lag_days is not None
-                    else ind.expected_release_lag_days
-                ),
+                expected_release_lag_days=resolved_expected_lag,
                 staleness_buffer_days=(
                     s.staleness_buffer_days
                     if s.staleness_buffer_days is not None
@@ -193,6 +209,8 @@ def compile_registry(settings: Settings | None = None) -> RegistryBundle:
                     if s.anomaly_mad_threshold is not None
                     else ind.anomaly_mad_threshold
                 ),
+                availability_rule=resolved_avail,
+                gar_pub_lag_days=resolved_gar_lag,
                 publication_status=s.publication_status,
                 is_active=s.is_active,
                 metadata_json=s.metadata,
@@ -244,8 +262,8 @@ def sync_registry_to_duckdb(
                         indicator_code, name, short_name, category, default_frequency,
                         default_units, default_transform, expected_release_lag_days,
                         staleness_buffer_days, anomaly_mad_threshold, higher_is_expansionary,
-                        description, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                        data_kind, availability_rule, gar_pub_lag_days, description, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                     """,
                     [
                         ind.code,
@@ -259,6 +277,9 @@ def sync_registry_to_duckdb(
                         ind.staleness_buffer_days,
                         ind.anomaly_mad_threshold,
                         ind.higher_is_expansionary,
+                        ind.data_kind,
+                        ind.availability_rule,
+                        ind.gar_pub_lag_days if ind.gar_pub_lag_days is not None else ind.expected_release_lag_days,
                         ind.description,
                     ],
                 )
@@ -281,9 +302,10 @@ def sync_registry_to_duckdb(
                         splice_with_series_uid, frequency, period_alignment, seasonal_adj,
                         needs_pipeline_sa, units, currency, scale_multiplier, transform,
                         expected_release_lag_days, staleness_buffer_days, anomaly_mad_threshold,
+                        availability_rule, gar_pub_lag_days,
                         publication_status, is_active, metadata_json, updated_at
                     ) VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                         CURRENT_TIMESTAMP
                     )
                     """,
@@ -310,6 +332,8 @@ def sync_registry_to_duckdb(
                         r.expected_release_lag_days,
                         r.staleness_buffer_days,
                         r.anomaly_mad_threshold,
+                        r.availability_rule,
+                        r.gar_pub_lag_days,
                         r.publication_status,
                         r.is_active,
                         json.dumps(r.metadata_json),

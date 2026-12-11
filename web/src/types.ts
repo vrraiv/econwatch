@@ -26,12 +26,15 @@ export interface CountryMeta {
   activeSeriesCount?: number;
 }
 
+export type IndicatorDataKind = "published" | "market";
+
 export interface IndicatorMeta {
   code: string;
   name: string;
   shortName: string;
   category: string;
   categoryLabel: string;
+  dataKind?: IndicatorDataKind;
   defaultFrequency: string;
   defaultUnits: string;
   defaultTransform: string;
@@ -139,6 +142,7 @@ export interface ReleaseEvent {
   shortName: string;
   category: string;
   categoryLabel: string;
+  dataKind?: IndicatorDataKind;
   frequency: string;
   obsDate: string;
   period: string;
@@ -277,6 +281,7 @@ export interface ChangeTrackerSeries {
   shortName: string;
   category: string;
   categoryLabel: string;
+  dataKind?: IndicatorDataKind;
   frequency: string;
   displayUnit: string;
   higherIsExpansionary: boolean | null;
@@ -470,6 +475,7 @@ export interface WeeklyReport {
   forecastMoves: WeeklyForecastMove[];
   newsScan: WeeklyNewsScanItem[];
   globalPulse?: GlobalBackdropSnapshot;
+  garPulse?: GarPulseSummary | null;
 }
 
 export interface WeeklyReportsIndexShard {
@@ -835,4 +841,216 @@ export interface GlobalMarketsShard {
     scoreboard: CommodityScoreboardRow[];
   };
   sourceStatuses: GlobalIngestStatus[];
+}
+
+export interface GarPulseSummary {
+  asOfDate: string;
+  g10MedianFci: number | null;
+  emMedianFci: number | null;
+  medianGar5_4q: number | null;
+  stressedCount: number;
+  largest4wTailShift: {
+    countryIso: string;
+    chg4wGar5Pp: number;
+  } | null;
+}
+
+export interface GarBacktestMetric {
+  modelId: string;
+  evalSample: "FULL" | "EX_COVID" | string;
+  targetTransform: string;
+  nEval: number;
+  nHitsQ05: number;
+  empCovQ05: number | null;
+  covCiLow: number | null;
+  covCiHigh: number | null;
+  calibrationStatus?: "CALIBRATED" | "UNCONDITIONAL_ONLY" | "UNCALIBRATED" | "UNKNOWN" | string;
+  skillStatus?: "COMPETITIVE" | "BELOW_BENCHMARK" | "UNKNOWN" | string;
+  empCovQ10: number | null;
+  empCov80: number | null;
+  pinballQ05: number | null;
+  pinballQ50: number | null;
+  qsrVsNoFci: number | null;
+  qsrVsLocShift: number | null;
+  qsrVsAr1: number | null;
+  qsrVsUncond: number | null;
+  dmPvalVsNoFci: number | null;
+  dmPvalVsAr1: number | null;
+  dqPooledPval: number | null;
+}
+
+export interface GarDensityCurve {
+  x: number[];
+  pdf: number[];
+}
+
+export interface GarDensityPayload {
+  xMin: number;
+  xMax: number;
+  normalGar5?: number;
+  normalQ50?: number;
+  current?: GarDensityCurve;
+  w4Ago?: GarDensityCurve;
+  normal?: GarDensityCurve;
+}
+
+export interface GarHorizonSnapshot {
+  targetDate: string;
+  targetPeriod: string;
+  targetTransform: string;
+  infoLagG: number;
+  q05: number | null;
+  q10: number | null;
+  q25: number | null;
+  q50: number | null;
+  q75: number | null;
+  q90: number | null;
+  fitStatus: string | null;
+  fitRmse: number | null;
+  gar5: number | null;
+  es5: number | null;
+  probBelowZero: number | null;
+  probGrowthRecession: number | null;
+  downsideSkew: number | null;
+  dataSufficiency: "FULL" | "PRIOR_DOMINATED" | string;
+  chg1wGar5: number | null;
+  chg4wGar5: number | null;
+  chg13wGar5: number | null;
+  skewtNu: number | null;
+  backtest?: {
+    EX_COVID?: GarBacktestMetric | null;
+    FULL?: GarBacktestMetric | null;
+  };
+}
+
+export interface GarFciSnapshot {
+  obsDate: string;
+  dataThroughDate: string;
+  isPartial: boolean;
+  fciEwma13w: number | null;
+  fciSpot1w: number | null;
+  fciPercentile: number | null;
+  regime: "Loose" | "Normal" | "Tight" | "Stressed" | string;
+  fciTier: string;
+  coverageWeight: number | null;
+  chg1w: number | null;
+  chg4w: number | null;
+  chg13w: number | null;
+  components: {
+    creditSource?: string;
+    usdEtfProxy?: boolean;
+    activeWeights?: Record<string, number>;
+    blockZ?: Record<string, number | null>;
+    blockContrib?: Record<string, number | null>;
+    fciScaleS?: number;
+  };
+}
+
+export interface GarEwsPillarDetail {
+  z: number | null;
+  score?: number | null;
+  asOf: string | null;
+}
+
+export interface GarEwsSnapshot {
+  obsDate: string;
+  periodLabel: string;
+  ewsZscore: number | null;
+  ewsScore: number | null;
+  regime: "Low" | "Moderate" | "Elevated" | "High" | string;
+  coverageWeight: number | null;
+  creditGapPp: number | null;
+  credit3yChgPp: number | null;
+  privateDsrPct: number | null;
+  realHouse3yPct: number | null;
+  caGdpPct: number | null;
+  reerMisalignPct: number | null;
+  pillarsDetail: {
+    asOfPeriods?: Record<string, string | null>;
+    pillars?: Record<string, GarEwsPillarDetail>;
+  };
+}
+
+export interface GarEconomyRow {
+  countryIso: string;
+  name: string;
+  tier: string;
+  region: string;
+  hasForecastStudio: boolean;
+  fci: GarFciSnapshot | null;
+  ews: GarEwsSnapshot | null;
+  horizons: {
+    h1?: GarHorizonSnapshot;
+    h4?: GarHorizonSnapshot;
+  };
+  densities: {
+    h1?: GarDensityPayload;
+    h4?: GarDensityPayload;
+  };
+}
+
+export interface GarOverviewShard {
+  schemaVersion: string;
+  builtAt: string;
+  asOfWeekDate: string;
+  pulse: GarPulseSummary | null;
+  pooledBacktest: {
+    h1?: { EX_COVID?: GarBacktestMetric; FULL?: GarBacktestMetric };
+    h4?: { EX_COVID?: GarBacktestMetric; FULL?: GarBacktestMetric };
+  };
+  economies: GarEconomyRow[];
+}
+
+export interface GarDetailShard {
+  schemaVersion: string;
+  builtAt: string;
+  countryIso: string;
+  asOfWeekDate: string;
+  waterfalls: {
+    h1?: Record<string, Record<string, number>>;
+    h4?: Record<string, Record<string, number>>;
+  };
+  fciHistory: {
+    date: string;
+    fci: number | null;
+    spot: number | null;
+    rates: number | null;
+    curve: number | null;
+    credit: number | null;
+    equity: number | null;
+    vol: number | null;
+    fx: number | null;
+  }[];
+  ewsHistory: {
+    date: string;
+    period: string;
+    score: number | null;
+    z: number | null;
+    credit: number | null;
+    housing: number | null;
+    external: number | null;
+    reer: number | null;
+  }[];
+  garFanHistory: {
+    h1?: {
+      date: string;
+      period: string;
+      kind: "PSEUDO_OOS" | "INSAMPLE_REFIT" | string;
+      q05: number | null;
+      q10: number | null;
+      q50: number | null;
+      q90: number | null;
+      actual: number | null;
+    }[];
+    h4?: {
+      date: string;
+      period: string;
+      kind: "PSEUDO_OOS" | "INSAMPLE_REFIT" | string;
+      q05: number | null;
+      q10: number | null;
+      q50: number | null;
+      q90: number | null;
+      actual: number | null;
+    }[];
+  };
 }

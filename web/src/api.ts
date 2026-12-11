@@ -4,6 +4,9 @@ import type {
   EconomyShard,
   ForecastsShard,
   FxValuationShard,
+  GarDetailShard,
+  GarOverviewShard,
+  GarPulseSummary,
   GlobalMarketsShard,
   GlobalTradeShard,
   HeatmapCell,
@@ -60,9 +63,14 @@ export const api = {
   getManifest: () => fetchShard<Manifest>("manifest.json"),
   getCatalog: () => fetchShard<Catalog>("catalog.json"),
   getHeatmap: () =>
-    fetchShard<{ builtAt: string; cells: HeatmapCell[]; tradePulse?: TradePulseScalars | null }>(
-      "overview/heatmap_latest.json",
-    ),
+    fetchShard<{
+      builtAt: string;
+      cells: HeatmapCell[];
+      tradePulse?: TradePulseScalars | null;
+      garPulse?: GarPulseSummary | null;
+    }>("overview/heatmap_latest.json"),
+  getGar: () => fetchShard<GarOverviewShard>("overview/gar_latest.json"),
+  getGarDetail: (iso3: string) => fetchShard<GarDetailShard>(`gar/${iso3}.json`),
   getGlobalTrade: () => fetchShard<GlobalTradeShard>("overview/global_trade.json"),
   getGlobalMarkets: () => fetchShard<GlobalMarketsShard>("markets/global_markets.json"),
   getChangeTracker: () => fetchShard<ChangeTrackerShard>("overview/change_tracker.json"),
