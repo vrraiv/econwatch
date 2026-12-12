@@ -336,6 +336,8 @@ def run_ingestion_pipeline(
 
             try:
                 connector = get_connector(provider, cfg)
+                if hasattr(connector, "set_sync_context"):
+                    connector.set_sync_context(conn, force_refresh=allow_rebase)
                 fetch_res = connector.fetch_batch(prov_rows, start_date=start_date)
                 bronze_path = write_bronze_snapshot(cfg, provider, run_id, fetch_res.observations)
 
@@ -347,6 +349,8 @@ def run_ingestion_pipeline(
                     run_id=run_id,
                     allow_rebase=allow_rebase,
                 )
+                if hasattr(connector, "commit_sync_state"):
+                    connector.commit_sync_state()
 
                 dur_ms = int((time.perf_counter() - t0) * 1000)
                 n_succ = len(fetch_res.succeeded_uids)
