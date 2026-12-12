@@ -575,3 +575,17 @@ CREATE TABLE IF NOT EXISTS gar_backtest_metrics (
     updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (country_iso, horizon_quarters, model_id, eval_sample)
 );
+
+-- ============================================================================
+-- PROVIDER DATASET SYNC STATE (e.g. OECD SDMX contentconstraint ValidFrom)
+-- Allows incremental metadata pre-checks to skip unchanged dataflow downloads.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS provider_sync_state (
+    provider                    VARCHAR NOT NULL,
+    dataset_key                 VARCHAR NOT NULL,
+    remote_version              VARCHAR,
+    request_signature           VARCHAR,
+    succeeded_uids              JSON,
+    last_synced_at              TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (provider, dataset_key)
+);
