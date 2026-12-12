@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,11 @@ import numpy as np
 from econwatch.config import Settings, get_settings
 from econwatch.db.connection import connect_warehouse
 from econwatch.gar.compiler import extract_gar_pulse_summary
-from econwatch.global_pulse.analytics import build_global_backdrop_snapshot
+from econwatch.global_pulse.analytics import (
+    build_global_backdrop_snapshot,
+    compute_series_stats,
+    load_global_series_map,
+)
 from econwatch.quality.transforms import summarize_series
 
 THEME_LABELS: dict[str, str] = {
@@ -69,6 +74,224 @@ PRIORITY_INDICATORS: dict[str, int] = {
     "YIELD_10Y": 65,
 }
 
+# Headline Global Pulse series exported to canonical metrics.json:
+# (series_key, display_label, reporting_unit, level_decimals)
+GLOBAL_PULSE_METRIC_SPECS: list[tuple[str, str, str, int]] = [
+    ("OFR_FSI", "OFR Financial Stress Index", "index", 3),
+    ("ECB_CISS_EA20", "Euro Area CISS", "index", 3),
+    ("US_NFCI", "Chicago Fed NFCI", "index", 3),
+    ("FED_FCIG_3YR", "Fed FCI-G (3Y)", "pp", 3),
+    ("FED_FCIG_1YR", "Fed FCI-G (1Y)", "pp", 3),
+    ("US_BAA10Y", "Moody's Baa-10Y Spread", "bps", 1),
+    ("CPB_VOL_WORLD_TRADE", "CPB World Trade Volume", "index", 2),
+    ("CPB_PX_WORLD_TRADE", "CPB World Trade Prices", "index", 2),
+    ("CPB_IP_WORLD", "CPB World Industrial Production", "index", 2),
+    ("NYFED_GSCPI", "NY Fed GSCPI", "sd", 3),
+    ("BDRY_FREIGHT_ETF", "BDRY Dry Bulk Freight", "USD", 2),
+    ("WB_IDX_TOTAL", "World Bank Commodity Index (Total)", "index", 2),
+    ("WB_IDX_ENERGY", "World Bank Commodity Index (Energy)", "index", 2),
+    ("WB_IDX_METALS", "World Bank Commodity Index (Metals)", "index", 2),
+    ("WB_IDX_FOOD", "World Bank Commodity Index (Food)", "index", 2),
+    ("COMM_BRENT_ICE", "Brent Crude", "USD/bbl", 2),
+    ("COMM_COPPER_COMEX", "Copper", "USD/mt", 2),
+    ("COMM_GOLD_COMEX", "Gold", "USD/oz", 2),
+]
+
+
+def _round_clean(val: Any, ndigits: int = 2) -> float | None:
+    if val is None:
+        return None
+    f = float(val)
+    if not math.isfinite(f):
+        return None
+    r = round(f, ndigits)
+    return 0.0 if r == 0.0 else r
+
+
+def _compute_wow_pct(
+    dates: list[date],
+    vals: list[float],
+    frequency: str,
+    is_rate_or_level: bool,
+) -> float | None:
+    if is_rate_or_level or len(vals) < 2:
+        return None
+    latest_v = vals[-1]
+    if frequency == "W":
+        prev_v = vals[-2]
+    elif frequency == "D":
+        target = dates[-1] - timedelta(days=5)
+        prev_v = None
+        for i in range(len(dates) - 2, -1, -1):
+            if dates[i] <= target:
+                if (target - dates[i]).days <= 14:
+                    prev_v = vals[i]
+                break
+        if prev_v is None:
+            return None
+    else:
+        return None
+    if abs(prev_v) < 1e-12:
+        return None
+    return _round_clean((latest_v / prev_v - 1.0) * 100.0, 2)
+
+
+def _build_global_pulse_metrics(
+    global_pulse_snapshot: dict[str, Any],
+    global_series_map: dict[str, Any],
+    *,
+    as_of: date,
+) -> dict[str, Any] | None:
+    if not global_pulse_snapshot:
+        return None
+
+    fc = global_pulse_snapshot.get("financialConditions") or {}
+    gt = global_pulse_snapshot.get("globalTrade") or {}
+    regime_flags = {
+        "financialConditions": fc.get("regimeLabel"),
+        "ea20Ciss": fc.get("ea20CissRegime"),
+        "usNfci": fc.get("usNfciRegime"),
+        "baa10y": fc.get("baa10yRegime"),
+        "gscpi": gt.get("gscpiRegime"),
+    }
+
+    series_entries: list[dict[str, Any]] = []
+    for skey, label, unit, lvl_dec in GLOBAL_PULSE_METRIC_SPECS:
+        sdata = global_series_map.get(skey)
+        if sdata is None:
+            continue
+        st = compute_series_stats(sdata, as_of=as_of)
+        latest_val = st.get("latestValue")
+        chg_1w = st.get("chg1w")
+        wow_pct: float | None = None
+        if (
+            latest_val is not None
+            and chg_1w is not None
+            and st.get("scaleKind") not in {"zero_centered", "gdp_pp"}
+        ):
+            prev_1w = float(latest_val) - float(chg_1w)
+            if abs(prev_1w) > 1e-9:
+                wow_pct = _round_clean((float(latest_val) / prev_1w - 1.0) * 100.0, 2)
+
+        series_entries.append(
+            {
+                "seriesKey": skey,
+                "label": label,
+                "date": st.get("latestDate"),
+                "period": st.get("latestPeriod"),
+                "unit": unit,
+                "level": _round_clean(latest_val, lvl_dec),
+                "wowChg": _round_clean(chg_1w, lvl_dec),
+                "wowPct": wow_pct,
+                "momChg": _round_clean(st.get("chg1m"), lvl_dec),
+                "momPct": _round_clean(st.get("pctChg1m"), 2),
+                "qoq3m3mPct": _round_clean(st.get("mom3m3m"), 2),
+                "yoyPct": _round_clean(st.get("pctChgYoy"), 2),
+                "ytdPct": _round_clean(st.get("pctChgYtd"), 2),
+                "percentile2000": _round_clean(st.get("percentile2000"), 1),
+                "flags": {
+                    "regime": st.get("regimeLabel"),
+                    "isStale": bool(st.get("isStale", False)),
+                },
+            }
+        )
+
+    return {
+        "asOfDate": global_pulse_snapshot.get("asOfDate", as_of.isoformat()),
+        "regimeFlags": regime_flags,
+        "series": series_entries,
+    }
+
+
+def build_weekly_metrics(
+    *,
+    week_id: str,
+    edition_type: str,
+    as_of_date: date,
+    generated_at: str,
+    window_days: int,
+    stats: dict[str, Any],
+    release_metrics: list[dict[str, Any]],
+    forecast_moves: list[dict[str, Any]],
+    global_pulse_metrics: dict[str, Any] | None = None,
+    gar_pulse_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build canonical, rounded `metrics.json` payload in exact weekly reporting units."""
+    window_start = (as_of_date - timedelta(days=max(window_days, 1))).isoformat()
+
+    forecasts_out: list[dict[str, Any]] = []
+    for fm in forecast_moves:
+        rev45 = fm.get("revision45dSaarPp")
+        if rev45 is None:
+            rev_dir = "unavailable"
+        elif rev45 > 0.02:
+            rev_dir = "upgraded"
+        elif rev45 < -0.02:
+            rev_dir = "downgraded"
+        else:
+            rev_dir = "unchanged"
+
+        forecasts_out.append(
+            {
+                "countryIso": fm["countryIso"],
+                "countryName": fm["countryName"],
+                "targetPeriod": fm["targetPeriod"],
+                "targetKind": fm["targetKind"],
+                "ensembleGdpYoyPct": _round_clean(fm.get("ensembleGdpYoy"), 2),
+                "ensembleGdpSaarPct": _round_clean(fm.get("ensembleGdpSaar"), 2),
+                "dfmNowcastSaarPct": _round_clean(fm.get("dfmNowcastSaar"), 2),
+                "revision45dSaarPp": _round_clean(rev45, 2),
+                "revision45dYoyPp": _round_clean(fm.get("revision45dYoyPp"), 2),
+                "revision30dSaarPp": _round_clean(fm.get("revision30dSaarPp"), 2),
+                "topDriverVariable": fm.get("topDriverVariable"),
+                "topDriverLabel": fm.get("topDriverLabel"),
+                "topDriverImpactSaarPp": _round_clean(fm.get("topDriverImpactSaarPp"), 2),
+                "topDriverPeriod": fm.get("topDriverPeriod"),
+                "cpiNext4qYoyPct": _round_clean(fm.get("cpiNext4qYoy"), 2),
+                "yield10yNext4qPct": _round_clean(fm.get("yield10yNext4q"), 2),
+                "flags": {
+                    "revisionDirection": rev_dir,
+                    "isBackcast": fm.get("targetKind") == "backcast",
+                },
+            }
+        )
+
+    payload: dict[str, Any] = {
+        "schemaVersion": "1.0.0",
+        "edition": {
+            "weekId": week_id,
+            "editionType": edition_type,
+            "asOfDate": as_of_date.isoformat(),
+            "generatedAt": generated_at,
+            "windowDays": int(window_days),
+            "windowStartDate": window_start,
+            "windowEndDate": as_of_date.isoformat(),
+        },
+        "stats": {k: int(v) for k, v in stats.items()},
+        "releases": release_metrics,
+        "forecasts": forecasts_out,
+    }
+    if global_pulse_metrics is not None:
+        payload["globalPulse"] = global_pulse_metrics
+    if gar_pulse_snapshot:
+        tail_shift = gar_pulse_snapshot.get("largest4wTailShift")
+        payload["garPulse"] = {
+            "asOfDate": gar_pulse_snapshot.get("asOfDate"),
+            "g10MedianFci": _round_clean(gar_pulse_snapshot.get("g10MedianFci"), 2),
+            "emMedianFci": _round_clean(gar_pulse_snapshot.get("emMedianFci"), 2),
+            "medianGar5_4qPct": _round_clean(gar_pulse_snapshot.get("medianGar5_4q"), 2),
+            "stressedCount": int(gar_pulse_snapshot.get("stressedCount", 0)),
+            "largest4wTailShift": (
+                {
+                    "countryIso": tail_shift.get("countryIso"),
+                    "chg4wGar5Pp": _round_clean(tail_shift.get("chg4wGar5Pp"), 2),
+                }
+                if isinstance(tail_shift, dict)
+                else None
+            ),
+        }
+    return payload
+
 
 def is_late_week_edition(as_of: date | None = None, *, edition: str = "auto") -> bool:
     """Return True when generating the Thursday late-week update (`<YYYY-Www>-Thu`)."""
@@ -109,8 +332,9 @@ def generate_weekly_report(
     week_id: str | None = None,
     as_of: date | None = None,
     preserve_existing_news: bool = True,
+    metrics_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Build and persist `reports/weekly/<YYYY-Www[-Thu]>.json` from DuckDB warehouse data."""
+    """Build and persist `reports/weekly/<YYYY-Www[-Thu]>.json` and canonical `metrics.json`."""
     cfg = settings or get_settings()
     today_dt = as_of or date.today()
     wid = week_id or default_week_id(today_dt, edition=edition)
@@ -184,7 +408,10 @@ def generate_weekly_report(
             """
         ).fetchall()
 
-        global_pulse_snapshot = build_global_backdrop_snapshot(conn, as_of=today_dt)
+        global_series_map = load_global_series_map(conn)
+        global_pulse_snapshot = build_global_backdrop_snapshot(
+            conn, series_map=global_series_map, as_of=today_dt
+        )
         gar_pulse_snapshot = extract_gar_pulse_summary(conn)
 
     # Group observations by canonical_id
@@ -239,6 +466,38 @@ def generate_weekly_report(
         delta = round(act - prior, 3) if prior is not None else None
         direction = _classify_direction(delta, ind_meta.get("higherIsExpansionary"))
 
+        is_rate_or_level = units in {"PCT", "BPS"} or tfm in {
+            "LEVEL",
+            "DIFF_BPS",
+            "YOY_DIFF_PP",
+            "MOM_DIFF",
+        }
+        delta_bps = (
+            _round_clean((act - prior) * 100.0, 1)
+            if prior is not None and summary.display_unit_label == "%"
+            else None
+        )
+        wow_pct = _compute_wow_pct(dates, vals, freq, is_rate_or_level)
+        mom_pct = (
+            _round_clean(summary.seq_value, 2)
+            if not is_rate_or_level and freq == "M" and summary.seq_value is not None
+            else None
+        )
+        qoq_saar_pct = (
+            _round_clean(summary.seq_value, 2)
+            if not is_rate_or_level
+            and freq == "Q"
+            and tfm == "QOQ_SAAR"
+            and summary.seq_value is not None
+            else None
+        )
+        if summary.display_unit_label == "% YoY":
+            yoy_pct = _round_clean(act, 2)
+        elif not is_rate_or_level and summary.yoy_value is not None:
+            yoy_pct = _round_clean(summary.yoy_value, 2)
+        else:
+            yoy_pct = None
+
         item = {
             "canonicalId": cid,
             "countryIso": c_iso,
@@ -255,6 +514,34 @@ def generate_weekly_report(
             "displayUnit": summary.display_unit_label,
             "direction": direction,
             "zscore5y": round(float(summary.zscore_5y), 2) if summary.zscore_5y is not None else None,
+            "_metric": {
+                "canonicalId": cid,
+                "countryIso": c_iso,
+                "countryName": c_meta["name"],
+                "indicatorCode": ind_code,
+                "indicatorName": ind_meta.get("name", ind_code),
+                "category": cat,
+                "period": summary.latest_period_label,
+                "obsDate": summary.latest_obs_date.isoformat(),
+                "releaseDate": rel_d.isoformat(),
+                "displayUnit": summary.display_unit_label,
+                "level": _round_clean(summary.latest_level, 2),
+                "actual": _round_clean(act, 2),
+                "prior": _round_clean(prior, 2) if prior is not None else None,
+                "delta": _round_clean(act - prior, 2) if prior is not None else None,
+                "deltaBps": delta_bps,
+                "wowPct": wow_pct,
+                "momPct": mom_pct,
+                "qoqSaarPct": qoq_saar_pct,
+                "yoyPct": yoy_pct,
+                "zscore5y": _round_clean(summary.zscore_5y, 2),
+                "percentile10y": _round_clean(summary.percentile_10y, 1),
+                "flags": {
+                    "direction": direction,
+                    "isHighlight": False,
+                    "isG10": bool(c_meta.get("isG10", False)),
+                },
+            },
             "_rankScore": (
                 PRIORITY_INDICATORS.get(ind_code, 30)
                 + (20 if c_meta.get("isG10") else 0)
@@ -279,6 +566,11 @@ def generate_weekly_report(
         {k: v for k, v in r.items() if not k.startswith("_")}
         for r in chosen_releases[:45]
     ]
+    release_metrics: list[dict[str, Any]] = []
+    for idx, r in enumerate(chosen_releases[:45]):
+        m = dict(r["_metric"])
+        m["flags"] = {**m["flags"], "isHighlight": idx < 45}
+        release_metrics.append(m)
 
     # 2. Extract G10/Core forecast moves anchored on the FIRST unpublished GDP quarter per economy
     from econwatch.forecasting.panel import date_to_quarter_end
@@ -400,21 +692,23 @@ def generate_weekly_report(
             f"Largest 45D {d['targetPeriod']} downgrade: {d['countryIso']} ({d['revision45dSaarPp']:+.2f}pp SAAR{drv_txt})."
         )
 
+    generated_at = datetime.now(UTC).isoformat()
+    stats_payload = {
+        "releasesCaptured": len(chosen_releases),
+        "improvingCount": improving_count,
+        "decliningCount": declining_count,
+        "neutralCount": neutral_count,
+        "economiesWithData": economies_with_data,
+        "g10UpgradedCount": g10_up,
+        "g10DowngradedCount": g10_down,
+    }
     report = {
         "weekId": wid,
-        "generatedAt": datetime.now(UTC).isoformat(),
+        "generatedAt": generated_at,
         "asOfDate": today_dt.isoformat(),
         "windowDays": effective_days,
         "headlineSummary": " ".join(parts),
-        "stats": {
-            "releasesCaptured": len(chosen_releases),
-            "improvingCount": improving_count,
-            "decliningCount": declining_count,
-            "neutralCount": neutral_count,
-            "economiesWithData": economies_with_data,
-            "g10UpgradedCount": g10_up,
-            "g10DowngradedCount": g10_down,
-        },
+        "stats": stats_payload,
         "releaseHighlights": release_highlights,
         "forecastMoves": forecast_moves,
         "newsScan": existing_news,
@@ -425,4 +719,40 @@ def generate_weekly_report(
         report["garPulse"] = gar_pulse_snapshot
 
     out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return {"path": str(out_path), "report": report}
+
+    # Export canonical rounded metrics.json for deterministic summary verification
+    global_pulse_metrics = _build_global_pulse_metrics(
+        global_pulse_snapshot, global_series_map, as_of=today_dt
+    )
+    metrics_payload = build_weekly_metrics(
+        week_id=wid,
+        edition_type="thu" if is_thu else "mon",
+        as_of_date=today_dt,
+        generated_at=generated_at,
+        window_days=effective_days,
+        stats=stats_payload,
+        release_metrics=release_metrics,
+        forecast_moves=forecast_moves,
+        global_pulse_metrics=global_pulse_metrics,
+        gar_pulse_snapshot=gar_pulse_snapshot,
+    )
+    metrics_json_text = (
+        json.dumps(metrics_payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    )
+    if metrics_path is not None:
+        metrics_out_path = Path(metrics_path)
+        metrics_out_path.parent.mkdir(parents=True, exist_ok=True)
+        metrics_out_path.write_text(metrics_json_text, encoding="utf-8")
+    else:
+        metrics_dir = reports_dir / "metrics"
+        metrics_dir.mkdir(parents=True, exist_ok=True)
+        metrics_out_path = metrics_dir / f"{wid}.json"
+        metrics_out_path.write_text(metrics_json_text, encoding="utf-8")
+        (metrics_dir / "metrics.json").write_text(metrics_json_text, encoding="utf-8")
+
+    return {
+        "path": str(out_path),
+        "metrics_path": str(metrics_out_path),
+        "report": report,
+        "metrics": metrics_payload,
+    }

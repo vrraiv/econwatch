@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from pathlib import Path
 
 import typer
 from rich.console import Console
@@ -470,14 +471,22 @@ def report_weekly_cmd(
         "--week-id",
         help="Optional explicit edition ID override (e.g. 2026-W50 or 2026-W50-Thu)",
     ),
+    metrics_out: Path | None = typer.Option(
+        None,
+        "--metrics-out",
+        help="Optional custom output path for canonical rounded metrics.json",
+    ),
 ) -> None:
     """Generate version-controlled Monday weekly or Thursday late-week report in `reports/weekly/`."""
     cfg = get_settings()
-    res = generate_weekly_report(cfg, days=days, edition=edition, week_id=week_id)
+    res = generate_weekly_report(
+        cfg, days=days, edition=edition, week_id=week_id, metrics_path=metrics_out
+    )
     rep = res["report"]
     st = rep["stats"]
     console.print(
         f"[bold green]Weekly report generated[/bold green] -> {res['path']}\n"
+        f"  Canonical metrics -> [cyan]{res['metrics_path']}[/cyan]\n"
         f"  Edition: [cyan]{rep['weekId']}[/cyan] ({rep['windowDays']}d window) | "
         f"Releases: [cyan]{st['releasesCaptured']}[/cyan] "
         f"([green]+{st['improvingCount']}[/green] / [red]-{st['decliningCount']}[/red]) | "
