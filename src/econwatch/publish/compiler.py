@@ -90,8 +90,12 @@ def compile_weekly_reports_index_shard(
     weekly_reports: list[dict[str, Any]] = []
     if weekly_dir.exists():
         for rpath in sorted(weekly_dir.glob("*.json")):
+            if rpath.name == "metrics.json":
+                continue
             try:
-                weekly_reports.append(json.loads(rpath.read_text(encoding="utf-8")))
+                parsed = json.loads(rpath.read_text(encoding="utf-8"))
+                if isinstance(parsed, dict) and "weekId" in parsed:
+                    weekly_reports.append(parsed)
             except Exception:
                 continue
     # Sort newest edition first; avoids ASCII '.json' > '-Thu.json' ordering bug on same-week editions
