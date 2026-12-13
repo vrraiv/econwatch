@@ -1198,90 +1198,93 @@
   ],
   "newsScan": [
     {
-      "headline": "Fed & Bank of Canada Set for Dec 9 25bp Hikes Amid Sticky Inflation and Tariff Pressures",
-      "region": "United States & Canada",
-      "source": "RBC Economics",
-      "publishedDate": "2026-12-04",
-      "url": "https://www.rbc.com/en/economics/forward-guidance/inflation-worries-driving-boc-and-fed-interest-rate-hikes/",
-      "takeaway": "RBC expects both the FOMC and Bank of Canada to deliver 25bp rate hikes on December 9, lifting the BoC overnight rate to neutral (2.75%) while moving the Fed further into restrictive territory. Sticky services ex-shelter inflation (~0.3% MoM), building producer price pressures, and a 6.2% MoM October surge in US goods imports (+41.5% YoY in EconWatch, driving +0.51pp on USA Q4 GDP tracking) underpin the hawkish stance.",
+      "headline": "FOMC Unanimously Raises Federal Funds Target Range 25bp to 4.00%–4.25%",
+      "region": "United States",
+      "source": "Federal Reserve Board",
+      "publishedDate": "2026-12-09",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
+      "takeaway": "Voting 12–0 on December 9, the FOMC lifted the federal funds target range 25bp to 4.00%–4.25%, citing strong economic expansion, resilient domestic spending, robust capital investment and productivity, and elevated inflation. The hawkish move aligns with EconWatch's updated USA 2026-Q4 GDP nowcast of 2.65% QoQ SAAR (+0.32pp 45D, led by Goods Imports +0.34pp in 2026-10), 2.90% +4Q CPI, and 4.92% +4Q 10Y yield projections.",
       "tags": [
         "USA",
-        "CAN",
         "FOMC",
-        "BoC",
-        "Inflation"
-      ]
-    },
-    {
-      "headline": "RBA Unanimously Holds Cash Rate at 4.85% While Flagging Broadly Based Inflation Risks",
-      "region": "Australia",
-      "source": "Reserve Bank of Australia",
-      "publishedDate": "2026-12-08",
-      "url": "https://www.rba.gov.au/media-releases/2026/mr-26-33.html",
-      "takeaway": "Following 125bps of cumulative tightening in 2026, the RBA Board held the cash rate steady at 4.85% on December 8 as restrictive financial conditions cool housing and labor demand. Still, the Board warned inflation will remain above 3% through most of 2027 amid Middle East fuel cost pass-through, domestic capacity constraints, and AI-related tech-goods price gains—matching EconWatch's 3.32% +4Q CPI forecast.",
-      "tags": [
-        "AUS",
-        "RBA",
+        "Fed",
         "MonetaryPolicy",
         "Inflation"
       ]
     },
     {
-      "headline": "US ISM Services PMI Jumps to 55.8 on New Orders Surge (61.9) While Employment Dips to 48.9",
+      "headline": "US November Headline CPI Dips -0.1% MoM to 3.7% YoY on Energy Drop; Core Moderates to 2.9%",
       "region": "United States",
-      "source": "Institute for Supply Management (ISM)",
-      "publishedDate": "2026-12-03",
-      "url": "https://www.prnewswire.com/news-releases/services-pmi-at-55-8-november-2026-ism-services-pmi-report-302955892.html",
-      "takeaway": "November ISM Services PMI climbed +1.3pt to 55.8—its highest reading since February—driven by Business Activity (59.4) and New Orders (61.9) on data-center and infrastructure demand, even as Employment slipped into contraction (48.9) and memory components remained in short supply for an 11th consecutive month. Paired with ISM Manufacturing at 55.4, US demand resilience continues to support Q4 growth.",
+      "source": "U.S. Bureau of Labor Statistics",
+      "publishedDate": "2026-12-10",
+      "url": "https://www.bls.gov/news.release/cpi.nr0.htm",
+      "takeaway": "Released December 10, US CPI-U edged down 0.1% MoM SA in November (following +0.4% in October) as energy dropped 4.6% MoM (-8.6% gasoline), holding headline inflation at 3.7% YoY, while core CPI moderated to +0.2% MoM (2.9% YoY). The energy-led disinflation aligns with Brent crude falling 13.36% 1M (-9.37% 1W) to $83.04/bbl in Global Pulse as of December 11 and EconWatch's 2.90% +4Q US CPI projection.",
       "tags": [
         "USA",
-        "PMI",
-        "ISM",
-        "Services",
-        "AI-Capex"
+        "CPI",
+        "Inflation",
+        "Energy",
+        "BLS"
       ]
     },
     {
-      "headline": "Eurozone Composite PMI Edges Up to 51.9 Even as France Contracts and German Oct Output Plunges 2.8%",
-      "region": "Euro Area",
-      "source": "S&P Global PMI & Destatis",
-      "publishedDate": "2026-12-03",
-      "url": "https://www.pmi.spglobal.com/Public/Home/PressRelease/491cbaa7d0284285b3de98ca289c577a",
-      "takeaway": "November Eurozone Composite PMI ticked up to 51.9 (Services flat at 51.4, Manufacturing at 53.0) with Germany leading survey gains while France and Italy contracted amid strikes and weak demand. Hard data on December 8 underscored industrial fragility, however, as Destatis reported German October industrial output plunged 2.8% MoM (-2.61% YoY in EconWatch) on a 12.3% drop in auto production.",
+      "headline": "Bank of Canada Raises Policy Rate 25bp to 2.75% Citing Upward GDP Revisions and Cost Pressures",
+      "region": "Canada",
+      "source": "Bank of Canada",
+      "publishedDate": "2026-12-09",
+      "url": "https://www.bankofcanada.ca/2026/12/fad-press-release-2026-12-09/",
+      "takeaway": "The Bank of Canada raised its overnight rate target by 25bp to 2.75% on December 9, pointing to upward national accounts revisions, reduced economic slack, and elevated cost pressures even as Q4 exports face tariff headwinds. In EconWatch, Canadian 3M interbank rates rose to 2.63% (+18.3 bps in 2026-11), while the 2026-Q4 GDP nowcast stands at 3.40% QoQ SAAR (-0.72pp 45D, weighed by 2026-09 Quarterly Real GDP Release) with a 2.63% +4Q CPI forecast.",
       "tags": [
-        "EA20",
+        "CAN",
+        "BoC",
+        "MonetaryPolicy",
+        "Inflation"
+      ]
+    },
+    {
+      "headline": "Global PMI Signals Softest Inflation Since February Yet ~4% Price Pressures Ahead of ECB & BoE",
+      "region": "Global PMI",
+      "source": "S&P Global Market Intelligence",
+      "publishedDate": "2026-12-10",
+      "url": "https://www.spglobal.com/market-intelligence/en/news-insights/research/2026/12/global-pmi-signals-weakest-inflation-since-february-but-seller-pricing-power-keeps-price-elevated",
+      "takeaway": "S&P Global's December 10 PMI commentary notes global selling-price inflation cooled to its softest pace since February yet remains indicative of roughly 4% consumer inflation across the US, Eurozone, UK, and Japan, keeping central banks cautious ahead of next week's decisions. In EconWatch, Sweden's 2026-Q4 nowcast rose +0.38pp 45D to 3.14% SAAR led by PMI_MFG_SURVEY (+0.18pp in 2026-11), while Brazil's fell -2.04pp 45D to 2.19% SAAR.",
+      "tags": [
+        "PMI",
+        "Global",
+        "Inflation",
+        "SWE",
+        "BRA"
+      ]
+    },
+    {
+      "headline": "UK October GDP Flatlines as German November CPI Confirms Slowdown to 2.61% YoY",
+      "region": "Europe",
+      "source": "Office for National Statistics (ONS)",
+      "publishedDate": "2026-12-11",
+      "url": "https://www.ons.gov.uk/economy/grossdomesticproductgdp/bulletins/gdpmonthlyestimateuk/october2026",
+      "takeaway": "ONS reported on December 11 that UK monthly GDP was flat in October (0.0% MoM; +0.6% 3m/3m) as a 0.1% services dip offset production (+0.3%) and construction (+0.7%) gains, while Destatis confirmed on December 10 that German November CPI slowed to 2.61% YoY (-0.24pp vs. prior 2.85%; -0.47% MoM in EconWatch). EconWatch tracks GBR 2026-Q4 GDP at 1.92% SAAR (+0.60pp 45D) and EA20 at 0.82% SAAR (+0.24pp 45D), alongside 10Y yield declines in GBR (5.20%, -14.2 bps) and DEU (3.30%, -12.0 bps).",
+      "tags": [
+        "GBR",
         "DEU",
-        "FRA",
-        "PMI",
-        "IndustrialProduction"
+        "EA20",
+        "GDP",
+        "CPI"
       ]
     },
     {
-      "headline": "Japan Q3 GDP Revised Lower to -0.8% Annualized on Export Drag, Yet AI Capex Jumps +1.8% QoQ",
-      "region": "Japan",
-      "source": "CEO Magazine Poland (ESRI Data)",
-      "publishedDate": "2026-12-08",
-      "url": "https://ceo.com.pl/en/japan-gdp-q3-2026-business-investment-23985/",
-      "takeaway": "Japan's second preliminary Q3 GDP print was revised down to -0.8% annualized (-0.77% QoQ SAAR in EconWatch) from -0.1% as exports fell 0.9% QoQ and net trade subtracted 0.7pp. Corporate capex was revised up to +1.8% QoQ on AI and data-center investment and FY2025 growth was lifted to 1.2%, keeping consensus anchored on a 25bp BOJ hike toward 1.5%.",
+      "headline": "SNB Holds at 0% and RBA Holds at 4.85% While Korea Q3 GDP Accelerates to 4.31% SAAR",
+      "region": "Switzerland, Australia & Asia-Pacific",
+      "source": "Swiss National Bank",
+      "publishedDate": "2026-12-10",
+      "url": "https://www.snb.ch/en/publications/communication/press-releases-restricted/pre_20261210",
+      "takeaway": "The SNB held its policy rate at 0% on December 10 while projecting 0.9% inflation for 2027–2028 (aligning with EconWatch's 0.93% +4Q CPI as Swiss November CPI eased to 1.40% YoY, -0.06pp), and the RBA held at 4.85% on December 8 (AUS 3M interbank at 4.93%). In Asia-Pacific, China's November CPI cooled to 0.6% YoY (CHN 2026-Q4 at 4.66% YoY), while EconWatch captured South Korea's 2026-Q3 real GDP accelerating to 4.31% QoQ SAAR (+1.75pp vs. prior 2.56%) on 14.91% SAAR non-residential fixed investment, even as KOR's 2026-Q4 nowcast moved -0.72pp 45D to 4.84% SAAR on OECD_CLI (-0.44pp).",
       "tags": [
-        "JPN",
-        "GDP",
-        "BOJ",
-        "Capex"
-      ]
-    },
-    {
-      "headline": "Brazil Q3 GDP Contracts 0.4% QoQ for First Decline Since 2021 Under Restrictive 13.75% Selic Rate",
-      "region": "Latin America",
-      "source": "CEO Magazine Poland (IBGE Data)",
-      "publishedDate": "2026-12-02",
-      "url": "https://ceo.com.pl/en/brazil-gdp-contraction-third-quarter-2026/",
-      "takeaway": "IBGE reported Brazil Q3 real GDP fell 0.4% QoQ (+1.1% YoY) alongside a downward Q2 revision to +0.3%, as services contracted 0.4% and gross fixed capital formation dropped 0.7% amid high borrowing costs (13.75% Selic) and above-target inflation (4.63% Oct). The surprise drove EconWatch's steepest 45D CORE downgrade (-2.04pp SAAR to 2.23% SAAR, -1.76pp from GDP_QOQ_LOG).",
-      "tags": [
-        "BRA",
-        "GDP",
-        "Selic",
-        "EmergingMarkets"
+        "CHE",
+        "AUS",
+        "CHN",
+        "KOR",
+        "MonetaryPolicy",
+        "GDP"
       ]
     }
   ],
