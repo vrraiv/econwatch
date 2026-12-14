@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Refresh scope: full (all macro, curves, 23-economy forecasts, FX, report, PR) or markets_only (daily FX spot, curves/TP, FX valuation)"
+        description: "Refresh scope: full (all macro/forecasts/report/PR), north_america_fast (post-8:30/10:00 AM ET US & CAN macro/curves/forecasts/FX/R2), or markets_only (daily FX/curves/HF)"
         required: true
         default: "full"
         type: choice
         options:
           - full
+          - north_america_fast
           - markets_only
       edition:
         description: "Weekly report edition (used in full mode)"
@@ -121,6 +122,25 @@ jobs:
           uv run econwatch registry sync
           uv run econwatch ingest --tier ALL --provider YFINANCE --start-date 1995-01-01
           uv run econwatch curves ingest
+          uv run econwatch fx run
+          uv run econwatch global update --group hf
+          uv run econwatch publish --r2
+
+      - name: Run North America fast refresh (US & Canada macro, CB rates, US/CAN curves & forecasts, FX, R2)
+        if: inputs.mode == 'north_america_fast'
+        run: |
+          uv run econwatch registry sync
+          uv run econwatch ingest --tier ALL --provider FRED --start-date 1995-01-01
+          uv run econwatch ingest --tier ALL --provider US_CENSUS --start-date 1995-01-01
+          uv run econwatch ingest --tier ALL --provider STATCAN_WDS --start-date 1995-01-01
+          uv run econwatch ingest --tier ALL --provider BOC_VALET --start-date 1995-01-01
+          uv run econwatch ingest --tier ALL --provider CB_POLICY_RATES --start-date 1995-01-01
+          uv run econwatch ingest --tier ALL --provider YFINANCE --start-date 1995-01-01
+          uv run econwatch curves ingest --country USA
+          uv run econwatch curves ingest --country CAN
+          uv run econwatch quality check --tier G10
+          uv run econwatch forecast run --country USA
+          uv run econwatch forecast run --country CAN
           uv run econwatch fx run
           uv run econwatch global update --group hf
           uv run econwatch publish --r2
