@@ -464,26 +464,51 @@ templates:
     transform: LEVEL
 
   # --- 7. MONETARY_MARKETS ---
+  # Daily BIS WS_CBPOL (D.*) beats monthly BIS (M.*) by 2-4 weeks; auto-bumps behind Rank-1 direct CB overrides.
+  - indicator_code: POLICY_RATE
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_CBPOL
+    series_id_pattern: "D.{bis_code}"
+    require_field: bis_code
+    exclude_countries: [DEU, FRA, ITA, ESP, NLD, BEL, AUT, IRL, FIN, PRT]
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
   - indicator_code: POLICY_RATE
     provider: BIS_SDMX
     provider_dataset: BIS/WS_CBPOL
     series_id_pattern: "M.{bis_code}"
     require_field: bis_code
     exclude_countries: [DEU, FRA, ITA, ESP, NLD, BEL, AUT, IRL, FIN, PRT]
-    priority_rank: 1
+    priority_rank: 2
     frequency: M
     seasonal_adj: NA
     units: PCT
     transform: LEVEL
 
-  # Eurozone members inherit ECB policy rate from BIS XM
+  # Eurozone members fall back to BIS XM behind Rank-1 FRED ECBDFR
+  - indicator_code: POLICY_RATE
+    provider: BIS_SDMX
+    provider_dataset: BIS/WS_CBPOL
+    series_id_pattern: "D.XM"
+    eligible_countries: [DEU, FRA, ITA, ESP, NLD, BEL, AUT, IRL, FIN, PRT]
+    require_field: iso3
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+
   - indicator_code: POLICY_RATE
     provider: BIS_SDMX
     provider_dataset: BIS/WS_CBPOL
     series_id_pattern: "M.XM"
     eligible_countries: [DEU, FRA, ITA, ESP, NLD, BEL, AUT, IRL, FIN, PRT]
     require_field: iso3
-    priority_rank: 1
+    priority_rank: 2
     frequency: M
     seasonal_adj: NA
     units: PCT

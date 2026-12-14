@@ -9,6 +9,7 @@ from econwatch.connectors.bcra_argentina import BCRAArgentinaConnector
 from econwatch.connectors.bcrp_peru import BCRPPeruConnector
 from econwatch.connectors.bis_sdmx import BISSDMXConnector
 from econwatch.connectors.boc_valet import BoCValetConnector
+from econwatch.connectors.cb_policy_rates import CBPolicyRatesConnector
 from econwatch.connectors.dbnomics import DBnomicsConnector
 from econwatch.connectors.dgbas_taiwan import DGBASTaiwanConnector
 from econwatch.connectors.eurostat_direct import EurostatDirectConnector
@@ -40,6 +41,7 @@ CONNECTOR_CLASSES: dict[str, type[BaseConnector]] = {
     "DGBAS_TAIWAN": DGBASTaiwanConnector,
     "BIS_SDMX": BISSDMXConnector,
     "BOC_VALET": BoCValetConnector,
+    "CB_POLICY_RATES": CBPolicyRatesConnector,
     "WORLD_BANK": WorldBankConnector,
     "IMF_DATAMAPPER": IMFDataMapperConnector,
     "YFINANCE": YFinanceConnector,

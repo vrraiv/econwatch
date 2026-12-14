@@ -138,13 +138,13 @@ series:
     provider: BCRP_PERU
     provider_dataset: "BCRPData"
     series_id: "PD04722MM"
-    priority_rank: 1
+    priority_rank: 2
     frequency: M
     seasonal_adj: NA
     units: PCT
     transform: LEVEL
     metadata:
-      note: "BCRP PD04722MM: BCRP Monetary Policy Reference Rate (%)"
+      note: "BCRP PD04722MM: BCRP Monetary Policy Reference Rate (%) — monthly fallback behind daily BIS D.PE"
 
   # =========================================================================
   # ARGENTINA (ARG) — Official Central Bank of Argentina (BCRA v4.0) REST JSON API
@@ -308,3 +308,58 @@ series:
         fldlst: "11"
         codlst0: "01"
       note: "DGBAS A081201010: Taiwan Monthly Merchandise Imports (USD Mn -> Bn)"
+
+  # =========================================================================
+  # DIRECT OFFICIAL CENTRAL BANK POLICY RATES — Major EM / APAC (Daily, near-zero lag)
+  # =========================================================================
+  - country_iso: BRA
+    indicator_code: POLICY_RATE
+    provider: CB_POLICY_RATES
+    provider_dataset: BCB_SGS
+    series_id: BCB_SELIC_TARGET
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "BCB SGS 432 Selic Target Rate (daily, clamped <= today, BIS D.BR back-spliced)"
+
+  - country_iso: IND
+    indicator_code: POLICY_RATE
+    provider: CB_POLICY_RATES
+    provider_dataset: RBI_CURRENT_RATES
+    series_id: RBI_POLICY_REPO
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "RBI Policy Repo Rate (live rbi.org.in overlay on BIS D.IN history)"
+
+  - country_iso: KOR
+    indicator_code: POLICY_RATE
+    provider: CB_POLICY_RATES
+    provider_dataset: BOK_ECOS
+    series_id: BOK_BASE_RATE
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "Bank of Korea Base Rate via ECOS API (requires BOK_API_KEY; falls back to Rank-2 BIS D.KR when unset)"
+
+  - country_iso: MEX
+    indicator_code: POLICY_RATE
+    provider: CB_POLICY_RATES
+    provider_dataset: BANXICO_SIE
+    series_id: BANXICO_TARGET
+    priority_rank: 1
+    frequency: D
+    seasonal_adj: NA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "Banxico Tasa Objetivo via SIE API (requires BANXICO_TOKEN; falls back to Rank-2 BIS D.MX when unset)"

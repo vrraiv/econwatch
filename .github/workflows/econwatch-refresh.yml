@@ -45,6 +45,8 @@ jobs:
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
       CENSUS_BUREAU_API_KEY: ${{ secrets.CENSUS_BUREAU_API_KEY }}
       BEA_API_KEY: ${{ secrets.BEA_API_KEY }}
+      BOK_API_KEY: ${{ secrets.BOK_API_KEY }}
+      BANXICO_TOKEN: ${{ secrets.BANXICO_TOKEN }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
