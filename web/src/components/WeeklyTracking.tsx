@@ -622,10 +622,10 @@ export function WeeklyTracking({
           <div>
             <h3 className="flex items-center gap-1.5 text-sm font-semibold text-white">
               <Newspaper className="h-4 w-4 shrink-0 text-amber-400" />
-              <span>What Others Are Saying — Macro &amp; PMI Scan</span>
+              <span>What Others Are Saying – Macro &amp; PMI Scan</span>
             </h3>
             <p className="mt-0.5 text-[11px] text-slate-300">
-              Concise narrative scan covering central banks, flash PMIs, and consensus around this
+              Summary of central bank developments, flash PMIs and consensus reactions to the
               week&apos;s surprises.
             </p>
           </div>

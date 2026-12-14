@@ -877,7 +877,8 @@ export function GarMonitorStudio({
             </h2>
             <p className="max-w-4xl text-xs leading-relaxed text-slate-300">
               Weekly strictly causal 6-block FCI paired with joint L1 hierarchical quantile
-              regression (5th–90th pct) and 4-pillar quarterly EWS vulnerability thermometer.
+              regression from the 5th to the 90th percentile and a 4-pillar quarterly EWS
+              vulnerability scorecard.
             </p>
           </div>
 
@@ -1147,7 +1148,7 @@ export function GarMonitorStudio({
                           )}
                           {isPrior && (
                             <span
-                              title="Short sample or partial FCI history — regularized toward pooled panel slope"
+                              title="Short sample or partial FCI history – regularized toward pooled panel slope"
                               className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1 font-mono text-[9px] text-amber-200 sm:text-[10px]"
                             >
                               Prior
@@ -1505,10 +1506,10 @@ export function GarMonitorStudio({
               </h3>
               <p className="text-[11px] text-slate-400">
                 {timelineMode === "fan"
-                  ? "Solid lines = strict expanding-window Pseudo-OOS (2007+); dashed lines = pre-2007 in-sample refit."
+                  ? "Solid lines show strict expanding-window pseudo-OOS estimates from 2007 onward; dashed lines show pre-2007 in-sample refits."
                   : timelineMode === "fci"
                     ? "Additive 6-block FCI contributions summing identically to 13-week EWMA stress."
-                    : "Quarterly 4-pillar structural vulnerability thermometer (0–100 score & pillar z-scores)."}
+                    : "Quarterly 4-pillar structural vulnerability scorecard, showing the 0–100 composite score and pillar z-scores."}
               </p>
             </div>
             <Segmented
@@ -1541,8 +1542,8 @@ export function GarMonitorStudio({
                   {activeIso} 4-Pillar Structural EWS Scorecard
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Slow-moving macro-financial imbalances (as of {activeRow.ews.periodLabel}) with
-                  per-pillar latest observation dates.
+                  Slow-moving macro-financial imbalances as of {activeRow.ews.periodLabel}, with
+                  latest observation dates for each pillar.
                 </p>
               </div>
               <span
