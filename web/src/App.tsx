@@ -3388,8 +3388,8 @@ export default function App() {
             </Card>
 
             <footer className="border-t border-slate-800/80 pt-2.5 text-[11px] leading-relaxed text-slate-400">
-              Curve calibration, par-to-zero bootstrapping, 10-year term premium models (ACM-5F,
-              EZ-5F, NS-3F), and in-sample fit diagnostics are documented in the{" "}
+              Curve calibration, par-to-zero bootstrapping, 10-year term premium models – ACM-5F,
+              EZ-5F and NS-3F – and in-sample fit diagnostics are documented in the{" "}
               <a
                 href="/docs/econwatch-methodology.pdf"
                 target="_blank"

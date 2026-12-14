@@ -495,9 +495,9 @@ export function GlobalTradeSection({
               )}
             </div>
             <p className="text-[11px] text-slate-400">
-              CPB World Trade Monitor regional aggregates (SA volumes &amp; USD unit-value prices;
-              native non-annualized 3m/3m) &amp; supply-chain gauges — independent of economy
-              filters above.
+              Regional aggregates from the CPB World Trade Monitor, covering seasonally adjusted
+              volumes, USD unit-value prices and native non-annualized 3m/3m growth, alongside
+              supply-chain gauges. These figures are independent of the economy filters above.
             </p>
           </div>
         </div>
