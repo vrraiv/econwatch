@@ -198,6 +198,7 @@ templates:
     provider_dataset: une_rt_m
     series_id_pattern: "une_rt_m.PC_ACT.{eurostat_code}"
     require_field: eurostat_code
+    exclude_countries: [EA20]
     priority_rank: 1
     frequency: M
     seasonal_adj: SA
@@ -206,21 +207,82 @@ templates:
     metadata:
       eurostat_filters: { s_adj: SA, age: TOTAL, unit: PC_ACT, sex: T }
 
-  # --- 2b. LIVE 2026 EUROSTAT HICP (ECOICOP v2, 2025=100, replaces discontinued 2015=100 prc_hicp_midx) ---
+  # Eurostat migrated Euro Area monthly unemployment & LFS employment from EA20 -> EA21 in 2026
+  - indicator_code: UNEMPLOYMENT_RATE
+    provider: EUROSTAT_DIRECT
+    provider_dataset: une_rt_m
+    series_id_pattern: "une_rt_m.PC_ACT.EA21"
+    eligible_countries: [EA20]
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      geo: EA21
+      eurostat_filters: { s_adj: SA, age: TOTAL, unit: PC_ACT, sex: T }
+      note: "Eurostat Euro Area harmonized unemployment rate (EA21 geo code from 2026)"
+
+  - indicator_code: EMPLOYMENT_PAYROLLS
+    provider: EUROSTAT_DIRECT
+    provider_dataset: lfsi_emp_q
+    series_id_pattern: "lfsi_emp_q.EMP_LFS.{eurostat_code}"
+    require_field: eurostat_code
+    exclude_countries: [EA20]
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: THOUSANDS
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { indic_em: EMP_LFS, s_adj: SA, age: Y15-64, unit: THS_PER, sex: T }
+      note: "Eurostat LFS Total Employment aged 15-64 (SA, thousands)"
+
+  - indicator_code: EMPLOYMENT_PAYROLLS
+    provider: EUROSTAT_DIRECT
+    provider_dataset: lfsi_emp_q
+    series_id_pattern: "lfsi_emp_q.EMP_LFS.EA21"
+    eligible_countries: [EA20]
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: THOUSANDS
+    transform: YOY_PCT
+    metadata:
+      geo: EA21
+      eurostat_filters: { indic_em: EMP_LFS, s_adj: SA, age: Y15-64, unit: THS_PER, sex: T }
+      note: "Eurostat Euro Area LFS Total Employment aged 15-64 (EA21 geo code, SA, thousands)"
+
+  # --- 2b. LIVE 2026 EUROSTAT HICP HEADLINE & CORE (ECOICOP v2, 2025=100) ---
   - indicator_code: CPI_HEADLINE
     provider: EUROSTAT_DIRECT
     provider_dataset: prc_hicp_minr
     series_id_pattern: "prc_hicp_minr.I25.TOTAL.{eurostat_code}"
     require_field: eurostat_code
-    eligible_countries: [EA20]
-    priority_rank: 0
+    priority_rank: 1
     frequency: M
     seasonal_adj: NSA
     units: INDEX
     transform: YOY_PCT
     metadata:
       eurostat_filters: { coicop18: TOTAL, unit: I25 }
-      note: "Eurostat Harmonised Index of Consumer Prices (ECOICOP v2, 2025=100, live 2026)"
+      note: "Eurostat Harmonised Index of Consumer Prices - All Items (ECOICOP v2, 2025=100)"
+
+  - indicator_code: CPI_CORE
+    provider: EUROSTAT_DIRECT
+    provider_dataset: prc_hicp_minr
+    series_id_pattern: "prc_hicp_minr.I25.TOT_X_NRG_FOOD.{eurostat_code}"
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      eurostat_filters: { coicop18: TOT_X_NRG_FOOD, unit: I25 }
+      note: "Eurostat Core HICP excluding Energy, Food, Alcohol & Tobacco (ECOICOP v2, 2025=100)"
 
   # --- 3. EUROPEAN COMMISSION SURVEYS (ESI, Industry & Consumer Confidence, Live 2026-11) ---
   - indicator_code: OECD_CLI
@@ -228,6 +290,7 @@ templates:
     provider_dataset: ei_bssi_m_r2
     series_id_pattern: "ei_bssi_m_r2.ESI.{eurostat_code}"
     require_field: eurostat_code
+    exclude_countries: [EA20]
     priority_rank: 1
     frequency: M
     seasonal_adj: SA
@@ -237,11 +300,28 @@ templates:
       eurostat_filters: { indic: BS-ESI-I, s_adj: SA }
       note: "European Commission Economic Sentiment Indicator (100 = long-term average)"
 
+  - indicator_code: OECD_CLI
+    provider: EUROSTAT_DIRECT
+    provider_dataset: ei_bssi_m_r2
+    series_id_pattern: "ei_bssi_m_r2.ESI.EA21"
+    eligible_countries: [EA20]
+    require_field: eurostat_code
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      geo: EA21
+      eurostat_filters: { indic: BS-ESI-I, s_adj: SA }
+      note: "European Commission Euro Area ESI (EA21 geo code from 2026)"
+
   - indicator_code: BUSINESS_CONFIDENCE
     provider: EUROSTAT_DIRECT
     provider_dataset: ei_bssi_m_r2
     series_id_pattern: "ei_bssi_m_r2.ICI.{eurostat_code}"
     require_field: eurostat_code
+    exclude_countries: [EA20]
     priority_rank: 2
     frequency: M
     seasonal_adj: SA
@@ -251,11 +331,28 @@ templates:
       eurostat_filters: { indic: BS-ICI-BAL, s_adj: SA }
       note: "European Commission Industrial Confidence Balance"
 
+  - indicator_code: BUSINESS_CONFIDENCE
+    provider: EUROSTAT_DIRECT
+    provider_dataset: ei_bssi_m_r2
+    series_id_pattern: "ei_bssi_m_r2.ICI.EA21"
+    eligible_countries: [EA20]
+    require_field: eurostat_code
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      geo: EA21
+      eurostat_filters: { indic: BS-ICI-BAL, s_adj: SA }
+      note: "European Commission Euro Area Industrial Confidence (EA21 geo code from 2026)"
+
   - indicator_code: CONSUMER_CONFIDENCE
     provider: EUROSTAT_DIRECT
     provider_dataset: ei_bssi_m_r2
     series_id_pattern: "ei_bssi_m_r2.CSMCI.{eurostat_code}"
     require_field: eurostat_code
+    exclude_countries: [EA20]
     priority_rank: 2
     frequency: M
     seasonal_adj: SA
@@ -264,6 +361,22 @@ templates:
     metadata:
       eurostat_filters: { indic: BS-CSMCI-BAL, s_adj: SA }
       note: "European Commission Consumer Confidence Balance"
+
+  - indicator_code: CONSUMER_CONFIDENCE
+    provider: EUROSTAT_DIRECT
+    provider_dataset: ei_bssi_m_r2
+    series_id_pattern: "ei_bssi_m_r2.CSMCI.EA21"
+    eligible_countries: [EA20]
+    require_field: eurostat_code
+    priority_rank: 2
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: LEVEL
+    metadata:
+      geo: EA21
+      eurostat_filters: { indic: BS-CSMCI-BAL, s_adj: SA }
+      note: "European Commission Euro Area Consumer Confidence (EA21 geo code from 2026)"
 
   # --- 4. EUROPEAN SOVEREIGN 10Y YIELDS & 3M INTERBANK BACKSTOPS (Live Monthly Averages) ---
   - indicator_code: YIELD_10Y

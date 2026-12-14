@@ -1,0 +1,368 @@
+# Direct Official National Agency Macro Overrides for Canada (StatCan WDS),
+# Australia (ABS SDMX), and United Kingdom (ONS Direct JSON).
+# Replaces lagging or frozen DBnomics/OECD/IMF mirrors with T+0 primary statistical offices.
+series:
+  # =========================================================================
+  # CANADA (CAN) — Official Statistics Canada Web Data Service (STATCAN_WDS)
+  # =========================================================================
+  - country_iso: CAN
+    indicator_code: GDP_NOMINAL
+    provider: STATCAN_WDS
+    provider_dataset: "36-10-0104-01"
+    series_id: "v62305783"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SAAR
+    units: LCU_BN
+    currency: CAD
+    scale_multiplier: 0.001
+    transform: QOQ_SAAR
+    metadata:
+      note: "StatCan Table 36-10-0104-01: Nominal GDP at market prices, current CAD Mn -> Bn SAAR"
+
+  - country_iso: CAN
+    indicator_code: CPI_HEADLINE
+    provider: STATCAN_WDS
+    provider_dataset: "18-10-0004-01"
+    series_id: "v41690973"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      note: "StatCan Table 18-10-0004-01: Consumer Price Index, All-items (2002=100, monthly)"
+
+  - country_iso: CAN
+    indicator_code: CPI_CORE
+    provider: STATCAN_WDS
+    provider_dataset: "18-10-0004-01"
+    series_id: "v41691233"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      note: "StatCan Table 18-10-0004-01: CPI All-items excluding food and energy (2002=100, monthly)"
+
+  - country_iso: CAN
+    indicator_code: UNEMPLOYMENT_RATE
+    provider: STATCAN_WDS
+    provider_dataset: "14-10-0287-01"
+    series_id: "v2062815"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "StatCan Labour Force Survey: Unemployment rate, 15 years and over, SA (%)"
+
+  - country_iso: CAN
+    indicator_code: EMPLOYMENT_PAYROLLS
+    provider: STATCAN_WDS
+    provider_dataset: "14-10-0287-01"
+    series_id: "v2062811"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: THOUSANDS
+    transform: YOY_PCT
+    metadata:
+      note: "StatCan Labour Force Survey: Total employment, 15 years and over, SA (thousands)"
+
+  - country_iso: CAN
+    indicator_code: RETAIL_SALES
+    provider: STATCAN_WDS
+    provider_dataset: "20-10-0056-01"
+    series_id: "v1446859483"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: CAD
+    scale_multiplier: 1.0e-6
+    transform: YOY_PCT
+    metadata:
+      note: "StatCan Table 20-10-0056-01: Total Retail Trade Sales, NAICS 2022, SA (CAD thousands -> Bn)"
+
+  - country_iso: CAN
+    indicator_code: IND_PROD
+    provider: STATCAN_WDS
+    provider_dataset: "36-10-0434-01"
+    series_id: "v65201211"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SAAR
+    units: LCU_BN
+    currency: CAD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      note: "StatCan Table 36-10-0434-01: Monthly Real GDP, Goods-producing industries, chained 2017 CAD Mn -> Bn SAAR"
+
+  - country_iso: CAN
+    indicator_code: HOUSING_STARTS_PERMITS
+    provider: STATCAN_WDS
+    provider_dataset: "34-10-0158-01"
+    series_id: "v52300157"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SAAR
+    units: THOUSANDS
+    transform: YOY_PCT
+    metadata:
+      note: "StatCan/CMHC Table 34-10-0158-01: Canada Housing Starts, all areas, SAAR (thousands of units)"
+
+  - country_iso: CAN
+    indicator_code: WAGES_HOURLY
+    provider: STATCAN_WDS
+    provider_dataset: "14-10-0063-01"
+    series_id: "v2132579"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: LCU
+    currency: CAD
+    transform: YOY_PCT
+    metadata:
+      note: "StatCan LFS Table 14-10-0063-01: Average hourly wage rate, total employees (CAD/hour)"
+
+  # =========================================================================
+  # AUSTRALIA (AUS) — Official Australian Bureau of Statistics (ABS_DIRECT)
+  # =========================================================================
+  - country_iso: AUS
+    indicator_code: GDP_NOMINAL
+    provider: ABS_DIRECT
+    provider_dataset: "ABS,ANA_AGG"
+    series_id: "M3.GPM.20.AUS.Q"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: AUD
+    scale_multiplier: 0.001
+    transform: QOQ_SAAR
+    metadata:
+      note: "ABS ANA_AGG: Nominal GDP at Current Prices, Seasonally Adjusted (AUD Mn -> Bn)"
+
+  - country_iso: AUS
+    indicator_code: CPI_HEADLINE
+    provider: ABS_DIRECT
+    provider_dataset: "ABS,CPI"
+    series_id: "1.10001.10.50.Q"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      note: "ABS CPI: All Groups Consumer Price Index, Weighted Average of Eight Capital Cities (Quarterly)"
+
+  - country_iso: AUS
+    indicator_code: CPI_CORE
+    provider: ABS_DIRECT
+    provider_dataset: "ABS,CPI_Q"
+    series_id: "1.999902.20.50.Q"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      note: "ABS CPI_Q: Trimmed Mean CPI Index (RBA preferred underlying inflation gauge, SA Quarterly)"
+
+  - country_iso: AUS
+    indicator_code: UNEMPLOYMENT_RATE
+    provider: ABS_DIRECT
+    provider_dataset: "ABS,LF"
+    series_id: "M13.3.1599.20.AUS.M"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+    metadata:
+      note: "ABS Labour Force: Unemployment Rate, Persons 15+, Seasonally Adjusted (%)"
+
+  - country_iso: AUS
+    indicator_code: EMPLOYMENT_PAYROLLS
+    provider: ABS_DIRECT
+    provider_dataset: "ABS,LF"
+    series_id: "M3.3.1599.20.AUS.M"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: THOUSANDS
+    transform: YOY_PCT
+    metadata:
+      note: "ABS Labour Force: Employed Total Persons 15+, Seasonally Adjusted (thousands)"
+
+  - country_iso: AUS
+    indicator_code: RETAIL_SALES
+    provider: ABS_DIRECT
+    provider_dataset: "ABS,HSI_RETAIL_TURNOVER"
+    series_id: "13.AUS.20.CUR.20.M"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: AUD
+    scale_multiplier: 0.001
+    transform: YOY_PCT
+    metadata:
+      note: "ABS Monthly Household Spending Indicator: Total Retail Turnover, Current Prices SA (AUD Mn -> Bn)"
+
+  - country_iso: AUS
+    indicator_code: WAGES_HOURLY
+    provider: ABS_DIRECT
+    provider_dataset: "ABS,WPI"
+    series_id: "1.THRPEB.1.TOT.20.AUS.Q"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      note: "ABS Wage Price Index: Total Hourly Rates of Pay Excluding Bonuses, All Sectors SA"
+
+  # =========================================================================
+  # UNITED KINGDOM (GBR) — Official Office for National Statistics (ONS_DIRECT)
+  # =========================================================================
+  - country_iso: GBR
+    indicator_code: GDP_REAL
+    provider: ONS_DIRECT
+    provider_dataset: "QNA_PN2"
+    series_id: "ABMI"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: GBP
+    scale_multiplier: 0.001
+    transform: QOQ_SAAR
+    metadata:
+      ons_path: "economy/grossdomesticproductgdp/timeseries/abmi/qna"
+      ons_supplement_path: "economy/grossdomesticproductgdp/timeseries/abmi/pn2"
+      note: "ONS ABMI: UK Real GDP Chained Volume Measures SA (GBP Mn -> Bn; auto-picks newer of QNA / PN2)"
+
+  - country_iso: GBR
+    indicator_code: GDP_NOMINAL
+    provider: ONS_DIRECT
+    provider_dataset: "QNA_PN2"
+    series_id: "YBHA"
+    priority_rank: 1
+    frequency: Q
+    seasonal_adj: SA
+    units: LCU_BN
+    currency: GBP
+    scale_multiplier: 0.001
+    transform: QOQ_SAAR
+    metadata:
+      ons_path: "economy/grossdomesticproductgdp/timeseries/ybha/qna"
+      ons_supplement_path: "economy/grossdomesticproductgdp/timeseries/ybha/pn2"
+      note: "ONS YBHA: UK Nominal GDP at Market Prices SA (GBP Mn -> Bn; auto-picks newer of QNA / PN2)"
+
+  - country_iso: GBR
+    indicator_code: CPI_HEADLINE
+    provider: ONS_DIRECT
+    provider_dataset: "MM23"
+    series_id: "D7BT"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      ons_path: "economy/inflationandpriceindices/timeseries/d7bt/mm23"
+      note: "ONS MM23 D7BT: UK CPI All Items Index (2015=100, monthly)"
+
+  - country_iso: GBR
+    indicator_code: CPI_CORE
+    provider: ONS_DIRECT
+    provider_dataset: "MM23"
+    series_id: "DKC6"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      ons_path: "economy/inflationandpriceindices/timeseries/dkc6/mm23"
+      note: "ONS MM23 DKC6: UK Core CPI ex Energy, Food, Alcohol & Tobacco (2015=100, monthly)"
+
+  - country_iso: GBR
+    indicator_code: UNEMPLOYMENT_RATE
+    provider: ONS_DIRECT
+    provider_dataset: "LMS"
+    series_id: "MGSX"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: PCT
+    transform: LEVEL
+    expected_release_lag_days: 55
+    staleness_buffer_days: 30
+    metadata:
+      ons_path: "employmentandlabourmarket/peoplenotinwork/unemployment/timeseries/mgsx/lms"
+      note: "ONS LMS MGSX: UK Unemployment Rate aged 16+, SA (%) — 3-month rolling average centered on middle month"
+
+  - country_iso: GBR
+    indicator_code: EMPLOYMENT_PAYROLLS
+    provider: ONS_DIRECT
+    provider_dataset: "LMS"
+    series_id: "MGRZ"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: THOUSANDS
+    transform: YOY_PCT
+    expected_release_lag_days: 55
+    staleness_buffer_days: 30
+    metadata:
+      ons_path: "employmentandlabourmarket/peopleinwork/employmentandemployeetypes/timeseries/mgrz/lms"
+      note: "ONS LMS MGRZ: UK Total People in Employment aged 16+, SA (thousands) — 3-month rolling average centered on middle month"
+
+  - country_iso: GBR
+    indicator_code: WAGES_HOURLY
+    provider: ONS_DIRECT
+    provider_dataset: "EMP"
+    series_id: "KAB9"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: LCU
+    currency: GBP
+    transform: YOY_PCT
+    metadata:
+      ons_path: "employmentandlabourmarket/peopleinwork/earningsandworkinghours/timeseries/kab9/emp"
+      note: "ONS EMP KAB9: UK Average Weekly Earnings Whole Economy Total Pay, SA (GBP)"
+
+  - country_iso: GBR
+    indicator_code: RETAIL_SALES
+    provider: ONS_DIRECT
+    provider_dataset: "DRSI"
+    series_id: "J5EK"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      ons_path: "businessindustryandtrade/retailindustry/timeseries/j5ek/drsi"
+      note: "ONS DRSI J5EK: UK Retail Sales Volume Index, All Retailers incl. Fuel, SA"
+
+  - country_iso: GBR
+    indicator_code: IND_PROD
+    provider: ONS_DIRECT
+    provider_dataset: "DIOP"
+    series_id: "K222"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: SA
+    units: INDEX
+    transform: YOY_PCT
+    metadata:
+      ons_path: "economy/economicoutputandproductivity/output/timeseries/k222/diop"
+      note: "ONS DIOP K222: UK Index of Production (Sections B-E), Chained Volume Measure SA"
