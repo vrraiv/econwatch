@@ -1196,7 +1196,96 @@
       "yield10yNext4q": 9.11
     }
   ],
-  "newsScan": [],
+  "newsScan": [
+    {
+      "headline": "FOMC Unanimously Raises Federal Funds Target Range 25bp to 4.00%–4.25%",
+      "region": "United States",
+      "source": "Federal Reserve Board",
+      "publishedDate": "2026-12-09",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
+      "takeaway": "Voting 12–0 on December 9, the FOMC lifted the federal funds target range by 25bp to 4.00%–4.25%, citing strong economic expansion, resilient domestic spending, robust capital investment and productivity, and elevated inflation. The hawkish stance aligns with EconWatch's USA 2026-Q4 GDP nowcast of 2.65% QoQ SAAR (+0.32pp 45D, led by Goods Imports +0.34pp in 2026-10), 2.90% +4Q CPI, and 4.92% +4Q 10Y yield projections.",
+      "tags": [
+        "USA",
+        "FOMC",
+        "Fed",
+        "MonetaryPolicy",
+        "Inflation"
+      ]
+    },
+    {
+      "headline": "US November Headline CPI Dips -0.1% MoM to 3.7% YoY on Energy Drop; Core Moderates to +0.2% MoM",
+      "region": "United States",
+      "source": "U.S. Bureau of Labor Statistics",
+      "publishedDate": "2026-12-10",
+      "url": "https://www.bls.gov/news.release/cpi.nr0.htm",
+      "takeaway": "Released December 10, US CPI-U edged down 0.1% MoM SA in November (after +0.4% in October) as energy fell 4.6% MoM (-8.6% gasoline), holding headline inflation at 3.7% YoY while core CPI moderated to +0.2% MoM (2.9% YoY). The energy-led cooling aligns with Brent crude easing 7.89% 1M to $85.79/bbl in EconWatch's Global Pulse (2026-12-14) and the 2.90% +4Q US CPI projection.",
+      "tags": [
+        "USA",
+        "CPI",
+        "Inflation",
+        "Energy",
+        "BLS"
+      ]
+    },
+    {
+      "headline": "Bank of Canada Raises Overnight Rate 25bp to 2.75% and Drops Further-Hike Guidance",
+      "region": "Canada",
+      "source": "Bank of Canada",
+      "publishedDate": "2026-12-09",
+      "url": "https://www.bankofcanada.ca/2026/12/fad-press-release-2026-12-09/",
+      "takeaway": "The Bank of Canada lifted its target for the overnight rate by 25bp to 2.75% on December 9, citing upward national accounts revisions, reduced slack, and elevated cost pressures while dropping its reference to possible further hikes. In EconWatch, Canadian 3M interbank rates rose to 2.63% (prior 2.45%, +18.3 bps), while the 2026-Q4 GDP nowcast stands at 3.40% QoQ SAAR (-0.72pp 45D, weighed by 2026-09 Quarterly Real GDP Release) with a 2.59% +4Q CPI forecast.",
+      "tags": [
+        "CAN",
+        "BoC",
+        "MonetaryPolicy",
+        "Inflation"
+      ]
+    },
+    {
+      "headline": "Global PMI Signals Weakest Inflation Since February Yet ~4% Price Pressures Ahead of ECB, BoE & BoJ",
+      "region": "Global PMI",
+      "source": "S&P Global Market Intelligence",
+      "publishedDate": "2026-12-10",
+      "url": "https://www.spglobal.com/market-intelligence/en/news-insights/research/2026/12/global-pmi-signals-weakest-inflation-since-february-but-seller-pricing-power-keeps-price-elevated",
+      "takeaway": "S&P Global's December 10 PMI analysis reports global selling-price inflation cooled to its softest pace since February yet remains consistent with ~4% consumer inflation across major developed economies as supply-chain delays and seller pricing power persist, even as activity and hiring slowed. In EconWatch, Sweden's manufacturing survey lifted its 2026-Q4 nowcast (+0.38pp 45D to 3.14% SAAR via PMI_MFG_SURVEY +0.18pp) while the Riksbank held at 2.00% (2026-12-14), contrasting with Brazil's -2.04pp 45D downgrade to 2.19% SAAR.",
+      "tags": [
+        "PMI",
+        "Global",
+        "Inflation",
+        "SWE",
+        "BRA"
+      ]
+    },
+    {
+      "headline": "SNB Holds Policy Rate at 0% and Nudges Medium-Term Conditional Inflation Forecast Up",
+      "region": "Switzerland",
+      "source": "Swiss National Bank",
+      "publishedDate": "2026-12-10",
+      "url": "https://www.snb.ch/en/publications/communication/press-releases-restricted/pre_20261210",
+      "takeaway": "The Swiss National Bank left its policy rate unchanged at 0% on December 10 while noting subdued Q3 GDP and nudging its conditional CPI forecast up slightly in the medium term (0.7% in 2026, 0.9% in 2027 and 2028). In EconWatch, Swiss November headline CPI eased to 1.40% YoY (-0.06pp vs. prior 1.46%; -0.27% MoM) alongside a 0.93% +4Q CPI projection and a -0.85pp 45D Q4 GDP nowcast revision to 1.79% SAAR.",
+      "tags": [
+        "CHE",
+        "SNB",
+        "MonetaryPolicy",
+        "CPI"
+      ]
+    },
+    {
+      "headline": "Central Bank Super-Week Preview: ECB, BoE & BoJ Decisions Plus US PPI, China Activity & Japan CPI",
+      "region": "Global",
+      "source": "Newsquawk",
+      "publishedDate": "2026-12-11",
+      "url": "https://www.newsquawk.com/daily/5903-week-in-focus-14-18th-dec-2026-highlights-include-ecb-boe-boj-us-ppi-us-retail-sales-china-activity-data-and-japanese-inflation",
+      "takeaway": "Markets turn to the December 17–18 ECB, BoE, and BoJ policy decisions alongside US PPI and retail sales, China November activity data, and Japan CPI, following last week's Fed, BoC, and RBNZ hikes and RBA/SNB holds. In EconWatch, Euro Area (0.82% SAAR, +0.24pp 45D), UK (1.92% SAAR, +0.60pp 45D), and Japan (0.86% SAAR, +0.22pp 45D) all recorded positive 45D Q4 GDP revisions, while November 10Y yields eased in EA20 (4.01%, -16.4 bps), UK (5.20%, -14.2 bps), and Japan (2.64%, -11.5 bps).",
+      "tags": [
+        "EA20",
+        "GBR",
+        "JPN",
+        "CentralBanks",
+        "MacroPreview"
+      ]
+    }
+  ],
   "globalPulse": {
     "asOfDate": "2026-12-14",
     "financialConditions": {
