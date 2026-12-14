@@ -88,6 +88,16 @@ class Settings(BaseSettings):
         repr=False,
         validation_alias=AliasChoices("BEA_API_KEY", "bea_api_key"),
     )
+    bok_api_key: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("BOK_API_KEY", "bok_api_key"),
+    )
+    banxico_token: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("BANXICO_TOKEN", "banxico_token"),
+    )
 
     @property
     def bronze_dir(self) -> Path:

@@ -15,7 +15,24 @@ series:
 
   # --- Euro Area Policy Rate & High-Yield Credit OAS (FRED daily) ---
   - { country_iso: EA20, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: DEU, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: FRA, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: ITA, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: ESP, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: NLD, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: BEL, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: AUT, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: IRL, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: FIN, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: PRT, indicator_code: POLICY_RATE, provider: FRED, series_id: ECBDFR, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
   - { country_iso: EA20, indicator_code: CREDIT_SPREAD_HY, provider: FRED, series_id: BAMLHE00EHYIOAS, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+
+  # --- Direct Official G10 Central Bank Policy Rates (Daily, near-zero lag, BIS D.* back-spliced) ---
+  - { country_iso: CAN, indicator_code: POLICY_RATE, provider: CB_POLICY_RATES, provider_dataset: BOC_VALET, series_id: BOC_TARGET, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: GBR, indicator_code: POLICY_RATE, provider: CB_POLICY_RATES, provider_dataset: BOE_IADB, series_id: BOE_BANK_RATE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: AUS, indicator_code: POLICY_RATE, provider: CB_POLICY_RATES, provider_dataset: RBA_F1, series_id: RBA_CASH_RATE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: NOR, indicator_code: POLICY_RATE, provider: CB_POLICY_RATES, provider_dataset: NORGES_BANK_SDMX, series_id: NORGES_KEY_RATE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
+  - { country_iso: SWE, indicator_code: POLICY_RATE, provider: CB_POLICY_RATES, provider_dataset: RIKSBANK_SWEA, series_id: RIKSBANK_POLICY_RATE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
 
   # --- Bank of Canada Valet Official Daily 2Y & 10Y Benchmark Yields ---
   - { country_iso: CAN, indicator_code: YIELD_02Y, provider: BOC_VALET, series_id: BD.CDN.2YR.DQ.YLD, priority_rank: 1, frequency: D, seasonal_adj: NA, units: PCT, transform: LEVEL }
