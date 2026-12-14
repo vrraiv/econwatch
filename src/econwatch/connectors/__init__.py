@@ -19,6 +19,7 @@ from econwatch.connectors.imf_datamapper import IMFDataMapperConnector
 from econwatch.connectors.imf_sdmx import IMFSDMXConnector
 from econwatch.connectors.markets import YFinanceConnector
 from econwatch.connectors.oecd_direct import OECDDirectConnector
+from econwatch.connectors.ons_direct import ONSDirectConnector
 from econwatch.connectors.singstat_opendosm import OpenDOSMConnector, SingStatConnector
 from econwatch.connectors.statcan_wds import StatCanWDSConnector
 from econwatch.connectors.us_census import USCensusConnector
@@ -30,6 +31,7 @@ CONNECTOR_CLASSES: dict[str, type[BaseConnector]] = {
     "DBNOMICS": DBnomicsConnector,
     "EUROSTAT_DIRECT": EurostatDirectConnector,
     "OECD_DIRECT": OECDDirectConnector,
+    "ONS_DIRECT": ONSDirectConnector,
     "ABS_DIRECT": ABSDirectConnector,
     "STATCAN_WDS": StatCanWDSConnector,
     "IMF_SDMX": IMFSDMXConnector,
