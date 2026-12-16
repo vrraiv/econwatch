@@ -1,11 +1,54 @@
 const SHORT_TTL_KEYS = new Set(["v1/manifest.json", "v1/reports/weekly_index.json"]);
 const DEFAULT_GH_REPO = "vrraiv/econwatch";
 const DEFAULT_GH_WORKFLOW = "econwatch-refresh.yml";
+const NY_TIME_ZONE = "America/New_York";
+
+const CRON_MARKETS_EOD = "0 22 * * 1-5";
+const CRON_NA_FAST_UTC_CANDIDATES = new Set(["15 13 * * 1-5", "15 14 * * 1-5"]);
 
 interface WorkerEnv extends Env {
   GH_WORKFLOW_TOKEN?: string;
   GH_REPO?: string;
   GH_WORKFLOW_FILE?: string;
+}
+
+interface WorkflowDispatchSpec {
+  mode: "markets_only" | "north_america_fast" | "full";
+  edition: "auto" | "mon" | "thu";
+  open_pr: "true" | "false";
+}
+
+function getNewYorkHourMinute(epochMs: number): { hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: NY_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(epochMs));
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? NaN);
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? NaN);
+  return { hour, minute };
+}
+
+export function resolveScheduledDispatch(
+  scheduledTimeMs: number,
+  cron: string,
+): WorkflowDispatchSpec | null {
+  if (cron === CRON_MARKETS_EOD) {
+    return { mode: "markets_only", edition: "auto", open_pr: "false" };
+  }
+
+  // DST-aware 9:15 AM America/New_York weekday North America fast refresh:
+  // both 13:15 UTC (EDT) and 14:15 UTC (EST) fire; only the one matching 09:15 NY dispatches.
+  if (CRON_NA_FAST_UTC_CANDIDATES.has(cron)) {
+    const { hour, minute } = getNewYorkHourMinute(scheduledTimeMs);
+    if (hour === 9 && minute === 15) {
+      return { mode: "north_america_fast", edition: "auto", open_pr: "false" };
+    }
+    return null;
+  }
+
+  return null;
 }
 
 function jsonError(status: number, body: Record<string, unknown>, extraHeaders?: Record<string, string>): Response {
@@ -119,12 +162,25 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: WorkerEnv, _ctx: ExecutionContext): Promise<void> {
+    const dispatchSpec = resolveScheduledDispatch(controller.scheduledTime, controller.cron);
+    if (!dispatchSpec) {
+      console.log(
+        JSON.stringify({
+          message: "Skipping non-matching DST/unmapped cron trigger",
+          cron: controller.cron,
+          scheduledTime: new Date(controller.scheduledTime).toISOString(),
+        }),
+      );
+      return;
+    }
+
     const token = env.GH_WORKFLOW_TOKEN?.trim();
     if (!token) {
       console.warn(
         JSON.stringify({
           message: "Skipping scheduled GitHub workflow dispatch: GH_WORKFLOW_TOKEN secret not configured",
           cron: controller.cron,
+          mode: dispatchSpec.mode,
         }),
       );
       return;
@@ -145,11 +201,7 @@ export default {
       },
       body: JSON.stringify({
         ref: "main",
-        inputs: {
-          mode: "markets_only",
-          edition: "auto",
-          open_pr: "false",
-        },
+        inputs: dispatchSpec,
       }),
     });
 
@@ -159,19 +211,21 @@ export default {
         JSON.stringify({
           message: "GitHub workflow_dispatch failed",
           cron: controller.cron,
+          mode: dispatchSpec.mode,
           status: resp.status,
           repo,
           workflow,
           body: errText.slice(0, 500),
         }),
       );
-      throw new Error(`GitHub workflow_dispatch failed with HTTP ${resp.status}`);
+      throw new Error(`GitHub workflow_dispatch (${dispatchSpec.mode}) failed with HTTP ${resp.status}`);
     }
 
     console.log(
       JSON.stringify({
-        message: "Dispatched GitHub Actions markets_only refresh",
+        message: "Dispatched GitHub Actions refresh",
         cron: controller.cron,
+        mode: dispatchSpec.mode,
         repo,
         workflow,
         status: resp.status,
