@@ -23,7 +23,12 @@ on:
           - mon
           - thu
       open_pr:
-        description: "Open or update a GitHub PR with reports/weekly/<EDITION_ID>.json (full mode only)"
+        description: "Generate, enrich via Gemini 4 Neon, verify, and open/merge weekly report PR (full mode only)"
+        required: false
+        default: true
+        type: boolean
+      auto_merge:
+        description: "Auto-squash-merge the weekly report PR once verify_summary.py passes (when open_pr=true)"
         required: false
         default: true
         type: boolean
@@ -50,6 +55,7 @@ jobs:
       BOK_API_KEY: ${{ secrets.BOK_API_KEY }}
       BANXICO_TOKEN: ${{ secrets.BANXICO_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-4-neon' }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
@@ -86,7 +92,7 @@ jobs:
 
       - name: Run Gemini API & Google Search Grounding smoke test
         if: inputs.mode == 'gemini_smoke_test'
-        run: uv run python scripts/gemini_smoke_test.py
+        run: uv run python scripts/enrich_weekly_report.py --smoke-test
 
       - name: Resolve report edition metadata (full mode)
         if: inputs.mode == 'full'
@@ -154,7 +160,7 @@ jobs:
           uv run econwatch global update --group hf
           uv run econwatch publish --r2
 
-      - name: Run full twice-weekly refresh (macro, curves, forecasts, FX, global, report, tests, R2)
+      - name: Run full refresh (macro, curves, 23-economy forecasts, FX, global, tests, R2)
         if: inputs.mode == 'full'
         run: |
           uv run econwatch registry sync
@@ -164,7 +170,6 @@ jobs:
           uv run econwatch forecast run --tier CORE
           uv run econwatch fx run
           uv run econwatch global update --group all
-          uv run econwatch report weekly --edition "${{ steps.edition.outputs.edition_flag }}" --days "${{ steps.edition.outputs.days_flag }}"
           uv run pytest -v
           uv run econwatch publish --r2
 
@@ -172,74 +177,86 @@ jobs:
         if: inputs.mode != 'gemini_smoke_test'
         run: uv run econwatch warehouse push
 
-      - name: Open or update weekly report PR (full mode)
+      - name: Generate, enrich via Gemini 4 Neon, verify, and publish/merge weekly report PR
         if: inputs.mode == 'full' && inputs.open_pr
         env:
           WEEK_ID: ${{ steps.edition.outputs.week_id }}
           BRANCH: ${{ steps.edition.outputs.branch }}
           COMMIT_MSG: ${{ steps.edition.outputs.commit_msg }}
           IS_THU: ${{ steps.edition.outputs.is_thu }}
+          EDITION_FLAG: ${{ steps.edition.outputs.edition_flag }}
+          DAYS_FLAG: ${{ steps.edition.outputs.days_flag }}
+          AUTO_MERGE: ${{ inputs.auto_merge }}
         run: |
           REPORT_FILE="reports/weekly/${WEEK_ID}.json"
-          if [ ! -f "$REPORT_FILE" ]; then
-            echo "Expected report file not found: $REPORT_FILE" >&2
+          METRICS_FILE="reports/weekly/metrics/${WEEK_ID}.json"
+          DRAFT_FILE="/tmp/weekly_pr_body.md"
+
+          uv run econwatch report weekly --edition "$EDITION_FLAG" --days "$DAYS_FLAG"
+          if [ ! -f "$REPORT_FILE" ] || [ ! -f "$METRICS_FILE" ]; then
+            echo "Expected report or metrics file not found: $REPORT_FILE / $METRICS_FILE" >&2
             exit 1
+          fi
+
+          VERIFIED="false"
+          if [ -n "${GEMINI_API_KEY:-}" ]; then
+            if uv run python scripts/enrich_weekly_report.py \
+              --report "$REPORT_FILE" \
+              --metrics "$METRICS_FILE" \
+              --draft-out "$DRAFT_FILE" \
+              --max-attempts 3; then
+              VERIFIED="true"
+            else
+              VERIFIED="false"
+            fi
+          else
+            cat <<EOF > "$DRAFT_FILE"
+          Automated cloud data refresh for **${WEEK_ID}** via GitHub Actions (\`GEMINI_API_KEY\` not configured; skipped automated \`newsScan\` enrichment and auto-merge).
+          EOF
+          fi
+
+          # Publish enriched weekly report to live R2 ONLY when verified
+          if [ "$VERIFIED" = "true" ]; then
+            uv run econwatch report publish --r2
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Preserve any existing newsScan items if the edition branch already exists remotely
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-            git fetch origin "$BRANCH"
-            EXISTING_JSON=$(git show "origin/${BRANCH}:${REPORT_FILE}" 2>/dev/null || true)
-            if [ -n "$EXISTING_JSON" ]; then
-              EXISTING_JSON="$EXISTING_JSON" REPORT_FILE="$REPORT_FILE" uv run python - <<'PY'
-          import json, os
-          from pathlib import Path
-          p = Path(os.environ["REPORT_FILE"])
-          cur = json.loads(p.read_text(encoding="utf-8"))
-          prev = json.loads(os.environ["EXISTING_JSON"])
-          if not cur.get("newsScan") and isinstance(prev.get("newsScan"), list) and prev["newsScan"]:
-              cur["newsScan"] = prev["newsScan"]
-              p.write_text(json.dumps(cur, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-              print("Preserved existing newsScan items from remote branch.")
-          PY
-              uv run econwatch report publish --r2
-            fi
-          fi
-
           git checkout -B "$BRANCH"
-          git add "$REPORT_FILE"
-          METRICS_FILE="reports/weekly/metrics/${WEEK_ID}.json"
-          if [ -f "$METRICS_FILE" ]; then
-            git add "$METRICS_FILE"
-          fi
+          git add "$REPORT_FILE" "$METRICS_FILE"
 
           if git diff --cached --quiet; then
-            echo "No changes to $REPORT_FILE or $METRICS_FILE; skipping commit."
+            echo "No changes to $REPORT_FILE or $METRICS_FILE; skipping PR."
+            if [ "$VERIFIED" != "true" ]; then
+              exit 1
+            fi
+            exit 0
+          fi
+
+          git commit -m "$COMMIT_MSG"
+          git push --force-with-lease -u origin "$BRANCH"
+
+          if [ "$IS_THU" = "true" ]; then
+            PR_TITLE="Late-week macro tracking update (${WEEK_ID})"
           else
-            git commit -m "$COMMIT_MSG"
-            git push --force-with-lease -u origin "$BRANCH"
+            PR_TITLE="Weekly macro tracking report (${WEEK_ID})"
           fi
 
           PR_NUM=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -z "$PR_NUM" ]; then
-            if [ "$IS_THU" = "true" ]; then
-              PR_TITLE="Late-week macro tracking update (${WEEK_ID})"
-            else
-              PR_TITLE="Weekly macro tracking report (${WEEK_ID})"
-            fi
-            PR_BODY=$(cat <<EOF
-          Automated cloud data refresh for **${WEEK_ID}** via GitHub Actions.
-
-          - Live data shards published to Cloudflare R2 (\`https://econwatch.vikramrai.com\`)
-          - Private DuckDB warehouse synced to \`r2://econwatch-data/_warehouse/\`
-          - Quantitative release highlights & 23-economy CORE 45D Banbura-Modugno forecast revisions written to \`${REPORT_FILE}\`
-          - Ready for Antigravity Remote Agent macro/PMI \`newsScan\` enrichment and editorial summary.
-          EOF
-          )
-            gh pr create --base main --head "$BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+            PR_URL=$(gh pr create --base main --head "$BRANCH" --title "$PR_TITLE" --body-file "$DRAFT_FILE")
+            PR_NUM=$(basename "$PR_URL")
+            echo "Created PR #${PR_NUM}: ${PR_URL}"
           else
+            gh pr edit "$PR_NUM" --title "$PR_TITLE" --body-file "$DRAFT_FILE"
             echo "Updated existing open PR #${PR_NUM} on branch ${BRANCH}."
+          fi
+
+          if [ "$VERIFIED" = "true" ] && [ "$AUTO_MERGE" = "true" ]; then
+            gh pr merge "$PR_NUM" --squash --delete-branch
+            echo "Squash-merged verified PR #${PR_NUM} and deleted ${BRANCH}."
+          elif [ "$VERIFIED" != "true" ]; then
+            echo "Weekly summary failed deterministic verification after 3 attempts; PR #${PR_NUM} left open with [UNVERIFIED - NEEDS REVIEW] banner." >&2
+            exit 1
           fi
