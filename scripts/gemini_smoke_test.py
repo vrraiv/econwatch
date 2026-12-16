@@ -104,6 +104,25 @@ def test_model(
     }
 
 
+def list_available_models(client: httpx.Client, api_key: str) -> list[str]:
+    resp = client.get(
+        GEMINI_API_BASE,
+        headers={"x-goog-api-key": api_key},
+        params={"pageSize": "100"},
+        timeout=20.0,
+    )
+    if resp.status_code != 200:
+        return [f"LIST_ERROR_{resp.status_code}: {resp.text[:200]}"]
+    models = resp.json().get("models") or []
+    out: list[str] = []
+    for m in models:
+        name = str(m.get("name") or "").removeprefix("models/")
+        methods = m.get("supportedGenerationMethods") or []
+        if "generateContent" in methods and "gemini" in name:
+            out.append(name)
+    return sorted(out)
+
+
 def main() -> int:
     api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     if not api_key:
@@ -112,14 +131,15 @@ def main() -> int:
 
     results: list[dict] = []
     with httpx.Client(headers={"User-Agent": "econwatch/0.1"}) as client:
+        available = list_available_models(client, api_key)
         for model, use_search in [
-            ("gemini-2.5-flash", False),
-            ("gemini-2.5-flash", True),
-            ("gemini-2.5-pro", True),
+            ("gemini-3.5-flash-lite", False),
+            ("gemini-3.5-flash-lite", True),
+            ("gemini-3.8-flash", True),
         ]:
             results.append(test_model(client, api_key, model, use_search=use_search))
 
-    print(json.dumps({"results": results}, indent=2))
+    print(json.dumps({"available_models": available, "results": results}, indent=2))
     # Pass if at least one search-grounded model succeeded
     any_grounded_ok = any(r["ok"] and r["use_search"] for r in results)
     return 0 if any_grounded_ok else 1
