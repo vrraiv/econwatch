@@ -3,6 +3,7 @@ const DEFAULT_GH_REPO = "vrraiv/econwatch";
 const DEFAULT_GH_WORKFLOW = "econwatch-refresh.yml";
 const NY_TIME_ZONE = "America/New_York";
 
+const CRON_DAILY_7AM_UTC_CANDIDATES = new Set(["0 11 * * *", "0 12 * * *"]);
 const CRON_MARKETS_EOD = "0 22 * * 1-5";
 const CRON_NA_FAST_UTC_CANDIDATES = new Set(["15 13 * * 1-5", "15 14 * * 1-5"]);
 
@@ -18,16 +19,18 @@ interface WorkflowDispatchSpec {
   open_pr: "true" | "false";
 }
 
-function getNewYorkHourMinute(epochMs: number): { hour: number; minute: number } {
+function getNewYorkClock(epochMs: number): { weekday: string; hour: number; minute: number } {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: NY_TIME_ZONE,
+    weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
   }).formatToParts(new Date(epochMs));
+  const weekday = parts.find((p) => p.type === "weekday")?.value ?? "";
   const hour = Number(parts.find((p) => p.type === "hour")?.value ?? NaN);
   const minute = Number(parts.find((p) => p.type === "minute")?.value ?? NaN);
-  return { hour, minute };
+  return { weekday, hour, minute };
 }
 
 export function resolveScheduledDispatch(
@@ -38,10 +41,27 @@ export function resolveScheduledDispatch(
     return { mode: "markets_only", edition: "auto", open_pr: "false" };
   }
 
+  // DST-aware 7:00 AM America/New_York daily full refresh:
+  // both 11:00 UTC (EDT) and 12:00 UTC (EST) fire; only the one matching 07:00 NY dispatches.
+  // Mon & Thu also generate, enrich via Gemini 4 Neon, verify, and auto-merge the weekly report PR.
+  if (CRON_DAILY_7AM_UTC_CANDIDATES.has(cron)) {
+    const { weekday, hour, minute } = getNewYorkClock(scheduledTimeMs);
+    if (hour === 7 && minute === 0) {
+      if (weekday === "Mon") {
+        return { mode: "full", edition: "mon", open_pr: "true" };
+      }
+      if (weekday === "Thu") {
+        return { mode: "full", edition: "thu", open_pr: "true" };
+      }
+      return { mode: "full", edition: "auto", open_pr: "false" };
+    }
+    return null;
+  }
+
   // DST-aware 9:15 AM America/New_York weekday North America fast refresh:
   // both 13:15 UTC (EDT) and 14:15 UTC (EST) fire; only the one matching 09:15 NY dispatches.
   if (CRON_NA_FAST_UTC_CANDIDATES.has(cron)) {
-    const { hour, minute } = getNewYorkHourMinute(scheduledTimeMs);
+    const { hour, minute } = getNewYorkClock(scheduledTimeMs);
     if (hour === 9 && minute === 15) {
       return { mode: "north_america_fast", edition: "auto", open_pr: "false" };
     }
