@@ -50,7 +50,7 @@ def test_model(
                 ]
             }
         ],
-        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
+        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 4096},
     }
     if use_search:
         body["tools"] = [{"google_search": {}}]
@@ -131,15 +131,13 @@ def main() -> int:
 
     results: list[dict] = []
     with httpx.Client(headers={"User-Agent": "econwatch/0.1"}) as client:
-        available = list_available_models(client, api_key)
         for model, use_search in [
-            ("gemini-3.5-flash-lite", False),
-            ("gemini-3.5-flash-lite", True),
+            ("gemini-4-neon", True),
             ("gemini-3.8-flash", True),
         ]:
             results.append(test_model(client, api_key, model, use_search=use_search))
 
-    print(json.dumps({"available_models": available, "results": results}, indent=2))
+    print(json.dumps({"results": results}, indent=2))
     # Pass if at least one search-grounded model succeeded
     any_grounded_ok = any(r["ok"] and r["use_search"] for r in results)
     return 0 if any_grounded_ok else 1
