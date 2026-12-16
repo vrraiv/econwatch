@@ -1198,12 +1198,56 @@
   ],
   "newsScan": [
     {
+      "headline": "UK November CPI Holds at 3.6% YoY (Core CPIH Eases to 3.0%) Ahead of Dec 17 BoE Decision",
+      "region": "United Kingdom",
+      "source": "Office for National Statistics",
+      "publishedDate": "2026-12-16",
+      "url": "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/november2026",
+      "takeaway": "ONS reported on December 16 that UK headline CPI held at 3.6% YoY in November (-0.3% MoM, below the 3.7% consensus) as lower motor fuel prices offset food and clothing gains, while CPIH slowed to 3.6% YoY and core CPIH eased to 3.0% YoY. In EconWatch (2026-12-16), GBR.CPI_HEADLINE eased to 3.58% YoY (-0.06pp vs. prior 3.65%; -0.28% MoM, improving) and GBR.CPI_CORE slowed to 2.71% YoY (-0.07pp vs. prior 2.78%; -0.28% MoM, improving), while the UK 2026-Q4 GDP nowcast stands at 1.99% SAAR (-0.07pp 45D) with a 3.06% +4Q CPI projection.",
+      "tags": [
+        "GBR",
+        "CPI",
+        "Inflation",
+        "BoE",
+        "ONS"
+      ]
+    },
+    {
+      "headline": "December Flash PMIs Show UK Composite Cooling to 50.5 and France Contraction Deepening to 46.0",
+      "region": "Europe & United Kingdom",
+      "source": "S&P Global Market Intelligence",
+      "publishedDate": "2026-12-16",
+      "url": "https://www.pmi.spglobal.com/Public/Home/PressRelease/2ead53d56ad948df8f8c3eaf38d03612",
+      "takeaway": "S&P Global's December 16 flash surveys showed UK private-sector output slowing sharply to a six-month low of 50.5 (from 53.4 in November) on the first drop in new business since June and weakest selling-price inflation since February, while the Eurozone flash Composite PMI slipped to 51.3 as France fell to 46.0. In EconWatch, EA20 leads 45D 2026-Q4 GDP upgrades at +0.56pp to 1.04% SAAR (led by Industrial Production +0.14pp in 2026-10) alongside FRA (+0.26pp 45D to 0.85% SAAR), contrasting with mild 45D downgrades in DEU (-0.07pp to 0.87% SAAR) and GBR (-0.07pp to 1.99% SAAR).",
+      "tags": [
+        "PMI",
+        "GBR",
+        "EA20",
+        "FRA",
+        "DEU"
+      ]
+    },
+    {
+      "headline": "Sveriges Riksbank Leaves Policy Rate Unchanged at 2.00% as Activity Normalizes",
+      "region": "Sweden",
+      "source": "Sveriges Riksbank",
+      "publishedDate": "2026-12-16",
+      "url": "https://www.riksbank.se/en-gb/press-and-published/notices-and-press-releases/press-releases/2026/policy-rate-unchanged-at-2-per-cent/",
+      "takeaway": "Sveriges Riksbank held its policy rate unchanged at 2.00% on December 16 (effective December 23), noting Swedish economic activity is approaching normal conditions even as corporate cost increases and a weaker krona lift inflation risks ahead. EconWatch captures SWE.POLICY_RATE unchanged at 2.00% (0.00pp / 0.0 bps, 2026-12-16, neutral), while Sweden's 2026-Q4 GDP nowcast was upgraded +0.16pp 45D to 3.04% SAAR (led by PMI_MFG_SURVEY +0.15pp in 2026-11) after SWE.CPI_HEADLINE eased to 0.62% YoY (-0.42pp) and SWE.CPI_CORE slowed to 0.54% YoY (-0.59pp) in 2026-10.",
+      "tags": [
+        "SWE",
+        "Riksbank",
+        "MonetaryPolicy",
+        "PMI"
+      ]
+    },
+    {
       "headline": "FOMC Unanimously Raises Federal Funds Target Range 25bp to 4.00%–4.25%",
       "region": "United States",
       "source": "Federal Reserve Board",
       "publishedDate": "2026-12-09",
       "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
-      "takeaway": "Voting 12–0 on December 9, the FOMC lifted the federal funds target range by 25bp to 4.00%–4.25%, citing strong economic expansion, resilient domestic spending, robust capital investment and productivity, and elevated inflation. The hawkish stance aligns with EconWatch's USA 2026-Q4 GDP nowcast of 2.65% QoQ SAAR (+0.57pp 45D, led by Goods Imports +0.37pp in 2026-10), 2.90% +4Q CPI, and 4.92% +4Q 10Y yield projections.",
+      "takeaway": "Voting 12–0 on December 9, the FOMC lifted the federal funds target range by 25bp to 4.00%–4.25%, citing strong economic expansion, resilient domestic spending, robust capital investment and productivity, and elevated inflation. The hawkish stance aligns with EconWatch's USA 2026-Q4 GDP nowcast of 2.65% SAAR (+0.39pp 45D, led by Goods Imports +0.34pp in 2026-10), 2.90% +4Q CPI, and 4.91% +4Q 10Y yield projections, alongside USA.PMI_MFG_SURVEY jumping to 15.9 (+8.1 vs. prior 7.8) in 2026-12.",
       "tags": [
         "USA",
         "FOMC",
@@ -1213,15 +1257,15 @@
       ]
     },
     {
-      "headline": "US November Headline CPI Dips -0.1% MoM to 3.7% YoY on Energy Drop; Core Moderates to +0.2% MoM",
+      "headline": "US November Final Demand PPI Dips -0.1% MoM on Gasoline Drop as Services Rise +0.5%",
       "region": "United States",
       "source": "U.S. Bureau of Labor Statistics",
-      "publishedDate": "2026-12-10",
-      "url": "https://www.bls.gov/news.release/cpi.nr0.htm",
-      "takeaway": "Released December 10, US CPI-U edged down 0.1% MoM SA in November (after +0.4% in October) as energy fell 4.6% MoM (-8.6% gasoline), holding headline inflation at 3.7% YoY while core CPI moderated to +0.2% MoM (2.9% YoY). The energy-led cooling aligns with Brent crude falling 8.51% 1W (-10.27% 1M) to $82.51/bbl in EconWatch's Global Pulse (2026-12-15) and the 2.90% +4Q US CPI projection.",
+      "publishedDate": "2026-12-15",
+      "url": "https://www.bls.gov/news.release/ppi.nr0.htm",
+      "takeaway": "BLS reported December 15 that US final demand PPI slipped -0.1% MoM SA in November (+5.7% YoY) as final demand goods fell -1.4% on lower gasoline prices while final demand services climbed +0.5%, following November CPI-U at -0.1% MoM (+3.7% YoY). In EconWatch (2026-12-16), USA.PPI_HEADLINE eased to 5.74% YoY (-0.57pp vs. prior 6.31%; -0.12% MoM, improving), while Global Pulse shows Brent crude down -9.98% 1M (-2.32% 1W) to $82.80 (2026-12-16) and NY Fed GSCPI still Stressed at 1.079 (2026-11).",
       "tags": [
         "USA",
-        "CPI",
+        "PPI",
         "Inflation",
         "Energy",
         "BLS"
@@ -1233,56 +1277,12 @@
       "source": "Statistics Canada",
       "publishedDate": "2026-12-14",
       "url": "https://www150.statcan.gc.ca/n1/daily-quotidien/261214/dq261214a-eng.htm",
-      "takeaway": "Statistics Canada reported December 14 that November headline CPI slowed to 2.4% YoY from 3.1% in October (-0.6% MoM NSA, -0.3% MoM SA) as gasoline fell 13.6% MoM, while CPI excluding gasoline eased to 2.0% YoY alongside softer core measures. Following the Bank of Canada's December 9 25bp hike to 2.75% (dropping further-hike guidance), EconWatch's Canada 2026-Q4 GDP nowcast stands at 2.67% QoQ SAAR (-0.93pp 45D, weighed by 2026-09 Quarterly Real GDP Release -0.59pp) with a 2.62% +4Q CPI forecast.",
+      "takeaway": "Statistics Canada reported December 14 that November headline CPI slowed to 2.4% YoY from 3.1% in October (-0.6% MoM NSA, -0.3% MoM SA) as gasoline fell 13.6% MoM, while CPI excluding gasoline eased to 2.0% YoY alongside softer core measures. Following the Bank of Canada's December 9 25bp hike to 2.75%, EconWatch records Canada with the largest 45D 2026-Q4 GDP downgrade (-0.41pp to 2.66% SAAR, weighed by Industrial Production -0.41pp in 2026-09) and a 2.62% +4Q CPI forecast.",
       "tags": [
         "CAN",
         "CPI",
         "BoC",
         "Inflation"
-      ]
-    },
-    {
-      "headline": "China November Industrial Output Slows to 4.6% YoY and Retail Sales Edge Up 0.5% YoY",
-      "region": "China",
-      "source": "National Bureau of Statistics of China",
-      "publishedDate": "2026-12-15",
-      "url": "https://english.www.gov.cn/archive/statistics/202612/15/content_WS6b20a47ac6d00ca5f9a0eeaf.html",
-      "takeaway": "China's NBS reported December 15 that November industrial value-added output grew 4.6% YoY (+0.31% MoM) and retail sales rose just 0.5% YoY while Jan–Nov fixed-asset investment contracted 8.9% YoY, even as goods imports and exports climbed 27.8% YoY. In EconWatch, China's native YoY-only 2026-Q4 GDP nowcast stands at 4.66% YoY (0.80% +4Q CPI, 1.65% +4Q 10Y yield), while Copper fell 3.31% 1W (-6.46% 1M) to $11,671.27 (2026-12-15).",
-      "tags": [
-        "CHN",
-        "IndustrialProduction",
-        "RetailSales",
-        "Growth"
-      ]
-    },
-    {
-      "headline": "Global PMI Signals Weakest Inflation Since February Yet ~4% Price Pressures Persist",
-      "region": "Global PMI",
-      "source": "S&P Global Market Intelligence",
-      "publishedDate": "2026-12-10",
-      "url": "https://www.spglobal.com/market-intelligence/en/news-insights/research/2026/12/global-pmi-signals-weakest-inflation-since-february-but-seller-pricing-power-keeps-price-elevated",
-      "takeaway": "S&P Global's December 10 PMI commentary notes global selling-price inflation eased to its slowest pace since February yet still points to ~4% consumer inflation across major developed economies as seller pricing power and supply bottlenecks linger despite softer activity and hiring. In EconWatch, Sweden's manufacturing survey lifted its 2026-Q4 nowcast (+0.45pp 45D to 3.07% SAAR via PMI_MFG_SURVEY +0.16pp in 2026-11) while the Riksbank held at 2.00% (2026-12-15), and NY Fed GSCPI stayed Stressed at 1.079 (2026-11).",
-      "tags": [
-        "PMI",
-        "Global",
-        "Inflation",
-        "SWE",
-        "GSCPI"
-      ]
-    },
-    {
-      "headline": "Central Bank Super-Week: ECB, BoE & BoJ Decisions Plus Flash PMIs Test US Growth Edge",
-      "region": "Global",
-      "source": "Brown Brothers Harriman",
-      "publishedDate": "2026-12-14",
-      "url": "https://www.bbh.com/us/en/insights/blog/mind-on-the-markets/Drivers-for-the-Week-of-December-14-2026.html",
-      "takeaway": "BBH highlights the December 17–18 ECB, BoE, and BoJ rate decisions—all expected to hike 25bp—alongside Wednesday's global flash PMIs, US retail sales/PPI, and UK CPI/jobs data after last week's Fed and BoC hikes and SNB hold. In EconWatch, Euro Area (1.04% SAAR, +0.66pp 45D), UK (2.00% SAAR, +0.49pp 45D), and Japan (0.86% SAAR, +0.22pp 45D) all logged positive 45D 2026-Q4 GDP upgrades, even as EA20.OECD_CLI declined to 95.8 (-0.7, 2026-11) and UK unemployment rose to 4.70% (2026-09).",
-      "tags": [
-        "EA20",
-        "GBR",
-        "JPN",
-        "CentralBanks",
-        "PMI"
       ]
     }
   ],
