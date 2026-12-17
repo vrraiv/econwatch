@@ -3,9 +3,19 @@ const DEFAULT_GH_REPO = "vrraiv/econwatch";
 const DEFAULT_GH_WORKFLOW = "econwatch-refresh.yml";
 const NY_TIME_ZONE = "America/New_York";
 
-const CRON_DAILY_7AM_UTC_CANDIDATES = new Set(["0 11 * * *", "0 12 * * *"]);
+const CRON_DAILY_FULL_UTC_CANDIDATES = new Set([
+  "0,30 11,12,13 * * *",
+  "0 11 * * *",
+  "0 12 * * *",
+  "30 12 * * *",
+  "30 13 * * *",
+]);
 const CRON_MARKETS_EOD = "0 22 * * 1-5";
-const CRON_NA_FAST_UTC_CANDIDATES = new Set(["15 13 * * 1-5", "15 14 * * 1-5"]);
+const CRON_NA_FAST_UTC_CANDIDATES = new Set([
+  "15 13,14 * * 1-5",
+  "15 13 * * 1-5",
+  "15 14 * * 1-5",
+]);
 
 interface WorkerEnv extends Env {
   GH_WORKFLOW_TOKEN?: string;
@@ -41,18 +51,24 @@ export function resolveScheduledDispatch(
     return { mode: "markets_only", edition: "auto", open_pr: "false" };
   }
 
-  // DST-aware 7:00 AM America/New_York daily full refresh:
-  // both 11:00 UTC (EDT) and 12:00 UTC (EST) fire; only the one matching 07:00 NY dispatches.
-  // Mon & Thu also generate, enrich via Gemini 4 Neon, verify, and auto-merge the weekly report PR.
-  if (CRON_DAILY_7AM_UTC_CANDIDATES.has(cron)) {
+  // DST-aware daily full refresh:
+  // - Mon & Thu at 8:30 AM America/New_York (post-BoE 7:00 AM & post-ECB 8:15 AM ET):
+  //   mode=full, open_pr=true (runs Gemini 4 Neon newsScan + verify_summary.py + auto-merge).
+  // - Tue, Wed, Fri, Sat, Sun at 7:00 AM America/New_York:
+  //   mode=full, open_pr=false (full data + 23-economy forecast refresh, no Gemini / PR).
+  if (CRON_DAILY_FULL_UTC_CANDIDATES.has(cron)) {
     const { weekday, hour, minute } = getNewYorkClock(scheduledTimeMs);
+    if (weekday === "Mon" || weekday === "Thu") {
+      if (hour === 8 && minute === 30) {
+        return {
+          mode: "full",
+          edition: weekday === "Mon" ? "mon" : "thu",
+          open_pr: "true",
+        };
+      }
+      return null;
+    }
     if (hour === 7 && minute === 0) {
-      if (weekday === "Mon") {
-        return { mode: "full", edition: "mon", open_pr: "true" };
-      }
-      if (weekday === "Thu") {
-        return { mode: "full", edition: "thu", open_pr: "true" };
-      }
       return { mode: "full", edition: "auto", open_pr: "false" };
     }
     return null;
