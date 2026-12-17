@@ -269,3 +269,10 @@ def test_enrich_and_verify_flags_unverified_and_falls_back_on_503(tmp_path: Path
     assert "[UNVERIFIED - NEEDS REVIEW]" in draft_path.read_text(encoding="utf-8")
     # Unverified run must NOT silently overwrite reports/weekly/<ID>.json
     assert json.loads(report_path.read_text(encoding="utf-8"))["newsScan"] == []
+
+
+def test_root_and_web_wrangler_crons_stay_in_sync() -> None:
+    root_cfg = json.loads((_REPO_ROOT / "wrangler.jsonc").read_text(encoding="utf-8"))
+    web_cfg = json.loads((_REPO_ROOT / "web" / "wrangler.jsonc").read_text(encoding="utf-8"))
+    assert root_cfg["triggers"]["crons"] == web_cfg["triggers"]["crons"]
+    assert len(web_cfg["triggers"]["crons"]) == 3
