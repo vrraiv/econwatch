@@ -276,3 +276,14 @@ def test_root_and_web_wrangler_crons_stay_in_sync() -> None:
     web_cfg = json.loads((_REPO_ROOT / "web" / "wrangler.jsonc").read_text(encoding="utf-8"))
     assert root_cfg["triggers"]["crons"] == web_cfg["triggers"]["crons"]
     assert len(web_cfg["triggers"]["crons"]) == 3
+
+
+def test_prompts_enforce_shared_ecb_rate_and_effective_date_guardrails() -> None:
+    from enrich_weekly_report import _build_draft_prompt, _build_news_scan_prompt
+
+    metrics = _sample_metrics()
+    news_prompt = _build_news_scan_prompt(metrics)
+    draft_prompt = _build_draft_prompt(metrics, [])
+    for prompt in (news_prompt, draft_prompt):
+        assert "ECB deposit facility rate" in prompt
+        assert "effective date" in prompt.lower()
