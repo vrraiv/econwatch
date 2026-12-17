@@ -358,7 +358,14 @@ def _build_news_scan_prompt(metrics: dict[str, Any]) -> str:
         "agency, S&P Global PMI, Reuters, Bloomberg, FT, or institutional research URLs; NEVER redirect links), "
         "`takeaway` (2 concise sentences summarizing the external event and briefly noting how it connects "
         "to EconWatch context below without inventing EconWatch numbers), and `tags` (3-5 short strings).\n"
-        "- Every date must fall within the edition window.\n\n"
+        "- Every date must fall within the edition window.\n"
+        "- SHARED MONETARY-UNION POLICY RATES: All Eurozone members (`DEU`, `FRA`, `ITA`, `ESP`, `NLD`, `BEL`, "
+        "`AUT`, `IRL`, `FIN`, `PRT`) share the single ECB deposit facility rate (`EA20`). NEVER describe a "
+        "Eurozone member's `POLICY_RATE` as a separate national policy rate or say the ECB moved past a member's rate.\n"
+        "- ANNOUNCEMENT DATE VS. EFFECTIVE DATE: Central bank decisions often take effect days after announcement "
+        "(e.g., ECB announced Dec 17, effective Dec 23). Always distinguish announcement dates from effective dates "
+        "when comparing press releases against EconWatch `POLICY_RATE` (which tracks the live effective rate and "
+        "remains at the prior level until the effective date).\n\n"
         f"EconWatch context:\n```json\n{context_blob}\n```"
     )
 
@@ -396,7 +403,10 @@ def _build_draft_prompt(
         "5. In `### What Others Are Saying`, summarize each item from the `newsScan` JSON below with clickable "
         "Markdown citations (`[Source](url)`).\n"
         "6. Keep the briefing concise, institutional, and scannable (lead summary + bulleted highlights + compact "
-        "Markdown table of top forecast upgrades/downgrades with their top Banbura–Modugno driver).\n\n"
+        "Markdown table of top forecast upgrades/downgrades with their top Banbura–Modugno driver).\n"
+        "7. Treat Eurozone members (`DEU`, `FRA`, `ITA`, `ESP`, `NLD`, `BEL`, `AUT`, `IRL`, `FIN`, `PRT`) as sharing "
+        "the single ECB deposit facility rate (`EA20`), never separate national policy rates, and always distinguish "
+        "central bank announcement dates from effective dates when comparing decisions against live EconWatch `POLICY_RATE`.\n\n"
         f"Canonical `metrics.json`:\n```json\n{json.dumps(compact, indent=2)}\n```\n\n"
         f"Verified `newsScan` items:\n```json\n{json.dumps(news_scan, indent=2)}\n```"
     )
