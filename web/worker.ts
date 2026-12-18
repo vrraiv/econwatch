@@ -10,8 +10,14 @@ const CRON_DAILY_FULL_UTC_CANDIDATES = new Set([
   "30 12 * * *",
   "30 13 * * *",
 ]);
-const CRON_MARKETS_EOD = "0 22 * * 1-5";
+const CRON_MARKETS_EOD_CANDIDATES = new Set([
+  "0 22 * * mon-fri",
+  "0 22 * * 2-6",
+  "0 22 * * 1-5",
+]);
 const CRON_NA_FAST_UTC_CANDIDATES = new Set([
+  "15 13,14 * * mon-fri",
+  "15 13,14 * * 2-6",
   "15 13,14 * * 1-5",
   "15 13 * * 1-5",
   "15 14 * * 1-5",
@@ -47,7 +53,8 @@ export function resolveScheduledDispatch(
   scheduledTimeMs: number,
   cron: string,
 ): WorkflowDispatchSpec | null {
-  if (cron === CRON_MARKETS_EOD) {
+  const normalizedCron = cron.trim().toLowerCase();
+  if (CRON_MARKETS_EOD_CANDIDATES.has(normalizedCron)) {
     return { mode: "markets_only", edition: "auto", open_pr: "false" };
   }
 
@@ -56,7 +63,7 @@ export function resolveScheduledDispatch(
   //   mode=full, open_pr=true (runs Gemini 4 Neon newsScan + verify_summary.py + auto-merge).
   // - Tue, Wed, Fri, Sat, Sun at 7:00 AM America/New_York:
   //   mode=full, open_pr=false (full data + 23-economy forecast refresh, no Gemini / PR).
-  if (CRON_DAILY_FULL_UTC_CANDIDATES.has(cron)) {
+  if (CRON_DAILY_FULL_UTC_CANDIDATES.has(normalizedCron)) {
     const { weekday, hour, minute } = getNewYorkClock(scheduledTimeMs);
     if (weekday === "Mon" || weekday === "Thu") {
       if (hour === 8 && minute === 30) {
@@ -76,7 +83,7 @@ export function resolveScheduledDispatch(
 
   // DST-aware 9:15 AM America/New_York weekday North America fast refresh:
   // both 13:15 UTC (EDT) and 14:15 UTC (EST) fire; only the one matching 09:15 NY dispatches.
-  if (CRON_NA_FAST_UTC_CANDIDATES.has(cron)) {
+  if (CRON_NA_FAST_UTC_CANDIDATES.has(normalizedCron)) {
     const { hour, minute } = getNewYorkClock(scheduledTimeMs);
     if (hour === 9 && minute === 15) {
       return { mode: "north_america_fast", edition: "auto", open_pr: "false" };

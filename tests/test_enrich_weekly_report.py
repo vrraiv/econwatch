@@ -276,6 +276,9 @@ def test_root_and_web_wrangler_crons_stay_in_sync() -> None:
     web_cfg = json.loads((_REPO_ROOT / "web" / "wrangler.jsonc").read_text(encoding="utf-8"))
     assert root_cfg["triggers"]["crons"] == web_cfg["triggers"]["crons"]
     assert len(web_cfg["triggers"]["crons"]) == 3
+    # Cloudflare Cron Triggers use 1=SUN..7=SAT, so weekday crons must use mon-fri (never 1-5)
+    for expr in web_cfg["triggers"]["crons"]:
+        assert not expr.endswith(" 1-5"), f"Cloudflare interprets 1-5 as Sun-Thu: {expr}"
 
 
 def test_prompts_enforce_shared_ecb_rate_and_effective_date_guardrails() -> None:
