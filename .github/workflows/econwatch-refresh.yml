@@ -131,7 +131,7 @@ jobs:
         env:
           INPUT_EDITION: ${{ inputs.edition }}
 
-      - name: Run markets-only daily refresh (FX spot, yield curves/TP, FX valuations, global HF)
+      - name: Run markets-only daily refresh (FX spot, yield curves/TP, FX valuations, global HF, GaR)
         if: inputs.mode == 'markets_only'
         run: |
           uv run econwatch registry sync
@@ -139,9 +139,10 @@ jobs:
           uv run econwatch curves ingest
           uv run econwatch fx run
           uv run econwatch global update --group hf
+          uv run econwatch gar run
           uv run econwatch publish --r2
 
-      - name: Run North America fast refresh (US & Canada macro, CB rates, US/CAN curves & forecasts, FX, R2)
+      - name: Run North America fast refresh (US & Canada macro, CB rates, US/CAN curves & forecasts, FX, GaR, R2)
         if: inputs.mode == 'north_america_fast'
         run: |
           uv run econwatch registry sync
@@ -158,9 +159,10 @@ jobs:
           uv run econwatch forecast run --country CAN
           uv run econwatch fx run
           uv run econwatch global update --group hf
+          uv run econwatch gar run
           uv run econwatch publish --r2
 
-      - name: Run full refresh (macro, curves, 23-economy forecasts, FX, global, tests, R2)
+      - name: Run full refresh (macro, curves, 23-economy forecasts, FX, global, GaR, tests, R2)
         if: inputs.mode == 'full'
         run: |
           uv run econwatch registry sync
@@ -170,6 +172,7 @@ jobs:
           uv run econwatch forecast run --tier CORE
           uv run econwatch fx run
           uv run econwatch global update --group all
+          uv run econwatch gar run
           uv run pytest -v
           uv run econwatch publish --r2
 

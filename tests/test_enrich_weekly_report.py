@@ -290,3 +290,49 @@ def test_prompts_enforce_shared_ecb_rate_and_effective_date_guardrails() -> None
     for prompt in (news_prompt, draft_prompt):
         assert "ECB deposit facility rate" in prompt
         assert "effective date" in prompt.lower()
+
+
+@respx.mock
+def test_neon_uses_32k_token_budget_and_retries_thought_only_empty_response(tmp_path: Path) -> None:
+    from enrich_weekly_report import DEFAULT_HTTP_TIMEOUT_SEC, DEFAULT_MAX_OUTPUT_TOKENS, call_gemini
+
+    assert DEFAULT_MAX_OUTPUT_TOKENS >= 32768
+    assert DEFAULT_HTTP_TIMEOUT_SEC >= 300.0
+
+    thought_only_payload = {
+        "candidates": [
+            {
+                "content": {"parts": [{"text": "long internal reasoning...", "thought": True}]},
+                "finishReason": "MAX_TOKENS",
+            }
+        ],
+        "usageMetadata": {"thoughtsTokenCount": 8192},
+    }
+    route = respx.post(f"{GEMINI_API_BASE}/gemini-4-neon:generateContent").mock(
+        side_effect=[
+            httpx.Response(200, json=thought_only_payload),
+            httpx.Response(200, json=_gemini_response("Recovered output", thought="concise thought")),
+        ]
+    )
+
+    with httpx.Client() as client:
+        text, _, used_model = call_gemini(
+            client,
+            "test-key",
+            "Draft briefing",
+            models=["gemini-4-neon", "gemini-3.8-flash"],
+        )
+
+    assert route.call_count == 2
+    assert used_model == "gemini-4-neon"
+    assert text == "Recovered output"
+    sent_body = json.loads(route.calls[0].request.content.decode("utf-8"))
+    assert sent_body["generationConfig"]["maxOutputTokens"] == DEFAULT_MAX_OUTPUT_TOKENS
+
+
+def test_refresh_workflow_runs_gar_across_all_data_modes() -> None:
+    wf_text = (_REPO_ROOT / ".github" / "workflows" / "econwatch-refresh.yml").read_text(
+        encoding="utf-8"
+    )
+    assert wf_text.count("uv run econwatch gar run") == 3
+

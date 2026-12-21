@@ -39,6 +39,10 @@ from verify_summary import verify_draft
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 DEFAULT_PRIMARY_MODEL = "gemini-4-neon"
 DEFAULT_FALLBACK_MODEL = "gemini-3.8-flash"
+# Gemini 4 Neon counts internal `thought` tokens toward `maxOutputTokens`; 32,768 tokens and
+# a 300s read timeout prevent premature truncation or 120s ReadTimeouts on 7-day Monday editions.
+DEFAULT_MAX_OUTPUT_TOKENS = 32768
+DEFAULT_HTTP_TIMEOUT_SEC = 300.0
 REDIRECT_HOSTS = {
     "vertexaisearch.cloud.google.com",
     "grounding.googleapis.com",
@@ -142,8 +146,9 @@ def call_gemini(
     models: list[str],
     use_search: bool = False,
     system_instruction: str | None = None,
-    max_output_tokens: int = 8192,
+    max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
     temperature: float = 0.1,
+    timeout_sec: float = DEFAULT_HTTP_TIMEOUT_SEC,
 ) -> tuple[str, dict[str, Any], str]:
     """Call Gemini REST API with ordered model fallback; returns (text, raw_payload, model_used)."""
     body: dict[str, Any] = {
@@ -158,6 +163,7 @@ def call_gemini(
     if use_search:
         body["tools"] = [{"google_search": {}}]
 
+    req_timeout = httpx.Timeout(timeout_sec, connect=20.0)
     last_err: Exception | None = None
     for model in models:
         for attempt in range(2):
@@ -169,10 +175,14 @@ def call_gemini(
                         "Content-Type": "application/json",
                     },
                     json=body,
-                    timeout=120.0,
+                    timeout=req_timeout,
                 )
             except httpx.HTTPError as exc:
                 last_err = exc
+                print(
+                    f"[enrich_weekly_report] {model} attempt {attempt + 1}/2 transport error: {exc!r}",
+                    file=sys.stderr,
+                )
                 if attempt == 0:
                     time.sleep(2.0)
                     continue
@@ -183,10 +193,29 @@ def call_gemini(
                 text = _extract_response_text(payload)
                 if text:
                     return text, payload, model
-                last_err = GeminiAPIError(200, f"Empty text response from {model}")
+                cands = payload.get("candidates") or []
+                finish_reason = cands[0].get("finishReason") if cands else None
+                usage = payload.get("usageMetadata") or {}
+                detail = (
+                    f"Empty text response from {model} "
+                    f"(finishReason={finish_reason}, usageMetadata={usage})"
+                )
+                last_err = GeminiAPIError(200, detail)
+                print(
+                    f"[enrich_weekly_report] {model} attempt {attempt + 1}/2: {detail}",
+                    file=sys.stderr,
+                )
+                if attempt == 0:
+                    time.sleep(2.0)
+                    continue
                 break
 
             last_err = GeminiAPIError(resp.status_code, resp.text[:400])
+            print(
+                f"[enrich_weekly_report] {model} attempt {attempt + 1}/2 HTTP {resp.status_code}: "
+                f"{resp.text[:240]}",
+                file=sys.stderr,
+            )
             if resp.status_code in {429, 500, 502, 503, 504} and attempt == 0:
                 time.sleep(3.0)
                 continue
@@ -472,7 +501,7 @@ def enrich_and_verify(
             news_prompt,
             models=models,
             use_search=True,
-            max_output_tokens=8192,
+            max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             temperature=0.1,
         )
         grounding_sources = _extract_grounding_sources(http, news_payload)
@@ -506,7 +535,7 @@ def enrich_and_verify(
                 prompt,
                 models=models,
                 use_search=False,
-                max_output_tokens=8192,
+                max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
                 temperature=0.0,
             )
             draft_text = _strip_outer_markdown_fence(raw_draft)

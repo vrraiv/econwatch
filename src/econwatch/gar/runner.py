@@ -466,11 +466,14 @@ def run_gar_pipeline(
         ews_panel = compute_ews_panel(cache, live_as_of)
         ews_rows_written = _persist_ews(conn, ews_panel.by_country, ews_panel.latest_pillars, run_id)
 
-        # 3. Optional Pseudo-OOS Backtest (runs BEFORE live predictions so causal conformal offsets stay in 1:1 parity)
+        # 3. Optional Pseudo-OOS Backtest (runs BEFORE live predictions so causal conformal offsets stay in 1:1 parity).
+        # Auto-bootstrap calibration backtest on cold warehouses when `gar_backtest_metrics` is empty.
         bt_metrics_written = 0
         bt_oos_written = 0
         conformal_by_h: dict[int, dict[float, float]] = {}
-        if run_backtest:
+        existing_bt_cnt = int(conn.execute("SELECT COUNT(*) FROM gar_backtest_metrics").fetchone()[0])
+        effective_run_backtest = run_backtest or (existing_bt_cnt == 0 and not countries_filter)
+        if effective_run_backtest:
             woqs = (4, 8, 13) if with_ablations else (13,)
             bt = run_gar_backtest(cache, fci_by_country, horizons=(1, 4), woq_list=woqs)
             conformal_by_h = bt.conformal_offsets
