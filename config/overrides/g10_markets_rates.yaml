@@ -86,7 +86,7 @@ series:
   - { country_iso: SWE, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^OMX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: SEK, transform: YOY_PCT }
   - { country_iso: SWE, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWD, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
-  - { country_iso: NOR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^OSEAX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: NOK, transform: YOY_PCT }
+  - { country_iso: NOR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "OBX.OL", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: NOK, transform: YOY_PCT }
   - { country_iso: NOR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: ENOR, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: NZL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^NZ50", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: NZD, transform: YOY_PCT }
