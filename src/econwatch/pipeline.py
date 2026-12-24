@@ -14,6 +14,7 @@ import polars as pl
 from econwatch.config import CompiledRegistryRow, Settings, get_settings
 from econwatch.connectors import get_connector
 from econwatch.connectors.base import RawObservation, write_bronze_snapshot
+from econwatch.connectors.cb_policy_rates import has_required_cb_credentials
 from econwatch.db.connection import connect_warehouse, export_gold_parquet
 from econwatch.quality.adjustments import compute_stl_adjusted_map
 from econwatch.quality.checks import (
@@ -267,6 +268,67 @@ def ingest_raw_observations(
     return len(all_eval), all_flags
 
 
+def _derived_depends_on(row: CompiledRegistryRow, touched_canonical_ids: set[str]) -> bool:
+    """Return True if a DERIVED row's LHS or RHS canonical input was refreshed in this run."""
+    meta = row.metadata_json or {}
+    lhs = meta.get("lhs_indicator")
+    rhs = meta.get("rhs_indicator")
+    c_iso = row.country_iso
+    return (
+        (bool(lhs) and f"{c_iso}.{lhs}" in touched_canonical_ids)
+        or (bool(rhs) and f"{c_iso}.{rhs}" in touched_canonical_ids)
+    )
+
+
+def _filter_computable_derived_rows(
+    conn: duckdb.DuckDBPyConnection,
+    derived_rows: list[CompiledRegistryRow],
+) -> list[CompiledRegistryRow]:
+    """Filter implicit DERIVED rows to pairs with active, unit-compatible upstream series."""
+    if not derived_rows:
+        return []
+    needed_cids: set[str] = set()
+    for r in derived_rows:
+        meta = r.metadata_json or {}
+        if meta.get("lhs_indicator"):
+            needed_cids.add(f"{r.country_iso}.{meta['lhs_indicator']}")
+        if meta.get("rhs_indicator"):
+            needed_cids.add(f"{r.country_iso}.{meta['rhs_indicator']}")
+    if not needed_cids:
+        return []
+
+    placeholders = ", ".join("?" for _ in needed_cids)
+    active_meta = {
+        row[0]: (row[1], row[2], row[3], row[4], int(row[5]))
+        for row in conn.execute(
+            f"""
+            SELECT r.canonical_id, r.provider, r.frequency, r.units, r.currency, s.obs_count
+            FROM v_selected_series s
+            JOIN series_registry r ON s.series_uid = r.series_uid
+            WHERE r.canonical_id IN ({placeholders})
+            """,
+            list(needed_cids),
+        ).fetchall()
+    }
+
+    eligible: list[CompiledRegistryRow] = []
+    for r in derived_rows:
+        meta = r.metadata_json or {}
+        formula = str(meta.get("formula", "")).lower()
+        lhs_cid = f"{r.country_iso}.{meta.get('lhs_indicator')}"
+        rhs_cid = f"{r.country_iso}.{meta.get('rhs_indicator')}"
+        if lhs_cid not in active_meta or rhs_cid not in active_meta:
+            continue
+        lp, lf, lu, lc, lcnt = active_meta[lhs_cid]
+        rp, rf, ru, rc, rcnt = active_meta[rhs_cid]
+        if lcnt <= 0 or rcnt <= 0:
+            continue
+        if formula in {"subtract", "add"} and (lp != rp or lf != rf or lu != ru or lc != rc):
+            continue
+        eligible.append(r)
+    return eligible
+
+
 def run_ingestion_pipeline(
     settings: Settings | None = None,
     *,
@@ -286,6 +348,8 @@ def run_ingestion_pipeline(
     for r in bundle.rows:
         if not r.is_active or r.publication_status == "NOT_PUBLISHED_IN_ECONOMY":
             continue
+        if not has_required_cb_credentials(r, cfg):
+            continue
         if tier and r.country_tier.upper() != tier.upper():
             continue
         if country_iso and r.country_iso.upper() != country_iso.upper():
@@ -300,19 +364,22 @@ def run_ingestion_pipeline(
     for r in selected_rows:
         by_provider.setdefault(r.provider, []).append(r)
 
-    # Always compute matching DERIVED series last after upstream providers finish
+    # Compute DERIVED series last, scoped strictly to touched upstream dependencies on provider runs
+    explicit_derived_only = bool(provider_filter and provider_filter.upper() == "DERIVED")
     derived_rows: list[CompiledRegistryRow] = by_provider.pop("DERIVED", [])
-    if not derived_rows and provider_filter is not None and provider_filter.upper() != "DERIVED":
-        # Recompute affected derived series whenever upstream components are refreshed
-        derived_rows = [
-            r
-            for r in bundle.rows
-            if r.provider == "DERIVED"
-            and r.is_active
-            and (not tier or r.country_tier.upper() == tier.upper())
-            and (not country_iso or r.country_iso.upper() == country_iso.upper())
-            and (not indicator_filter or r.indicator_code.upper() == indicator_filter.upper())
-        ]
+    if not derived_rows and provider_filter is not None and not explicit_derived_only:
+        touched_cids = {r.canonical_id for r in selected_rows if r.provider != "DERIVED"}
+        if touched_cids:
+            derived_rows = [
+                r
+                for r in bundle.rows
+                if r.provider == "DERIVED"
+                and r.is_active
+                and (not tier or r.country_tier.upper() == tier.upper())
+                and (not country_iso or r.country_iso.upper() == country_iso.upper())
+                and (not indicator_filter or r.indicator_code.upper() == indicator_filter.upper())
+                and _derived_depends_on(r, touched_cids)
+            ]
 
     parent_run_id = str(uuid.uuid4())
     scope_desc = f"tier={tier},country={country_iso},provider={provider_filter},indicator={indicator_filter}"
@@ -433,6 +500,8 @@ def run_ingestion_pipeline(
                 )
 
         # Compute declarative DERIVED canonical series after upstream providers succeed
+        if derived_rows and not explicit_derived_only:
+            derived_rows = _filter_computable_derived_rows(conn, derived_rows)
         if derived_rows:
             d_run_id = str(uuid.uuid4())
             d_started = datetime.now(UTC)

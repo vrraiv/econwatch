@@ -101,20 +101,19 @@ series:
   - { country_iso: FIN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EFNL, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: PRT, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "PSI20.LS", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: EUR, transform: YOY_PCT }
-  - { country_iso: PRT, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: PGAL, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: DNK, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^OMXC25", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: DKK, transform: YOY_PCT }
   - { country_iso: DNK, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EDEN, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: POL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EPOL, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
-  - { country_iso: CZE, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^PX", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: CZK, transform: YOY_PCT }
+  - { country_iso: CZE, indicator_code: EQUITY_INDEX, provider: OECD_DIRECT, provider_dataset: "OECD.SDD.STES,DSD_STES@DF_FINMARK", series_id: "CZE.M.SHARE.IX._Z._Z._Z._Z.N", priority_rank: 1, frequency: M, period_alignment: AVERAGE, seasonal_adj: NA, units: INDEX, currency: CZK, transform: YOY_PCT }
   - { country_iso: HUN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^BUX.BD", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: HUF, transform: YOY_PCT }
 
   - { country_iso: ISR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^TA125.TA", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: ILS, transform: YOY_PCT }
   - { country_iso: ISR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EIS, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: CHL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: ECH, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
-  - { country_iso: COL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: GXG, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: COL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: COLO, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: TWN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^TWII", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: TWD, transform: YOY_PCT }
   - { country_iso: TWN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWT, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
@@ -135,7 +134,8 @@ series:
 
   - { country_iso: PHL, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EPHE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
   - { country_iso: VNM, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: VNM, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
-  - { country_iso: ROU, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^BETI.RO", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: RON, transform: YOY_PCT }
+  - { country_iso: ROU, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "TVBETETF.RO", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: RON, transform: YOY_PCT }
   - { country_iso: PER, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EPU, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
-  - { country_iso: EGY, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EGPT, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
-  - { country_iso: NGA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: NGE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  # Single-country Egypt (EGPT) and Nigeria (NGE) ETFs were liquidated with no free Yahoo daily index feed
+  - { country_iso: EGY, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EGPT, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT, publication_status: NOT_PUBLISHED_IN_ECONOMY, is_active: false }
+  - { country_iso: NGA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: NGE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT, publication_status: NOT_PUBLISHED_IN_ECONOMY, is_active: false }

@@ -51,6 +51,17 @@ class _TransientCBError(Exception):
     pass
 
 
+def has_required_cb_credentials(row: CompiledRegistryRow, settings: Settings) -> bool:
+    """Return False when an optional API-key direct feed lacks its configured secret."""
+    if row.provider != "CB_POLICY_RATES":
+        return True
+    if row.series_id == "BOK_BASE_RATE":
+        return bool(settings.bok_api_key)
+    if row.series_id == "BANXICO_TARGET":
+        return bool(settings.banxico_token)
+    return True
+
+
 def parse_boe_iadb_csv(csv_text: str) -> dict[date, float]:
     """Parse Bank of England IADB CSV (`DATE,IUDBEDR` with `03 Jan 1995` dates)."""
     out: dict[date, float] = {}
@@ -235,13 +246,30 @@ class CBPolicyRatesConnector(BaseConnector):
         bis_code: str,
         min_dt: date,
     ) -> tuple[dict[date, float], int]:
+        """Fetch historical BIS daily policy-rate backbone; degrade non-fatally if BIS is down."""
         url = f"{BIS_CBPOL_V2_URL}/D.{bis_code}"
-        resp = self._get(
-            client,
-            url,
-            params={"startPeriod": min_dt.strftime("%Y-%m"), "format": "sdmx-json"},
-        )
-        return parse_bis_daily_sdmx_json(resp.json()), 1
+        try:
+            resp = self._get(
+                client,
+                url,
+                params={"startPeriod": min_dt.strftime("%Y-%m"), "format": "sdmx-json"},
+            )
+            return parse_bis_daily_sdmx_json(resp.json()), 1
+        except (_TransientCBError, httpx.HTTPError, ValueError, KeyError):
+            return {}, 1
+
+    def _fetch_rbi_html(self, client: httpx.Client) -> tuple[str, int]:
+        """Fetch rbi.org.in homepage HTML, falling back to Chrome TLS impersonation on WAF 403/418."""
+        try:
+            resp = self._get(client, RBI_HOME_URL)
+            return resp.text, 1
+        except (_TransientCBError, httpx.HTTPError):
+            from curl_cffi import requests as curl_requests
+
+            c_resp = curl_requests.get(RBI_HOME_URL, impersonate="chrome", timeout=20.0)
+            if c_resp.status_code >= 400:
+                raise RuntimeError(f"HTTP {c_resp.status_code} from {RBI_HOME_URL}") from None
+            return c_resp.text, 2
 
     def _fetch_series(
         self,
@@ -333,9 +361,9 @@ class CBPolicyRatesConnector(BaseConnector):
         if series_id == "RBI_POLICY_REPO":
             pts, r_bis = self._fetch_bis_daily_backbone(client, "IN", min_dt)
             reqs += r_bis
-            resp = self._get(client, RBI_HOME_URL)
-            reqs += 1
-            live_rate = parse_rbi_policy_repo_html(resp.text)
+            rbi_html, r_rbi = self._fetch_rbi_html(client)
+            reqs += r_rbi
+            live_rate = parse_rbi_policy_repo_html(rbi_html)
             if live_rate is None:
                 raise ValueError("Could not parse Policy Repo Rate from rbi.org.in")
             pts[today] = live_rate

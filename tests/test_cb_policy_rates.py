@@ -383,3 +383,93 @@ def test_registry_compiles_direct_policy_rates_and_daily_bis_fallbacks() -> None
         assert rows[0].provider == "BIS_SDMX"
         assert rows[0].series_id.startswith("D.")
         assert rows[0].priority_rank == 1
+
+
+@respx.mock
+def test_bis_503_outage_and_rbi_418_waf_do_not_block_direct_cb_rates(monkeypatch) -> None:
+    """When stats.bis.org returns 503 and rbi.org.in returns 418, direct BoC/BCB/RBI feeds still succeed."""
+    from types import SimpleNamespace
+
+    from curl_cffi import requests as curl_requests
+
+    for code in ("CA", "BR", "IN"):
+        respx.get(f"{BIS_CBPOL_V2_URL}/D.{code}").mock(
+            return_value=httpx.Response(503, text="Application is not available")
+        )
+    respx.get(BOC_VALET_V39079_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={"observations": [{"d": "2026-12-23", "V39079": {"v": "2.75"}}]},
+        )
+    )
+    respx.get(BCB_SELIC_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json=[{"data": "23/12/2026", "valor": "13.75"}],
+        )
+    )
+    respx.get(RBI_HOME_URL).mock(return_value=httpx.Response(418, text="WAF challenge"))
+    monkeypatch.setattr(
+        curl_requests,
+        "get",
+        lambda *args, **kwargs: SimpleNamespace(
+            status_code=200,
+            text="<table><tr><td>Policy Repo Rate</td><td>: 6.00%</td></tr></table>",
+        ),
+    )
+
+    connector = CBPolicyRatesConnector(Settings(bok_api_key=None, banxico_token=None))
+    result = connector.fetch_batch(
+        [
+            _make_row("CAN", "BOC_TARGET"),
+            _make_row("BRA", "BCB_SELIC_TARGET"),
+            _make_row("IND", "RBI_POLICY_REPO"),
+        ],
+        start_date=date(1995, 1, 1),
+    )
+    assert not result.failed_uids
+    assert len(result.succeeded_uids) == 3
+
+
+def test_optional_cb_keys_and_derived_dependency_gating_and_equity_tickers() -> None:
+    from econwatch.connectors.cb_policy_rates import has_required_cb_credentials
+    from econwatch.pipeline import _derived_depends_on
+    from econwatch.registry import compile_registry
+
+    bundle = compile_registry()
+    cfg_no_keys = Settings(bok_api_key=None, banxico_token=None)
+    cfg_with_keys = Settings(bok_api_key="k1", banxico_token="k2")
+
+    cb_rows = [r for r in bundle.rows if r.provider == "CB_POLICY_RATES" and r.is_active]
+    assert len(cb_rows) == 9
+    assert len([r for r in cb_rows if has_required_cb_credentials(r, cfg_no_keys)]) == 7
+    assert len([r for r in cb_rows if has_required_cb_credentials(r, cfg_with_keys)]) == 9
+
+    # DERIVED series never trigger on pure market or policy-rate runs
+    derived_rows = [r for r in bundle.rows if r.provider == "DERIVED" and r.is_active]
+    market_cids = {
+        r.canonical_id
+        for r in bundle.rows
+        if r.provider in {"YFINANCE", "CB_POLICY_RATES"} and r.is_active
+    }
+    assert not any(_derived_depends_on(d, market_cids) for d in derived_rows)
+    assert any(_derived_depends_on(d, {"DEU.GDP_GFCF_REAL"}) for d in derived_rows)
+
+    # Dead YFINANCE tickers are retired/replaced by live feeds
+    active_yf_ids = {
+        r.series_id
+        for r in bundle.rows
+        if r.provider == "YFINANCE" and r.is_active and r.publication_status == "ACTIVE"
+    }
+    for dead in ("^OSEAX", "GXG", "PGAL", "^PX", "^BETI.RO", "EGPT", "NGE"):
+        assert dead not in active_yf_ids
+    for live in ("OBX.OL", "COLO", "TVBETETF.RO", "PSI20.LS"):
+        assert live in active_yf_ids
+
+    cze_eq = [
+        r for r in bundle.rows if r.canonical_id == "CZE.EQUITY_INDEX" and r.is_active
+    ]
+    assert len(cze_eq) == 1
+    assert cze_eq[0].provider == "OECD_DIRECT"
+    assert cze_eq[0].series_id == "CZE.M.SHARE.IX._Z._Z._Z._Z.N"
+
