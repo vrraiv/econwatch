@@ -229,6 +229,13 @@ def evaluate_series_hygiene(
     for o in sorted_inc:
         val_can = o.value_raw * row.scale_multiplier
         if o.vintage_date is not None:
+            # Skip unchanged non-vintage daily market points (prevents float-jitter DB churn)
+            if (
+                row.provider == "YFINANCE"
+                and o.obs_date in stored_history
+                and abs(stored_history[o.obs_date] - val_can) <= 1e-5
+            ):
+                continue
             v_dt = o.vintage_date
         elif o.obs_date not in stored_history:
             # Initial historical backfill gets baseline epoch unless it's a recent release

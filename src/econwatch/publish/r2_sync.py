@@ -18,6 +18,9 @@ import duckdb
 from econwatch.config import Settings, get_settings
 
 SHORT_TTL_REL_PATHS = {"manifest.json", "reports/weekly_index.json"}
+# Wrangler CLI enforces a 300 MiB hard cap per `r2 object put`. Split archives >250 MiB into 200 MiB chunks.
+MAX_SINGLE_R2_UPLOAD_BYTES = 250 * 1024 * 1024
+R2_CHUNK_BYTES = 200 * 1024 * 1024
 
 
 def _sha256_file(path: Path) -> str:
@@ -179,14 +182,74 @@ def _gzip_decompress(src: Path, dst: Path) -> int:
     return dst.stat().st_size
 
 
+def compact_warehouse_duckdb(src_path: Path, dst_path: Path) -> Path:
+    """Compact a DuckDB warehouse into a fresh file, reclaiming freed pages and pruning YFINANCE vintage bloat."""
+    from econwatch.db.connection import get_schema_sql
+
+    with duckdb.connect(str(src_path)) as src_conn:
+        src_conn.execute("CHECKPOINT;")
+        src_tables = [
+            r[0]
+            for r in src_conn.execute(
+                "SELECT table_name FROM duckdb_tables() WHERE NOT internal"
+            ).fetchall()
+        ]
+
+    # Full EconWatch warehouse compaction via canonical schema + BY NAME copy
+    if "observations" in src_tables and "series_registry" in src_tables:
+        if dst_path.exists():
+            dst_path.unlink()
+        dst_conn = duckdb.connect(str(dst_path))
+        try:
+            dst_conn.execute(get_schema_sql())
+            escaped = src_path.resolve().as_posix().replace("'", "''")
+            dst_conn.execute(f"ATTACH '{escaped}' AS src_db (READ_ONLY);")
+            dst_tables = {
+                r[0]
+                for r in dst_conn.execute(
+                    "SELECT table_name FROM duckdb_tables() WHERE database_name = 'memory' OR database_name != 'src_db'"
+                ).fetchall()
+            }
+            for tbl in src_tables:
+                if tbl not in dst_tables:
+                    continue
+                if tbl == "observations":
+                    # Prune duplicate non-latest YFINANCE float-jitter vintages and normalize to baseline epoch
+                    dst_conn.execute(
+                        "INSERT INTO observations BY NAME SELECT * FROM src_db.observations "
+                        "WHERE NOT (split_part(series_uid, '.', 3) = 'YFINANCE' AND is_latest_vintage = FALSE)"
+                    )
+                    dst_conn.execute(
+                        "UPDATE observations SET vintage_date = DATE '1900-01-01' "
+                        "WHERE split_part(series_uid, '.', 3) = 'YFINANCE' AND vintage_date != DATE '1900-01-01'"
+                    )
+                else:
+                    dst_conn.execute(f"INSERT INTO {tbl} BY NAME SELECT * FROM src_db.{tbl}")
+            dst_conn.execute("DETACH src_db;")
+            dst_conn.execute("CHECKPOINT;")
+        finally:
+            dst_conn.close()
+        return dst_path
+
+    # Non-standard / minimal DuckDB (e.g. unit test fixtures): copy checkpointed file directly
+    shutil.copy2(src_path, dst_path)
+    return dst_path
+
+
 def push_warehouse_to_r2(
     settings: Settings | None = None,
     *,
     bucket_name: str = "econwatch-data",
     prefix: str = "_warehouse",
     include_manual: bool = True,
+    max_single_bytes: int = MAX_SINGLE_R2_UPLOAD_BYTES,
+    chunk_bytes: int = R2_CHUNK_BYTES,
 ) -> dict[str, Any]:
-    """Checkpoint DuckDB, gzip-compress, and upload private warehouse snapshot to Cloudflare R2."""
+    """Compact DuckDB, gzip-compress, and upload private warehouse snapshot to Cloudflare R2.
+
+    Automatically splits the compressed archive into multi-part chunks with a manifest if it
+    ever exceeds `max_single_bytes` (safely below Wrangler's 300 MiB single-object cap).
+    """
     cfg = settings or get_settings()
     if not cfg.warehouse_path.exists():
         raise FileNotFoundError(f"Warehouse database not found: {cfg.warehouse_path}")
@@ -196,27 +259,70 @@ def push_warehouse_to_r2(
     clean_prefix = prefix.strip("/")
 
     t0 = time.perf_counter()
-    # Flush any pending WAL frames into the main database file before archiving
-    with duckdb.connect(str(cfg.warehouse_path)) as conn:
-        conn.execute("CHECKPOINT;")
-
     uploaded: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="econwatch_wh_push_") as td:
         tmp_dir = Path(td)
 
+        compacted_db = compact_warehouse_duckdb(cfg.warehouse_path, tmp_dir / "econwatch.compacted.duckdb")
         db_gz = tmp_dir / "econwatch.duckdb.gz"
-        db_gz_bytes = _gzip_compress(cfg.warehouse_path, db_gz, compresslevel=3)
-        db_key = f"{clean_prefix}/econwatch.duckdb.gz"
-        _upload_one(
-            wrangler_cmd,
-            cwd,
-            bucket_name,
-            db_key,
-            db_gz,
-            cache_control="private, no-store",
-            content_type="application/gzip",
-        )
-        uploaded.append({"key": db_key, "bytes": db_gz_bytes})
+        db_gz_bytes = _gzip_compress(compacted_db, db_gz, compresslevel=6)
+
+        if db_gz_bytes <= max_single_bytes:
+            db_key = f"{clean_prefix}/econwatch.duckdb.gz"
+            _upload_one(
+                wrangler_cmd,
+                cwd,
+                bucket_name,
+                db_key,
+                db_gz,
+                cache_control="private, no-store",
+                content_type="application/gzip",
+            )
+            uploaded.append({"key": db_key, "bytes": db_gz_bytes})
+        else:
+            part_keys: list[str] = []
+            full_sha = _sha256_file(db_gz)
+            with db_gz.open("rb") as fin:
+                part_idx = 0
+                while True:
+                    buf = fin.read(chunk_bytes)
+                    if not buf:
+                        break
+                    part_path = tmp_dir / f"econwatch.duckdb.gz.part{part_idx:03d}"
+                    part_path.write_bytes(buf)
+                    part_key = f"{clean_prefix}/econwatch.duckdb.gz.part{part_idx:03d}"
+                    _upload_one(
+                        wrangler_cmd,
+                        cwd,
+                        bucket_name,
+                        part_key,
+                        part_path,
+                        cache_control="private, no-store",
+                        content_type="application/octet-stream",
+                    )
+                    part_keys.append(part_key)
+                    uploaded.append({"key": part_key, "bytes": len(buf)})
+                    part_idx += 1
+
+            manifest_payload = {
+                "format": "chunked",
+                "parts": part_keys,
+                "total_bytes": db_gz_bytes,
+                "sha256": full_sha,
+            }
+            manifest_path = tmp_dir / "econwatch.duckdb.manifest.json"
+            manifest_path.write_text(json.dumps(manifest_payload, indent=2), encoding="utf-8")
+            manifest_key = f"{clean_prefix}/econwatch.duckdb.manifest.json"
+            _upload_one(
+                wrangler_cmd,
+                cwd,
+                bucket_name,
+                manifest_key,
+                manifest_path,
+                cache_control="private, no-store",
+                content_type="application/json; charset=utf-8",
+            )
+            uploaded.append({"key": manifest_key, "bytes": manifest_path.stat().st_size})
 
         boc_csv = cfg.bronze_dir / "manual" / "boc_yield_curves.csv"
         if include_manual and boc_csv.exists():
@@ -265,7 +371,7 @@ def pull_warehouse_from_r2(
     include_manual: bool = True,
     allow_missing: bool = False,
 ) -> dict[str, Any]:
-    """Download private gzip-compressed DuckDB warehouse and manual archives from Cloudflare R2."""
+    """Download private gzip-compressed DuckDB warehouse (single or chunked) and manual archives from R2."""
     cfg = settings or get_settings()
     wrangler_cmd = _resolve_wrangler_cmd(cfg.repo_root)
     cwd = cfg.repo_root / "web" if (cfg.repo_root / "web").exists() else cfg.repo_root
@@ -276,16 +382,52 @@ def pull_warehouse_from_r2(
     with tempfile.TemporaryDirectory(prefix="econwatch_wh_pull_") as td:
         tmp_dir = Path(td)
 
-        db_key = f"{clean_prefix}/econwatch.duckdb.gz"
         db_gz = tmp_dir / "econwatch.duckdb.gz"
-        found_db = _download_one(
+        found_db = False
+        db_key_logged = f"{clean_prefix}/econwatch.duckdb.gz"
+
+        # Check for chunked warehouse manifest first (used only if compressed archive > 250 MiB)
+        manifest_key = f"{clean_prefix}/econwatch.duckdb.manifest.json"
+        manifest_path = tmp_dir / "econwatch.duckdb.manifest.json"
+        if _download_one(
             wrangler_cmd,
             cwd,
             bucket_name,
-            db_key,
-            db_gz,
-            allow_missing=allow_missing,
-        )
+            manifest_key,
+            manifest_path,
+            allow_missing=True,
+        ):
+            manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if manifest_data.get("format") == "chunked" and manifest_data.get("parts"):
+                with db_gz.open("wb") as fout:
+                    for part_idx, part_key in enumerate(manifest_data["parts"]):
+                        part_path = tmp_dir / f"part{part_idx:03d}"
+                        _download_one(
+                            wrangler_cmd,
+                            cwd,
+                            bucket_name,
+                            part_key,
+                            part_path,
+                            allow_missing=False,
+                        )
+                        with part_path.open("rb") as fin:
+                            shutil.copyfileobj(fin, fout, length=1024 * 1024)
+                expected_sha = manifest_data.get("sha256")
+                if expected_sha and _sha256_file(db_gz) != expected_sha:
+                    raise RuntimeError("Chunked DuckDB warehouse SHA-256 checksum mismatch after reassembly")
+                found_db = True
+                db_key_logged = manifest_key
+
+        if not found_db:
+            found_db = _download_one(
+                wrangler_cmd,
+                cwd,
+                bucket_name,
+                db_key_logged,
+                db_gz,
+                allow_missing=allow_missing,
+            )
+
         if found_db:
             # Remove any stale WAL file before swapping in the downloaded database file
             wal_path = Path(f"{cfg.warehouse_path}.wal")
@@ -294,7 +436,7 @@ def pull_warehouse_from_r2(
             db_raw_bytes = _gzip_decompress(db_gz, cfg.warehouse_path)
             downloaded.append(
                 {
-                    "key": db_key,
+                    "key": db_key_logged,
                     "compressed_bytes": db_gz.stat().st_size,
                     "restored_bytes": db_raw_bytes,
                 }

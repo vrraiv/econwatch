@@ -441,6 +441,95 @@ def test_standalone_weekly_index_and_r2_warehouse_roundtrip(
         "manifest.json": "abc123"
     }
 
+    # 3. Verify automatic multi-part chunked upload/reassembly when compressed archive exceeds threshold
+    fake_r2.clear()
+    chunk_push = r2_sync.push_warehouse_to_r2(
+        cfg_a, include_manual=False, max_single_bytes=64, chunk_bytes=64
+    )
+    assert "_warehouse/econwatch.duckdb.manifest.json" in fake_r2
+    assert any(k.endswith(".part000") for k in fake_r2)
+    assert len(chunk_push["objects"]) >= 3
+
+    repo_c = tmp_path / "repo_c"
+    cfg_c = Settings(
+        repo_root=repo_c,
+        config_dir=Path(__file__).resolve().parents[1] / "config",
+        data_dir=repo_c / "data",
+        web_data_dir=repo_c / "web" / "public" / "data" / "v1",
+    )
+    r2_sync.pull_warehouse_from_r2(cfg_c, include_manual=False)
+    with duckdb.connect(str(cfg_c.warehouse_path), read_only=True) as conn:
+        assert conn.execute("SELECT label FROM probe WHERE id = 1").fetchone() == ("econwatch-ok",)
+
+
+def test_yfinance_non_vintage_dedup_and_compaction(temp_settings: Settings) -> None:
+    """YFINANCE float jitter is skipped, dividend adjustments overwrite in place, and compaction prunes legacy duplicates."""
+    import duckdb
+
+    from econwatch.publish.r2_sync import compact_warehouse_duckdb
+
+    bundle = sync_registry_to_duckdb(temp_settings)
+    yf_row = next(r for r in bundle.rows if r.provider == "YFINANCE" and r.is_active)
+    row_map = {yf_row.series_uid: yf_row}
+
+    day1 = RawObservation(
+        yf_row.series_uid,
+        yf_row.canonical_id,
+        date(2026, 12, 1),
+        "2026-12-01",
+        12.979919,
+        vintage_date=date(1900, 1, 1),
+    )
+    day1_jitter = RawObservation(
+        yf_row.series_uid,
+        yf_row.canonical_id,
+        date(2026, 12, 1),
+        "2026-12-01",
+        12.979920,  # 1e-6 float jitter -> skipped
+        vintage_date=date(1900, 1, 1),
+    )
+    day1_div_adj = RawObservation(
+        yf_row.series_uid,
+        yf_row.canonical_id,
+        date(2026, 12, 1),
+        "2026-12-01",
+        12.850000,  # Ex-dividend adjustment -> replaces single 1900-01-01 row in place
+        vintage_date=date(1900, 1, 1),
+    )
+
+    with connect_warehouse(temp_settings, read_only=False) as conn:
+        n1, _ = ingest_raw_observations(conn, row_map, [day1], run_id="r1", ingestion_date=date(2026, 12, 2))
+        assert n1 == 1
+        n2, _ = ingest_raw_observations(conn, row_map, [day1_jitter], run_id="r2", ingestion_date=date(2026, 12, 3))
+        assert n2 == 0
+        n3, _ = ingest_raw_observations(conn, row_map, [day1_div_adj], run_id="r3", ingestion_date=date(2026, 12, 4))
+        assert n3 == 1
+        rows = conn.execute(
+            "SELECT vintage_date, value_canonical FROM observations WHERE series_uid = ?",
+            [yf_row.series_uid],
+        ).fetchall()
+        assert rows == [(date(1900, 1, 1), 12.85)]
+
+        # Simulate legacy duplicate YFINANCE non-latest vintage and confirm compaction prunes it
+        conn.execute(
+            """
+            INSERT INTO observations (
+                series_uid, canonical_id, obs_date, period_label, vintage_date,
+                value_raw, value_canonical, is_latest_vintage, is_provisional, quality_status, run_id
+            ) VALUES (?, ?, DATE '2026-12-01', '2026-12-01', DATE '2026-12-03', 12.98, 12.98, FALSE, FALSE, 'OK', 'legacy')
+            """,
+            [yf_row.series_uid, yf_row.canonical_id],
+        )
+
+    compacted_path = temp_settings.warehouse_path.with_name("compacted.duckdb")
+    compact_warehouse_duckdb(temp_settings.warehouse_path, compacted_path)
+    with duckdb.connect(str(compacted_path), read_only=True) as conn:
+        c_rows = conn.execute(
+            "SELECT vintage_date, value_canonical, is_latest_vintage FROM observations WHERE series_uid = ?",
+            [yf_row.series_uid],
+        ).fetchall()
+        assert c_rows == [(date(1900, 1, 1), 12.85, True)]
+
 
 def test_national_accounts_qoq_saar_priority_and_release_surprise_alignment(tmp_path: Path) -> None:
     """Quarterly National Accounts default to QOQ_SAAR, annual/monthly fall back to YoY, and GDP surprises align on SAAR."""

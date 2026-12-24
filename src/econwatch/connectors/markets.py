@@ -146,7 +146,10 @@ class YFinanceConnector(BaseConnector):
                                     canonical_id=row.canonical_id,
                                     obs_date=obs_dt,
                                     period_label=label,
-                                    value_raw=val,
+                                    value_raw=round(val, 6),
+                                    # Daily market closes are non-vintage series; anchor to baseline
+                                    # epoch so ETF dividend adjustments update in place without bloat.
+                                    vintage_date=date(1900, 1, 1),
                                 )
                             )
                         res.succeeded_uids.add(row.series_uid)
