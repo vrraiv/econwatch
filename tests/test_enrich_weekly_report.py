@@ -162,7 +162,7 @@ def test_enrich_and_verify_resolves_redirects_and_repairs_numeric_mismatch(tmp_p
     bad_draft = (
         "### What Changed in Official Data\n"
         "- **United Kingdom (`GBR`, 2026-11, 2026-12-16)**: Headline CPI jumped to **9.99% YoY**.\n\n"
-        "### How CORE (23-Economy) Forecasts Moved & Top Banbura–Modugno Variable Drivers\n"
+        "### How CORE (24-Economy) Forecasts Moved & Top Banbura–Modugno Variable Drivers\n"
         "- **EA20 (`2026-Q4`)**: Upgraded **+0.56pp** to **1.04% SAAR**.\n\n"
         "### What Others Are Saying\n"
         "- UK inflation eased ([ONS](https://www.ons.gov.uk/economy/inflation/nov2026)).\n"
@@ -171,7 +171,7 @@ def test_enrich_and_verify_resolves_redirects_and_repairs_numeric_mismatch(tmp_p
         "### What Changed in Official Data\n"
         "- **United Kingdom (`GBR`, 2026-11, 2026-12-16)**: Headline CPI slowed to **3.58% YoY** "
         "(prior 3.65%, **-0.06pp**).\n\n"
-        "### How CORE (23-Economy) Forecasts Moved & Top Banbura–Modugno Variable Drivers\n"
+        "### How CORE (24-Economy) Forecasts Moved & Top Banbura–Modugno Variable Drivers\n"
         "- **EA20 (`2026-Q4`)**: Upgraded **+0.56pp** to **1.04% SAAR** (led by Industrial Production **+0.14pp**, 2026-10).\n\n"
         "### What Others Are Saying\n"
         "- UK inflation eased 3.6% YoY ([ONS](https://www.ons.gov.uk/economy/inflation/nov2026)).\n"
@@ -235,7 +235,7 @@ def test_enrich_and_verify_flags_unverified_and_falls_back_on_503(tmp_path: Path
     stubborn_bad_draft = (
         "### What Changed in Official Data\n"
         "- **United Kingdom (`GBR`, 2026-11)**: Headline CPI printed **88.88% YoY**.\n\n"
-        "### How CORE (23-Economy) Forecasts Moved & Top Banbura–Modugno Variable Drivers\n"
+        "### How CORE (24-Economy) Forecasts Moved & Top Banbura–Modugno Variable Drivers\n"
         "- **EA20 (`2026-Q4`)**: Nowcast at **1.04% SAAR**.\n\n"
         "### What Others Are Saying\n"
         "- Fed hiked ([Federal Reserve](https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm)).\n"

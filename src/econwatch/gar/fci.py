@@ -16,6 +16,7 @@ from econwatch.gar import (
     FULL_WINDOW_CURVE_ISOS,
     GAR_G10_ISOS,
     HIGH_INFL_RATE_ISOS,
+    PEGGED_USD_ISOS,
     SOVCISS_ISOS,
     USD_ETF_EQUITY_ISOS,
 )
@@ -444,7 +445,7 @@ def compute_country_fci(
     eq_rvol = causal_winsorized_realized_vol(eq_daily, grid)
     if eq_rvol.notna().sum() >= FCI_MIN_BURN_IN_WEEKS:
         vol_feats.append((0.45, _z_feature(eq_rvol)))
-    if iso3 != "SAU":
+    if iso3 not in PEGGED_USD_ISOS:
         fx_rvol = causal_winsorized_realized_vol(fx_daily, grid)
         if fx_rvol.notna().sum() >= FCI_MIN_BURN_IN_WEEKS:
             vol_feats.append((0.25, _z_feature(fx_rvol)))
@@ -465,7 +466,7 @@ def compute_country_fci(
     # ------------------------------------------------------------------
     ext_feats: list[tuple[float, pd.Series]] = []
     fx_w = _causal_weekly_3close_median(fx_daily, grid)
-    if fx_w.notna().sum() >= FCI_MIN_BURN_IN_WEEKS + 26 and iso3 != "SAU":
+    if fx_w.notna().sum() >= FCI_MIN_BURN_IN_WEEKS + 26 and iso3 not in PEGGED_USD_ISOS:
         fx_pos = fx_w.where(fx_w > 0)
         fx_ret26 = np.log(fx_pos / fx_pos.shift(26)) * 100.0
         # USA FX_SPOT_USD is DTWEXBGS (+ = stronger USD = tighter US FCI).

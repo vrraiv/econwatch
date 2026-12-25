@@ -34,6 +34,7 @@ _DFM_VAR_META: dict[str, tuple[str, int]] = {
     "PMI_MFG_SURVEY": ("Manufacturing Survey / PMI Proxy", 10),
     "YIELD_10Y": ("10Y Sovereign Yield", 1),
     "EQUITY_INDEX_LOG_MOM": ("Equity Market Return", 1),
+    "BRENT_OIL_LOG_MOM": ("Brent Crude Oil (MoM)", 1),
 }
 
 
@@ -210,6 +211,7 @@ def _prepare_dfm_inputs(
         "PMI_MFG_SURVEY",
         "YIELD_10Y",
         "EQUITY_INDEX_LOG_MOM",
+        "BRENT_OIL_LOG_MOM",
     ]
     sel_m = [
         c
