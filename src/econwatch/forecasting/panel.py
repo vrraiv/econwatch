@@ -55,6 +55,12 @@ def _to_log_diff_pct(s: pd.Series, periods: int = 1) -> pd.Series:
 
 
 FIXED_DL_TAU = 1.65  # Fixed Diebold-Li (2006) decay constant in years (~lambda=0.0505/mo)
+# Major oil/energy exporters receive Brent Crude (`USA.COMM_BRENT`) in their monthly DFM panel
+OIL_EXPORTER_DFM_ISOS: frozenset[str] = frozenset(
+    {"SAU", "NOR", "CAN", "BRA", "MEX", "COL", "ARE", "NGA"}
+)
+# Hard USD-pegged currencies: ignore Yahoo bilateral FX_SPOT_USD quote jitter in macro panels
+PEGGED_USD_ISOS: frozenset[str] = frozenset({"SAU", "ARE", "HKG"})
 
 
 def fit_fixed_tau_diebold_li(
@@ -341,7 +347,7 @@ def build_country_panel(
         eq_q = _resample_to_quarter_end(smap["EQUITY_INDEX"][3], "last")
         q_cols["EQUITY_YOY"] = _to_yoy_pct(eq_q, 4)
 
-    if "FX_SPOT_USD" in smap:
+    if "FX_SPOT_USD" in smap and country_iso not in PEGGED_USD_ISOS:
         fx_q = _resample_to_quarter_end(smap["FX_SPOT_USD"][3], "mean")
         q_cols["FX_YOY"] = _to_yoy_pct(fx_q, 4)
 
@@ -559,6 +565,8 @@ def build_country_panel(
     ]
 
     for code in monthly_growth_codes:
+        if code == "FX_SPOT_USD" and country_iso in PEGGED_USD_ISOS:
+            continue
         if code in smap and smap[code][0] in {"D", "W", "M"}:
             _, m_units, m_tfm, m_ser = smap[code]
             s_m = _resample_to_month_end(m_ser, "mean" if code != "EQUITY_INDEX" else "last")
@@ -568,6 +576,31 @@ def build_country_panel(
                 monthly_map[f"{code}_YOY"] = _to_yoy_pct(s_m, 12)
                 monthly_map[f"{code}_MOM"] = s_m.pct_change() * 100.0
                 monthly_map[f"{code}_LOG_MOM"] = _to_log_diff_pct(s_m, 1)
+
+    # Wire strictly causal monthly Brent Crude (`USA.COMM_BRENT`) into oil-exporter DFM panels
+    if country_iso in OIL_EXPORTER_DFM_ISOS:
+        brent_params: list[object] = ["USA.COMM_BRENT"]
+        brent_as_of_sql = ""
+        if as_of is not None:
+            brent_as_of_sql = "AND obs_date <= ?"
+            brent_params.append(as_of)
+        brent_rows = conn.execute(
+            f"""
+            SELECT obs_date, value_canonical
+            FROM v_gold_observations
+            WHERE canonical_id = ?
+              {brent_as_of_sql}
+            ORDER BY obs_date ASC
+            """,
+            brent_params,
+        ).fetchall()
+        if brent_rows:
+            brent_idx = pd.to_datetime([r[0] for r in brent_rows])
+            brent_ser = pd.Series([float(r[1]) for r in brent_rows], index=brent_idx).sort_index()
+            brent_ser = brent_ser[~brent_ser.index.duplicated(keep="last")]
+            brent_m = _resample_to_month_end(brent_ser, "mean")
+            monthly_map["BRENT_OIL_YOY"] = _to_yoy_pct(brent_m, 12)
+            monthly_map["BRENT_OIL_LOG_MOM"] = _to_log_diff_pct(brent_m, 1)
 
     for code in monthly_level_codes:
         if code in smap and smap[code][0] in {"D", "W", "M"}:

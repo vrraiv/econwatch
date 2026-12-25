@@ -418,5 +418,55 @@ def test_bvar_dampen_companion_preserves_varx_equilibrium_with_exog() -> None:
     assert np.allclose(eq_new, true_mu, atol=1e-4), f"VARX equilibrium drifted: {eq_new} vs {true_mu}"
 
 
+def test_saudi_arabia_forecast_expansion_brent_dfm_and_pegged_fx_guard() -> None:
+    """SAU is in 24-economy CORE, maps KSA/IMF IMTS trade, feeds causal Brent oil to DFM, and guards pegged FX."""
+    from econwatch.forecasting.models.dfm_nowcast import _DFM_VAR_META
+    from econwatch.forecasting.panel import OIL_EXPORTER_DFM_ISOS, PEGGED_USD_ISOS
+    from econwatch.forecasting.runner import FORECAST_CORE_ISOS, FORECAST_WAVE2_ISOS
+    from econwatch.gar import PEGGED_USD_ISOS as GAR_PEGGED_ISOS
+    from econwatch.gar import USD_ETF_EQUITY_ISOS
+    from econwatch.registry import compile_registry
+
+    assert "SAU" in FORECAST_WAVE2_ISOS
+    assert "SAU" in FORECAST_CORE_ISOS
+    assert len(FORECAST_CORE_ISOS) == 24
+    assert "SAU" in OIL_EXPORTER_DFM_ISOS
+    assert "BRENT_OIL_LOG_MOM" in _DFM_VAR_META
+    assert {"SAU", "ARE", "HKG"} <= PEGGED_USD_ISOS
+    assert {"SAU", "ARE", "HKG"} <= GAR_PEGGED_ISOS
+    assert "SAU" in USD_ETF_EQUITY_ISOS
+    assert "NOR" not in USD_ETF_EQUITY_ISOS
+
+    bundle = compile_registry()
+    sau_eq = [
+        r for r in bundle.rows if r.canonical_id == "SAU.EQUITY_INDEX" and r.is_active
+    ]
+    assert len(sau_eq) == 1
+    assert sau_eq[0].series_id == "KSA"
+    assert sau_eq[0].priority_rank == 1
+
+    # ARG and THA also promoted from broken 1-tick indices to full-history ETFs
+    for iso, etf in (("ARG", "ARGT"), ("THA", "THD")):
+        eq_rows = [r for r in bundle.rows if r.canonical_id == f"{iso}.EQUITY_INDEX" and r.is_active]
+        assert eq_rows and eq_rows[0].series_id == etf and eq_rows[0].priority_rank == 1
+
+    # Direct IMF IMTS live monthly trade overrides for SAU at Rank 1
+    for ind, sid in (
+        ("EXPORTS_GOODS", "SAU.XG_FOB_USD.G001.M"),
+        ("IMPORTS_GOODS", "SAU.MG_CIF_USD.G001.M"),
+        ("TRADE_BALANCE", "SAU.TBG_USD.G001.M"),
+    ):
+        rows = sorted(
+            [r for r in bundle.rows if r.canonical_id == f"SAU.{ind}" and r.is_active],
+            key=lambda r: r.priority_rank,
+        )
+        assert rows[0].provider == "IMF_SDMX"
+        assert rows[0].provider_dataset == "IMF.STA,IMTS"
+        assert rows[0].series_id == sid
+        assert rows[0].priority_rank == 1
+        assert abs(rows[0].scale_multiplier - 1e-9) < 1e-15
+
+
+
 
 

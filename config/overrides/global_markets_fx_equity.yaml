@@ -71,14 +71,14 @@ series:
   - { country_iso: IDN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^JKSE", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: IDR, transform: YOY_PCT }
   - { country_iso: IDN, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EIDO, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
-  - { country_iso: SAU, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^TASI.SR", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: SAR, transform: YOY_PCT }
-  - { country_iso: SAU, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: KSA, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  # Yahoo stopped serving historical bars for ^TASI.SR (SAU), ^MERV (ARG), and ^SET.BK (THA);
+  # promote their full-history MSCI country ETFs (KSA, ARGT, THD) to Rank 1.
+  - { country_iso: SAU, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: KSA, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: TUR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "XU100.IS", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: TRY, transform: YOY_PCT }
   - { country_iso: TUR, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: TUR, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
-  - { country_iso: ARG, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^MERV", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: ARS, transform: YOY_PCT }
-  - { country_iso: ARG, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: ARGT, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: ARG, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: ARGT, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: ZAF, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EZA, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
@@ -126,8 +126,7 @@ series:
 
   - { country_iso: ARE, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: UAE, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
-  - { country_iso: THA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^SET.BK", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: THB, transform: YOY_PCT }
-  - { country_iso: THA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: THD, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
+  - { country_iso: THA, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: THD, priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }
 
   - { country_iso: MYS, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: "^KLSE", priority_rank: 1, frequency: D, seasonal_adj: NA, units: INDEX, currency: MYR, transform: YOY_PCT }
   - { country_iso: MYS, indicator_code: EQUITY_INDEX, provider: YFINANCE, series_id: EWM, priority_rank: 2, frequency: D, seasonal_adj: NA, units: INDEX, currency: USD, transform: YOY_PCT }

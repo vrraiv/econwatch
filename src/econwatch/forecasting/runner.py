@@ -105,6 +105,7 @@ FORECAST_WAVE2_ISOS: tuple[str, ...] = (
     "IDN",
     "BRA",
     "MEX",
+    "SAU",
 )
 
 FORECAST_CORE_ISOS: tuple[str, ...] = (*FORECAST_G10_ISOS, *FORECAST_WAVE2_ISOS)

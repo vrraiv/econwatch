@@ -427,7 +427,7 @@ def _build_draft_prompt(
         "'upgraded', 'downgraded') matches the exact sign of `delta` / `delta45dSaar` in `metrics.json`.\n"
         "4. Use the exact three H3 headings below:\n"
         "   - `### What Changed in Official Data`\n"
-        "   - `### How CORE (23-Economy) Forecasts Moved & Top Banbura–Modugno Variable Drivers`\n"
+        "   - `### How CORE (24-Economy) Forecasts Moved & Top Banbura–Modugno Variable Drivers`\n"
         "   - `### What Others Are Saying`\n"
         "5. In `### What Others Are Saying`, summarize each item from the `newsScan` JSON below with clickable "
         "Markdown citations (`[Source](url)`).\n"

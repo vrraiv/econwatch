@@ -363,3 +363,55 @@ series:
     transform: LEVEL
     metadata:
       note: "Banxico Tasa Objetivo via SIE API (requires BANXICO_TOKEN; falls back to Rank-2 BIS D.MX when unset)"
+
+  # =========================================================================
+  # SAUDI ARABIA (SAU) — Direct IMF STA IMTS Monthly Merchandise Trade (1995-2026)
+  # Replaces lagging DBnomics OECD monthly trade mirror with live 380-month IMF IMTS
+  # =========================================================================
+  - country_iso: SAU
+    indicator_code: EXPORTS_GOODS
+    provider: IMF_SDMX
+    provider_dataset: "IMF.STA,IMTS"
+    series_id: "SAU.XG_FOB_USD.G001.M"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.000000001
+    transform: YOY_PCT
+    metadata:
+      note: "IMF STA IMTS Direct: Saudi Arabia Monthly Goods Exports FOB to World (USD -> USD Bn, STL SA)"
+
+  - country_iso: SAU
+    indicator_code: IMPORTS_GOODS
+    provider: IMF_SDMX
+    provider_dataset: "IMF.STA,IMTS"
+    series_id: "SAU.MG_CIF_USD.G001.M"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.000000001
+    transform: YOY_PCT
+    metadata:
+      note: "IMF STA IMTS Direct: Saudi Arabia Monthly Goods Imports CIF from World (USD -> USD Bn, STL SA)"
+
+  - country_iso: SAU
+    indicator_code: TRADE_BALANCE
+    provider: IMF_SDMX
+    provider_dataset: "IMF.STA,IMTS"
+    series_id: "SAU.TBG_USD.G001.M"
+    priority_rank: 1
+    frequency: M
+    seasonal_adj: NSA
+    needs_pipeline_sa: true
+    units: USD_BN
+    currency: USD
+    scale_multiplier: 0.000000001
+    transform: LEVEL
+    metadata:
+      note: "IMF STA IMTS Direct: Saudi Arabia Monthly Merchandise Trade Balance with World (USD -> USD Bn, STL SA)"

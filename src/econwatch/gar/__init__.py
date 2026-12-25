@@ -30,7 +30,10 @@ SOVCISS_ISOS: frozenset[str] = frozenset({"DEU", "FRA", "ITA", "ESP", "NLD"})
 LATE_GDP_ISOS: frozenset[str] = frozenset({"NOR", "NZL", "TUR", "ARG"})
 
 # Economies whose EQUITY_INDEX is a USD-denominated country ETF (deflate by US CPI)
-USD_ETF_EQUITY_ISOS: frozenset[str] = frozenset({"ZAF", "NOR", "SAU", "ARG"})
+USD_ETF_EQUITY_ISOS: frozenset[str] = frozenset({"ZAF", "SAU", "ARG", "THA"})
+
+# Hard USD-pegged currencies: exclude bilateral FX_SPOT_USD quote jitter from FCI vol & external legs
+PEGGED_USD_ISOS: frozenset[str] = frozenset({"SAU", "ARE", "HKG"})
 
 # High-inflation economies requiring symmetric log compression on nominal short-rate changes
 HIGH_INFL_RATE_ISOS: frozenset[str] = frozenset({"ARG", "TUR"})
